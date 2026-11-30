@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { Crown, Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, UserX, Volume2, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
+import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
-import { formatElapsedMinutes } from "../hooks/useGameActivity";
+import { formatElapsedMinutes, formatGameActivityDetail } from "../hooks/useGameActivity";
 import { PRESENCE_META, UserAvatar } from "./UserAvatar";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -40,6 +41,7 @@ export function UserProfilePopover({
   onEditProfile,
   children,
 }: UserProfilePopoverProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [avatarLightbox, setAvatarLightbox] = useState(false);
   const bannerColor = peer.avatarColor || APP_CONFIG.avatars.colors[0];
@@ -67,7 +69,7 @@ export function UserProfilePopover({
                   setOpen(false);
                   setAvatarLightbox(true);
                 }}
-                title={peer.avatarUrl ? "Fotoğrafı Büyüt" : undefined}
+                title={peer.avatarUrl ? t("voice.profile.zoomAvatarTitle") : undefined}
                 className={`rounded-full border-4 border-[#18191c] shadow-md ${
                   peer.avatarUrl ? "cursor-zoom-in transition-transform hover:scale-105" : "cursor-default"
                 }`}
@@ -86,7 +88,7 @@ export function UserProfilePopover({
                 <div className="flex items-center gap-1.5 text-[#80848e]">
                   {peer.streaming && (
                     <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
-                      CANLI
+                      {t("voice.stage.liveBadge")}
                     </span>
                   )}
                   {peer.muted && <MicOff className="h-3.5 w-3.5 text-kordon-red" />}
@@ -122,8 +124,10 @@ export function UserProfilePopover({
                   </div>
                   <div className="truncate text-[11px] text-[#949ba4]">
                     {peer.activity.detail
-                      ? `${peer.activity.detail} • ${formatElapsedMinutes(peer.activity.startedAt)}`
-                      : `${formatElapsedMinutes(peer.activity.startedAt)} oynuyor`}
+                      ? `${formatGameActivityDetail(peer.activity.detail, t)} • ${formatElapsedMinutes(peer.activity.startedAt, undefined, t)}`
+                      : t("voice.profile.playingElapsed", {
+                          elapsed: formatElapsedMinutes(peer.activity.startedAt, undefined, t),
+                        })}
                   </div>
                 </div>
               </div>
@@ -131,8 +135,8 @@ export function UserProfilePopover({
 
             <div className="mt-1.5 text-[11px] text-[#80848e]">
               {offline
-                ? (statusLabel ?? "Çevrimdışı")
-                : PRESENCE_META[peer.presenceStatus ?? "online"].label}
+                ? (statusLabel ?? t("common.presence.offline"))
+                : t(PRESENCE_META[peer.presenceStatus ?? "online"].labelKey)}
             </div>
 
             {(isSelf || (!offline && (onChangeVolume || hasManagement))) && (
@@ -148,7 +152,7 @@ export function UserProfilePopover({
                       className="flex w-full items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] py-1.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
                     >
                       <Settings className="h-3.5 w-3.5" />
-                      Profili Düzenle
+                      {t("voice.profile.editProfile")}
                     </button>
                   )
                 ) : (
@@ -156,8 +160,10 @@ export function UserProfilePopover({
                     {onChangeVolume && (
                       <div>
                         <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
-                          <span className="text-[#b5bac1]">Kullanıcı Sesi</span>
-                          <span className="text-[#f2f3f5]">%{volumePct}</span>
+                          <span className="text-[#b5bac1]">{t("voice.profile.userVolume")}</span>
+                          <span className="text-[#f2f3f5]">
+                            {t("settings.voice.percentValue", { value: volumePct })}
+                          </span>
                         </div>
                         <Slider
                           min={APP_CONFIG.audio.minPeerVolumePct}
@@ -181,7 +187,7 @@ export function UserProfilePopover({
                             className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-md bg-[#f0b232]/15 px-1.5 text-[11px] font-semibold text-[#f0b232] transition-colors hover:bg-[#f0b232] hover:text-[#111214]"
                           >
                             <PhoneOff className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">Ses Bağlantısını Kes</span>
+                            <span className="truncate">{t("voice.profile.disconnectVoice")}</span>
                           </button>
                         )}
                         {onKickPeer && (
@@ -194,7 +200,7 @@ export function UserProfilePopover({
                             className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-md bg-kordon-red/15 px-1.5 text-[11px] font-semibold text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
                           >
                             <UserX className="h-3.5 w-3.5 shrink-0" />
-                            <span className="truncate">Sunucudan At</span>
+                            <span className="truncate">{t("voice.profile.kickFromServer")}</span>
                           </button>
                         )}
                       </div>
@@ -220,7 +226,7 @@ export function UserProfilePopover({
                   type="button"
                   onClick={() => setAvatarLightbox(false)}
                   className="rounded-md p-1 text-[#80848e] transition-colors hover:bg-[#232428] hover:text-[#f2f3f5]"
-                  aria-label="Kapat"
+                  aria-label={t("common.actions.close")}
                 >
                   <X className="h-4 w-4" />
                 </button>

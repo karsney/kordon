@@ -24,12 +24,12 @@ Self-hosted voice chat, text channels, and 60 FPS screen sharing for friend grou
 ## Screenshots
 
 <div align="center">
-  <img src="docs/media/sesli-sohbet.png" alt="Kordon voice channel" width="860" />
+  <img src="docs/media/voice-en.png" alt="Kordon voice channel" width="860" />
 </div>
 
 | Text chat | Screen sharing |
 |:---:|:---:|
-| <img src="docs/media/sohbet.png" alt="Kordon text chat" width="420" /> | <img src="docs/media/ekran-paylasimi.png" alt="Kordon screen sharing" width="420" /> |
+| <img src="docs/media/chat-en.png" alt="Kordon text chat" width="420" /> | <img src="docs/media/screen-share-en.png" alt="Kordon screen sharing" width="420" /> |
 
 ## Quick Start
 

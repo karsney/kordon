@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { CheckSquare, ClipboardPaste, Copy, CornerUpRight, Download, Pencil, Plus, Scissors, Trash2 } from "lucide-react";
+import { t, useI18n } from "../i18n";
 import { recordEmojiUse } from "../lib/emojiUsage";
 import { EmojiPickerPopover } from "./EmojiPickerPopover";
 
@@ -27,12 +28,12 @@ export interface MessageContextOpts {
 export function buildMessageContextItems(opts: MessageContextOpts): ContextMenuItem[] {
   const items: ContextMenuItem[] = [];
   if (opts.onReply) {
-    items.push({ label: "Yanıtla", icon: <CornerUpRight className="h-3.5 w-3.5" />, onClick: opts.onReply });
+    items.push({ label: t("chat.contextMenu.reply"), icon: <CornerUpRight className="h-3.5 w-3.5" />, onClick: opts.onReply });
   }
   if (opts.selectedText) {
     const sel = opts.selectedText;
     items.push({
-      label: "Seçili Metni Kopyala",
+      label: t("chat.contextMenu.copySelectedText"),
       icon: <Copy className="h-3.5 w-3.5" />,
       onClick: () => void navigator.clipboard.writeText(sel),
     });
@@ -40,7 +41,7 @@ export function buildMessageContextItems(opts: MessageContextOpts): ContextMenuI
   if (opts.text) {
     const txt = opts.text;
     items.push({
-      label: "Mesajı Kopyala",
+      label: t("chat.contextMenu.copyMessage"),
       icon: <Copy className="h-3.5 w-3.5" />,
       onClick: () => void navigator.clipboard.writeText(txt),
     });
@@ -49,22 +50,22 @@ export function buildMessageContextItems(opts: MessageContextOpts): ContextMenuI
     const url = opts.imageUrl;
     items.push(
       {
-        label: "Görseli Kopyala",
+        label: t("chat.contextMenu.copyImage"),
         icon: <Copy className="h-3.5 w-3.5" />,
         onClick: () => opts.onCopyImage(url),
       },
       {
-        label: "Görseli Kaydet",
+        label: t("chat.contextMenu.saveImage"),
         icon: <Download className="h-3.5 w-3.5" />,
         onClick: () => opts.onSaveImage(url, `kordon-${opts.messageId.slice(0, 6)}.webp`),
       }
     );
   }
   if (opts.canEdit && opts.onEdit) {
-    items.push({ label: "Düzenle", icon: <Pencil className="h-3.5 w-3.5" />, onClick: opts.onEdit });
+    items.push({ label: t("chat.contextMenu.edit"), icon: <Pencil className="h-3.5 w-3.5" />, onClick: opts.onEdit });
   }
   if (opts.canDelete && opts.onDelete) {
-    items.push({ label: "Sil", icon: <Trash2 className="h-3.5 w-3.5" />, danger: true, onClick: opts.onDelete });
+    items.push({ label: t("chat.contextMenu.delete"), icon: <Trash2 className="h-3.5 w-3.5" />, danger: true, onClick: opts.onDelete });
   }
   return items;
 }
@@ -82,7 +83,7 @@ export function buildInputContextItems(
   if (selected.length > 0) {
     items.push(
       {
-        label: "Kes",
+        label: t("chat.contextMenu.cut"),
         icon: <Scissors className="h-3.5 w-3.5" />,
         onClick: () => {
           void navigator.clipboard.writeText(selected);
@@ -95,7 +96,7 @@ export function buildInputContextItems(
         },
       },
       {
-        label: "Kopyala",
+        label: t("chat.contextMenu.copy"),
         icon: <Copy className="h-3.5 w-3.5" />,
         onClick: () => {
           void navigator.clipboard.writeText(selected);
@@ -106,7 +107,7 @@ export function buildInputContextItems(
   }
 
   items.push({
-    label: "Yapıştır",
+    label: t("chat.contextMenu.paste"),
     icon: <ClipboardPaste className="h-3.5 w-3.5" />,
     onClick: () => {
       void (async () => {
@@ -142,7 +143,7 @@ export function buildInputContextItems(
 
   if (inputEl.value.length > 0) {
     items.push({
-      label: "Tümünü Seç",
+      label: t("chat.contextMenu.selectAll"),
       icon: <CheckSquare className="h-3.5 w-3.5" />,
       onClick: () => {
         inputEl.focus();
@@ -171,6 +172,7 @@ export function ChatContextMenu({
   onReact,
   onClose,
 }: ChatContextMenuProps) {
+  const { t: translate } = useI18n();
   const menuRef = useRef<HTMLDivElement | null>(null);
   const pickerRef = useRef<HTMLDivElement | null>(null);
 
@@ -242,8 +244,8 @@ export function ChatContextMenu({
             trigger={
               <button
                 type="button"
-                aria-label="Daha fazla emoji"
-                title="Daha fazla emoji"
+                aria-label={translate("chat.contextMenu.moreEmojiAria")}
+                title={translate("chat.contextMenu.moreEmojiAria")}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-[#b5bac1] hover:bg-[#2f313e] hover:text-white"
               >
                 <Plus className="h-4 w-4" />

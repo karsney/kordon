@@ -1,4 +1,5 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
 import type { StreamConfig } from "../types/protocol";
 
 const isTauriEnv =
@@ -204,7 +205,9 @@ export class NativeCaptureBridge {
           t.stop();
         }
         onError(
-          `Ekran yakalama başlatılamadı: ${err instanceof Error ? err.message : "Bilinmeyen hata"}`
+          t("errors.screenCaptureFailed", {
+            reason: err instanceof Error ? err.message : t("errors.unknownError"),
+          })
         );
         await this.stop();
         return null;

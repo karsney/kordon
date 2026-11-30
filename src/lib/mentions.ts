@@ -1,10 +1,11 @@
+import { getCurrentLocale } from "../i18n/runtime.ts";
 import { splitTrailingEmoji } from "./emojiText.ts";
 
 const MENTION_TOKEN = /(?:^|[\s([{])@([^\s@]+)/gu;
 const TRAILING_PUNCTUATION = /[.,!?;:…'"”’»)\]}]+$/u;
 
 const normalizeName = (value: string) =>
-  value.trim().toLocaleLowerCase("tr");
+  value.trim().toLocaleLowerCase(getCurrentLocale());
 
 const cleanToken = (value: string): string => {
   const { head } = splitTrailingEmoji(value);

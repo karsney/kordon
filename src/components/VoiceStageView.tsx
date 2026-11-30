@@ -17,6 +17,7 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
+import { useI18n } from "../i18n";
 import type { ChannelInfo, PeerState } from "../types/protocol";
 import type { RemoteStreamEntry } from "../lib/rtcEngine";
 import { UserProfilePopover } from "./UserProfilePopover";
@@ -88,6 +89,7 @@ export function VoiceStageView({
   onOpenSettings,
   onToggleSideChat,
 }: VoiceStageViewProps) {
+  const { t } = useI18n();
   const [gridMode, setGridMode] = useState<"single" | "multi">("multi");
   const [focusedTileId, setFocusedTileId] = useState<string | null>(null);
   const canModerate = Boolean(you && (you.isOwner || you.role === "admin"));
@@ -97,7 +99,7 @@ export function VoiceStageView({
       const peer = peers.find((p) => p.clientId === entry.peerId);
       return {
         id: entry.peerId,
-        peerName: peer?.nickname || "Oyuncu",
+        peerName: peer?.nickname || t("voice.stage.defaultPeerName"),
         label: peer?.streamInfo?.label,
         stream: entry.stream,
         isLocal: false,
@@ -157,7 +159,7 @@ export function VoiceStageView({
               className="ml-1 flex items-center gap-1.5 rounded-md bg-[#f0b232]/15 px-2 py-0.5 text-xs font-medium text-[#f0b232]"
             >
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#f0b232]" />
-              Yeniden bağlanıyor…
+              {t("voice.stage.reconnecting")}
             </span>
           )}
         </div>
@@ -175,7 +177,7 @@ export function VoiceStageView({
                 }`}
               >
                 <Square className="mr-1 inline h-3.5 w-3.5" />
-                Odak
+                {t("voice.stage.focusMode")}
               </button>
               <button
                 type="button"
@@ -187,7 +189,7 @@ export function VoiceStageView({
                 }`}
               >
                 <LayoutGrid className="mr-1 inline h-3.5 w-3.5" />
-                Izgara
+                {t("voice.stage.gridMode")}
               </button>
             </div>
           )}
@@ -201,7 +203,7 @@ export function VoiceStageView({
                   ? "bg-[#2b2d31] text-[#f2f3f5]"
                   : "text-[#80848e] hover:bg-[#232428] hover:text-[#f2f3f5]"
               }`}
-              aria-label="Sohbeti aç veya kapat"
+              aria-label={t("voice.stage.toggleSideChatAria")}
             >
               <MessageSquare className="h-5 w-5" />
               {hasUnreadChat && !showSideChat && (
@@ -277,7 +279,7 @@ export function VoiceStageView({
               >
                 {peer.streaming && (
                   <span className="absolute top-2.5 right-2.5 rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    CANLI
+                    {t("voice.stage.liveBadge")}
                   </span>
                 )}
 
@@ -328,10 +330,10 @@ export function VoiceStageView({
                     type="button"
                     onClick={() => onRetryWatch(peer.clientId)}
                     className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-kordon-red/60 bg-kordon-red/10 px-2.5 py-1 text-[11px] font-semibold text-[#f2f3f5] hover:bg-kordon-red"
-                    title="Ses bağlantısı yeniden kurulacak"
+                    title={t("voice.stage.retryVoiceTitle")}
                   >
                     <SlidersHorizontal className="h-3.5 w-3.5" />
-                    Bağlantıyı yenile
+                    {t("voice.stage.refreshConnection")}
                   </button>
                 )}
 
@@ -340,10 +342,10 @@ export function VoiceStageView({
                     type="button"
                     onClick={() => onWatchPeer(peer.clientId)}
                     className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-kordon-red px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25"
-                    title={peer.streamInfo?.label || "Ekran Paylaşımı"}
+                    title={peer.streamInfo?.label || t("voice.stage.screenShareFallback")}
                   >
                     <MonitorPlay className="h-3.5 w-3.5" />
-                    Yayını İzle
+                    {t("voice.stage.watchStream")}
                   </button>
                 )}
 
@@ -353,7 +355,7 @@ export function VoiceStageView({
                     onClick={() => onUnwatchPeer(peer.clientId)}
                     className="mt-1.5 rounded bg-[#2b2d31] px-2.5 py-0.5 text-[11px] font-medium text-[#b5bac1] hover:bg-kordon-red hover:text-white"
                   >
-                    İzlemeyi Bırak
+                    {t("voice.stage.stopWatching")}
                   </button>
                 )}
 
@@ -361,8 +363,8 @@ export function VoiceStageView({
                   <div className="mt-1.5 flex items-center gap-2">
                     <span className="text-[11px] text-[#80848e]">
                       {localViewerCount > 0
-                        ? `${localViewerCount} izleyici`
-                        : "İzleyici bekleniyor"}
+                        ? t("voice.stage.viewerCount", { count: localViewerCount })
+                        : t("voice.stage.waitingViewers")}
                     </span>
                     {!localPreviewVisible && (
                       <button
@@ -371,7 +373,7 @@ export function VoiceStageView({
                         className="flex items-center gap-1 rounded bg-[#2b2d31] px-2 py-0.5 text-[11px] font-medium text-[#f2f3f5] hover:bg-[#313338]"
                       >
                         <Eye className="h-3 w-3" />
-                        Önizle
+                        {t("voice.stage.preview")}
                       </button>
                     )}
                   </div>
@@ -391,7 +393,7 @@ export function VoiceStageView({
               ? "bg-white text-[#111214]"
               : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
           }`}
-          aria-label="Mikrofon"
+          aria-label={t("voice.stage.microphoneAria")}
         >
           {you?.muted ? (
             <MicOff className="h-5 w-5" />
@@ -408,7 +410,7 @@ export function VoiceStageView({
               ? "bg-white text-[#111214]"
               : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
           }`}
-          aria-label="Sağırlaştır"
+          aria-label={t("voice.stage.deafenAria")}
         >
           {you?.deafened ? (
             <HeadphoneOff className="h-5 w-5" />
@@ -422,8 +424,8 @@ export function VoiceStageView({
             type="button"
             onClick={onOpenShareModal}
             className="flex h-12 w-12 items-center justify-center rounded-full bg-[#2b2d31] text-[#f2f3f5] transition-colors hover:bg-kordon-red"
-            aria-label="Yayın kaynağı ve kalitesi"
-            title="Kaynağı ve kaliteyi değiştir"
+            aria-label={t("voice.stage.streamSourceQualityAria")}
+            title={t("voice.stage.streamSourceQualityTitle")}
           >
             <SlidersHorizontal className="h-5 w-5" />
           </button>
@@ -437,7 +439,7 @@ export function VoiceStageView({
               ? "bg-kordon-green text-[#111214]"
               : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
           }`}
-          aria-label={localStreaming ? "Yayını Durdur" : "Ekran Paylaş"}
+          aria-label={localStreaming ? t("voice.stage.stopStream") : t("voice.stage.shareScreen")}
         >
           {localStreaming ? (
             <MonitorOff className="h-5 w-5" />
@@ -451,11 +453,11 @@ export function VoiceStageView({
             type="button"
             onClick={() => watchedPeerIds.forEach(onUnwatchPeer)}
             className="flex h-12 items-center gap-2 rounded-full border border-kordon-red/60 bg-[#23242e] px-4 text-xs font-semibold text-white transition-colors hover:bg-kordon-red"
-            aria-label="Yayını İzlemeyi Bırak"
-            title="Yayını İzlemeyi Bırak"
+            aria-label={t("voice.stage.stopWatchingAria")}
+            title={t("voice.stage.stopWatchingAria")}
           >
             <EyeOff className="h-4 w-4" />
-            <span>İzlemeyi Bırak</span>
+            <span>{t("voice.stage.stopWatching")}</span>
           </button>
         )}
 
@@ -463,7 +465,7 @@ export function VoiceStageView({
           type="button"
           onClick={onLeaveVoice}
           className="flex h-12 w-12 items-center justify-center rounded-full bg-kordon-red text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25"
-          aria-label="Ayrıl"
+          aria-label={t("voice.stage.leaveAria")}
         >
           <PhoneOff className="h-5 w-5" />
         </button>
@@ -477,24 +479,16 @@ export function VoiceStageView({
  * sade bir durum sunar: tek "Yeniden Dene" (motor tarafında bütçeli) + İptal.
  */
 function PendingWatchCard({
-  nickname,
-  failed,
-  onRetry,
-  onCancel,
+  nickname, failed, onRetry, onCancel,
 }: {
-  nickname: string;
-  failed: boolean;
-  onRetry: () => void;
-  onCancel: () => void;
+  nickname: string; failed: boolean; onRetry: () => void; onCancel: () => void;
 }) {
+  const { t } = useI18n();
   const [stalled, setStalled] = useState(false);
 
   useEffect(() => {
     setStalled(false);
-    const timer = window.setTimeout(
-      () => setStalled(true),
-      APP_CONFIG.stream.watchConnectTimeoutMs
-    );
+    const timer = window.setTimeout(() => setStalled(true), APP_CONFIG.stream.watchConnectTimeoutMs);
     return () => window.clearTimeout(timer);
   }, [nickname]);
 
@@ -505,10 +499,10 @@ function PendingWatchCard({
       {problem ? (
         <>
           <div className="text-sm font-semibold text-[#f2f3f5]">
-            {nickname} — yayın bağlantısı kurulamadı
+            {t("voice.stage.watchFailed", { name: nickname })}
           </div>
           <div className="max-w-[280px] text-center text-xs text-[#80848e]">
-            Ses kanalından ayrılmadan yeniden deneyebilirsin.
+            {t("voice.stage.watchFailedHint")}
           </div>
           <div className="flex items-center gap-2">
             <button
@@ -516,14 +510,14 @@ function PendingWatchCard({
               onClick={onRetry}
               className="rounded-md bg-kordon-red px-3 py-1 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
             >
-              Yeniden Dene
+              {t("common.actions.retry")}
             </button>
             <button
               type="button"
               onClick={onCancel}
               className="rounded-md bg-[#2b2d31] px-3 py-1 text-xs font-medium text-[#dbdee1] hover:bg-[#3a3c42]"
             >
-              İptal
+              {t("common.actions.cancel")}
             </button>
           </div>
         </>
@@ -531,14 +525,14 @@ function PendingWatchCard({
         <>
           <div className="h-7 w-7 animate-spin rounded-full border-2 border-kordon-red border-t-transparent" />
           <div className="text-sm font-semibold text-[#f2f3f5]">
-            {nickname} — Yayın bağlanıyor...
+            {t("voice.stage.connectingWatch", { name: nickname })}
           </div>
           <button
             type="button"
             onClick={onCancel}
             className="rounded-md bg-[#2b2d31] px-3 py-1 text-xs font-medium text-[#dbdee1] hover:bg-kordon-red hover:text-white"
           >
-            İptal
+            {t("common.actions.cancel")}
           </button>
         </>
       )}

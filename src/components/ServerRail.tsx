@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent } from "react";
 import { BellOff, Plus } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
 import { parseInviteInput } from "../lib/inviteCode";
 import { serverNotificationMode } from "../lib/notificationPolicy";
@@ -32,9 +33,9 @@ interface ServerRailProps {
 }
 
 const NOTIFICATION_MODES = [
-  { value: "all", label: "Tüm mesajlar" },
-  { value: "mentions", label: "Yalnızca etiketler" },
-  { value: "off", label: "Kapalı" },
+  { value: "all", labelKey: "modals.addServer.notificationsAll" },
+  { value: "mentions", labelKey: "modals.addServer.notificationsMentions" },
+  { value: "off", labelKey: "modals.addServer.notificationsOff" },
 ] as const;
 
 const SERVER_DRAG_TYPE = "application/x-kordon-server";
@@ -87,6 +88,7 @@ export function ServerRail({
   onJoinByCode,
   onOpenServerGuide,
 }: ServerRailProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
   const [roomName, setRoomName] = useState("");
@@ -114,7 +116,7 @@ export function ServerRail({
   return (
     <nav
       className="flex h-full w-[72px] shrink-0 flex-col items-center gap-2 border-r border-[#23242e] bg-[#09090c] py-3"
-      aria-label="Sunucular"
+      aria-label={t("modals.addServer.railAria")}
     >
       <div className="-mt-1 flex flex-1 flex-col items-center overflow-y-auto px-2">
         {rooms.map((room, index) => {
@@ -206,7 +208,7 @@ export function ServerRail({
                         aria-current={active ? "true" : undefined}
                         aria-busy={pending || undefined}
                         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                        aria-label={`${room.name}${notificationsOff ? ", bildirimler kapalı" : ""}${mentionCount > 0 ? `, ${mentionCount} okunmamış etiket` : ""}`}
+                        aria-label={`${room.name}${notificationsOff ? t("modals.addServer.mutedSuffix") : ""}${mentionCount > 0 ? t("modals.addServer.unreadMentionsSuffix", { count: mentionCount }) : ""}`}
                         className={`flex h-12 w-12 items-center justify-center overflow-hidden text-sm font-bold transition-[background-color,border-radius,color] duration-150 ${
                           dragging ? "opacity-0" : ""
                         } ${
@@ -222,10 +224,10 @@ export function ServerRail({
                         )}
                       </button>
                     </PopoverTrigger>
-                    <PopoverContent side="right" aria-label={`${room.name} bildirim ayarları`}>
+                    <PopoverContent side="right" aria-label={t("modals.addServer.notificationsMenuAria", { room: room.name })}>
                       <div className="px-2 py-1">
                         <label htmlFor={`server-notifications-${room.roomId}`} className="mb-1 block text-xs font-medium text-[#a5a8b0]">
-                          Sunucu Bildirimleri
+                          {t("modals.addServer.notificationsTitle")}
                         </label>
                         <Select value={mode} onValueChange={(value) => {
                           const nextMode = NOTIFICATION_MODES.find((option) => option.value === value)?.value;
@@ -235,8 +237,8 @@ export function ServerRail({
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {NOTIFICATION_MODES.map(({ value, label }) => (
-                              <SelectItem key={value} value={value}>{label}</SelectItem>
+                            {NOTIFICATION_MODES.map(({ value, labelKey }) => (
+                              <SelectItem key={value} value={value}>{t(labelKey)}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -255,7 +257,7 @@ export function ServerRail({
               </TooltipTrigger>
               {!menuOpen && !draggingRoomId && <TooltipContent side="right">
                 {mentionCount > 0
-                  ? `${room.name} — ${mentionCount} okunmamış etiket`
+                  ? t("modals.addServer.tooltipWithUnread", { room: room.name, count: mentionCount })
                   : room.name}
               </TooltipContent>}
             </Tooltip>
@@ -268,34 +270,32 @@ export function ServerRail({
               type="button"
               onClick={() => setOpen(true)}
               className="mt-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-[24px] bg-[#2b2d31] text-kordon-green transition-all duration-150 hover:rounded-[16px] hover:bg-kordon-green hover:text-white"
-              aria-label="Sunucu Ekle"
+              aria-label={t("modals.addServer.addServer")}
             >
               <Plus className="h-5 w-5" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right">Sunucu Ekle</TooltipContent>
+          <TooltipContent side="right">{t("modals.addServer.addServer")}</TooltipContent>
         </Tooltip>
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Sunucu Ekle</DialogTitle>
+            <DialogTitle>{t("modals.addServer.addServer")}</DialogTitle>
           </DialogHeader>
 
           <Tabs defaultValue="create" className="w-full">
             <TabsList className="mb-4 grid w-full grid-cols-2">
-              <TabsTrigger value="create">Oluştur</TabsTrigger>
-              <TabsTrigger value="join">Davetle Katıl</TabsTrigger>
+              <TabsTrigger value="create">{t("common.actions.create")}</TabsTrigger>
+              <TabsTrigger value="join">{t("common.welcome.joinWithInviteTitle")}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="create">
               {!hasServerUrl ? (
                 <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
                   <p className="leading-relaxed">
-                    Kendi odanı oluşturmak için ücretsiz kişisel Cloudflare Worker sunucunu
-                    bağlaman gerekir. Arkadaşının davetine katılmak için &quot;Davetle Katıl&quot; sekmesini
-                    kullanabilirsin.
+                    {t("modals.addServer.setupRequiredDesc")}
                   </p>
                   <button
                     type="button"
@@ -305,7 +305,7 @@ export function ServerRail({
                     }}
                     className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
                   >
-                    Kendi Sunucunu Kur
+                    {t("common.welcome.setupServerTitle")}
                   </button>
                 </div>
               ) : (
@@ -321,13 +321,13 @@ export function ServerRail({
                 >
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                      Sunucu Adı
+                      {t("common.welcome.serverNameLabel")}
                     </label>
                     <input
                       type="text"
                       value={roomName}
                       onChange={(e) => setRoomName(e.target.value)}
-                      placeholder="Sunucu adı"
+                      placeholder={t("common.welcome.serverNamePlaceholder")}
                       maxLength={32}
                       autoFocus
                       required
@@ -339,7 +339,7 @@ export function ServerRail({
                     disabled={!roomName.trim()}
                     className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
                   >
-                    Oluştur
+                    {t("common.actions.create")}
                   </button>
                 </form>
               )}
@@ -359,14 +359,14 @@ export function ServerRail({
               >
                 <div>
                   <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    Davet kodu
+                    {t("common.welcome.inviteCodeLabel")}
                   </label>
                   <input
                     id="server-rail-invite"
                     type="text"
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="KRD-4F8A"
+                    placeholder={t("common.welcome.inviteCodePlaceholder")}
                     autoCapitalize="characters"
                     spellCheck={false}
                     maxLength={180}
@@ -376,13 +376,13 @@ export function ServerRail({
                 </div>
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    Sunucu PIN'i (varsa)
+                    {t("common.welcome.serverPinLabel")}
                   </label>
                   <input
                     type="password"
                     value={pin}
                     onChange={(e) => setPin(e.target.value)}
-                    placeholder="PIN (varsa)"
+                    placeholder={t("common.welcome.serverPinPlaceholder")}
                     maxLength={12}
                     className="h-9 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-xs tabular-nums text-[#f2f3f5] outline-none focus:border-kordon-red"
                   />
@@ -392,7 +392,7 @@ export function ServerRail({
                   disabled={!parsedInvite}
                   className="h-10 rounded-md bg-kordon-green text-sm font-semibold text-[#111214] hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
                 >
-                  Katıl
+                  {t("common.actions.join")}
                 </button>
               </form>
             </TabsContent>

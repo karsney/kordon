@@ -1,7 +1,8 @@
 import { Crown, Gamepad2, HeadphoneOff, MicOff, Shield, Users } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import type { ChannelInfo, PeerState, RoomMember } from "../types/protocol";
-import { formatElapsedMinutes } from "../hooks/useGameActivity";
+import { formatElapsedMinutes, formatGameActivityDetail } from "../hooks/useGameActivity";
+import { useI18n } from "../i18n";
 import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
 
@@ -30,12 +31,13 @@ export function MemberListSidebar({
   onDisconnectVoice,
   onOpenSettings,
 }: MemberListSidebarProps) {
+  const { locale, t } = useI18n();
   const canModerate = Boolean(you && (you.isOwner || you.role === "admin"));
   const roleRank = (p: { isOwner: boolean; role?: string }) =>
     p.isOwner || p.role === "owner" ? 3 : p.role === "admin" ? 2 : 1;
   const sortPeers = <T extends { isOwner: boolean; role?: string; nickname: string }>(arr: T[]) =>
     [...arr].sort((a, b) =>
-      roleRank(a) !== roleRank(b) ? roleRank(b) - roleRank(a) : a.nickname.localeCompare(b.nickname, "tr")
+      roleRank(a) !== roleRank(b) ? roleRank(b) - roleRank(a) : a.nickname.localeCompare(b.nickname, locale)
     );
 
   const onlinePeers = sortPeers(
@@ -114,8 +116,8 @@ export function MemberListSidebar({
                   <Gamepad2 className="h-3 w-3 shrink-0 text-kordon-green" />
                   <span className="truncate">
                     {peer.activity.detail
-                      ? `${peer.activity.name} • ${peer.activity.detail}`
-                      : `${peer.activity.name} • ${formatElapsedMinutes(peer.activity.startedAt)}`}
+                      ? `${peer.activity.name} • ${formatGameActivityDetail(peer.activity.detail, t)}`
+                      : `${peer.activity.name} • ${formatElapsedMinutes(peer.activity.startedAt, undefined, t)}`}
                   </span>
                 </div>
               ) : (
@@ -130,7 +132,7 @@ export function MemberListSidebar({
             <div className="flex shrink-0 items-center gap-1 text-[#80848e]">
               {peer.streaming && (
                 <span className="rounded bg-kordon-red px-1 py-0.5 text-[9px] font-bold text-white">
-                  CANLI
+                  {t("voice.stage.liveBadge")}
                 </span>
               )}
               {peer.muted && <MicOff className="h-3.5 w-3.5" />}
@@ -149,13 +151,13 @@ export function MemberListSidebar({
     >
       <div className="flex h-12 shrink-0 items-center gap-2 border-b border-[#282934] px-3.5 text-xs font-bold uppercase tracking-wider text-[#80848e]">
         <Users className="h-4 w-4" />
-        <span>Üyeler — {onlinePeers.length + offlineMembers.length}</span>
+        <span>{t("voice.sidebar.membersHeader", { count: onlinePeers.length + offlineMembers.length })}</span>
       </div>
 
       <div className="flex-1 space-y-3 overflow-y-auto px-2 py-2.5">
         <div>
           <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#80848e]">
-            Çevrimiçi — {onlinePeers.length}
+            {t("voice.sidebar.onlineCount", { count: onlinePeers.length })}
           </div>
           <div className="space-y-0.5">
             {onlinePeers.map((p) => renderPeerRow(p, false))}
@@ -165,7 +167,7 @@ export function MemberListSidebar({
         {offlineMembers.length > 0 && (
           <div>
             <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wider text-[#80848e]">
-              Çevrimdışı — {offlineMembers.length}
+              {t("voice.sidebar.offlineCount", { count: offlineMembers.length })}
             </div>
             <div className="space-y-0.5">
               {offlineMembers.map((p) => renderPeerRow(p, true))}

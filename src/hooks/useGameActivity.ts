@@ -1,6 +1,55 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "../i18n";
+import type { TranslationKey } from "../i18n/types";
 import type { GameActivity } from "../types/protocol";
+
+const CS2_MODE_KEYS: Record<string, TranslationKey> = {
+  Competitive: "voice.gameActivity.modes.competitive",
+  Rekabetçi: "voice.gameActivity.modes.competitive",
+  Wingman: "voice.gameActivity.modes.wingman",
+  Yoldaş: "voice.gameActivity.modes.wingman",
+  Casual: "voice.gameActivity.modes.casual",
+  "Basit Eğlence": "voice.gameActivity.modes.casual",
+  Deathmatch: "voice.gameActivity.modes.deathmatch",
+  "Ölüm Maçı": "voice.gameActivity.modes.deathmatch",
+  "Arms Race": "voice.gameActivity.modes.armsRace",
+  "Silah Yarışı": "voice.gameActivity.modes.armsRace",
+  Custom: "voice.gameActivity.modes.custom",
+  Özel: "voice.gameActivity.modes.custom",
+  "In Match": "voice.gameActivity.modes.inMatch",
+  Maçta: "voice.gameActivity.modes.inMatch",
+};
+
+/** Localizes CS2 GSI activity strings (supports canonical English and legacy Turkish payloads). */
+export function formatGameActivityDetail(
+  detail: string | undefined,
+  translateFn: typeof t = t
+): string | undefined {
+  if (!detail) return undefined;
+  if (detail === "In Menu" || detail === "Menüde") {
+    return translateFn("voice.gameActivity.inMenu");
+  }
+  const parts = detail.split(" • ");
+  if (parts.length !== 3) return detail;
+  const [rawMode, mapLabel, rawTail] = parts;
+  const modeKey = CS2_MODE_KEYS[rawMode];
+  if (!modeKey) return detail;
+  const modeLabel = translateFn(modeKey);
+  let tailLabel = rawTail;
+  if (rawTail === "Warmup" || rawTail === "Isınma") {
+    tailLabel = translateFn("voice.gameActivity.warmup");
+  } else if (rawTail.endsWith(" (Ended)")) {
+    tailLabel = translateFn("voice.gameActivity.endedScore", {
+      score: rawTail.slice(0, -" (Ended)".length),
+    });
+  } else if (rawTail.endsWith(" (Bitti)")) {
+    tailLabel = translateFn("voice.gameActivity.endedScore", {
+      score: rawTail.slice(0, -" (Bitti)".length),
+    });
+  }
+  return `${modeLabel} • ${mapLabel} • ${tailLabel}`;
+}
 
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -12,12 +61,18 @@ interface DetectedGamePayload {
   detail?: string | null;
 }
 
-export function formatElapsedMinutes(startedAt: number, now = Date.now()): string {
+export function formatElapsedMinutes(
+  startedAt: number,
+  now = Date.now(),
+  translateFn: typeof t = t
+): string {
   const mins = Math.max(1, Math.floor((now - startedAt) / 60_000));
-  if (mins < 60) return `${mins} dk`;
+  if (mins < 60) return translateFn("common.time.minutesShort", { mins });
   const hours = Math.floor(mins / 60);
   const rem = mins % 60;
-  return rem > 0 ? `${hours} sa ${rem} dk` : `${hours} sa`;
+  return rem > 0
+    ? translateFn("common.time.hoursMinutesShort", { hours, mins: rem })
+    : translateFn("common.time.hoursShort", { hours });
 }
 
 /** Polls VAC-safe Windows process list + official CS2 GSI and notifies on changes. */

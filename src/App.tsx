@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { AlertTriangle, X } from "lucide-react";
 import type { HotkeyBinding } from "./types/protocol";
+import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { loadLayoutWidths, saveLayoutWidths, type LayoutWidths } from "./lib/storage";
 import { useKordonSession } from "./hooks/useKordonSession";
 import { useAppUpdate } from "./hooks/useAppUpdate";
@@ -107,6 +108,7 @@ export default function App() {
 
   const showWelcome =
     !session.profile || (!session.room && session.savedRooms.length === 0);
+  const locale = resolveLocale(session.settings.language ?? "auto");
 
   const titlebarContext = useMemo(() => {
     if (!session.room) return null;
@@ -120,8 +122,14 @@ export default function App() {
   }, [session.room, session.activeView.kind, activeVoiceChannel, activeTextChannel]);
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111214]">
-      <Titlebar contextLabel={titlebarContext} />
+    <I18nProvider
+      preference={session.settings.language ?? "auto"}
+      onChangePreference={(language) =>
+        session.updateAppSettings({ ...session.settings, language })
+      }
+    >
+      <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111214]">
+        <Titlebar contextLabel={titlebarContext} />
 
       <div className="relative flex flex-1 overflow-hidden">
         {showWelcome ? (
@@ -424,8 +432,8 @@ export default function App() {
             ) : (
               <div className="flex flex-1 items-center justify-center bg-[#1e1f22] text-sm text-[#80848e]">
                 {session.status === "connecting"
-                  ? "Bağlanılıyor..."
-                  : "Soldan bir sunucu seç"}
+                  ? translate(locale, "common.status.connecting")
+                  : translate(locale, "common.status.selectServer")}
               </div>
             )}
           </>
@@ -441,13 +449,13 @@ export default function App() {
           <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-lg border border-kordon-red bg-[#232428] px-4 py-2.5 text-sm text-[#f2f3f5] shadow-2xl">
             <AlertTriangle className="h-4 w-4 shrink-0 text-kordon-red" />
             <span>{session.errorBanner}</span>
-            {session.errorBanner.includes("Mikrofon") && (
+            {session.errorBanner.includes(translate(locale, "errors.microphonePrefix")) && (
               <button
                 type="button"
                 onClick={() => void session.retryMicrophone()}
                 className="rounded-md bg-kordon-red px-2.5 py-1 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
               >
-                Tekrar Dene
+                {translate(locale, "common.actions.retry")}
               </button>
             )}
             <button
@@ -517,6 +525,7 @@ export default function App() {
         onCancel={session.cancelPinPrompt}
         onSubmit={session.submitPinPrompt}
       />
-    </div>
+      </div>
+    </I18nProvider>
   );
 }

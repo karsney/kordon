@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../config/appConfig";
+import { resolveHttpUploadError, t } from "../i18n";
 import type { ChatAttachment } from "../types/protocol";
 
 export function serverHttpBase(wsUrl: string): string {
@@ -21,7 +22,10 @@ export async function uploadRoomAttachment(
 ): Promise<ChatAttachment> {
   if (file.size > APP_CONFIG.chat.maxAttachmentBytes) {
     throw new Error(
-      `Dosya sınırı ${formatBytes(APP_CONFIG.chat.maxAttachmentBytes)} (seçilen: ${formatBytes(file.size)})`
+      t("errors.uploadSizeLimit", {
+        limit: formatBytes(APP_CONFIG.chat.maxAttachmentBytes),
+        size: formatBytes(file.size),
+      })
     );
   }
   const base = serverHttpBase(serverUrl);
@@ -37,7 +41,7 @@ export async function uploadRoomAttachment(
   );
   if (!res.ok) {
     const errText = await res.text().catch(() => "");
-    throw new Error(errText || `Dosya yüklenemedi (${res.status})`);
+    throw new Error(resolveHttpUploadError(res.status, errText));
   }
   const json = (await res.json()) as { attachment: ChatAttachment };
   return {
@@ -54,7 +58,7 @@ export async function copyImageToClipboard(url: string): Promise<boolean> {
     if (!url.startsWith("data:")) img.crossOrigin = "anonymous";
     await new Promise<void>((resolve, reject) => {
       img.onload = () => resolve();
-      img.onerror = () => reject(new Error("Görsel yüklenemedi"));
+      img.onerror = () => reject(new Error(t("errors.imageLoadFailed")));
       img.src = url;
     });
     const canvas = document.createElement("canvas");

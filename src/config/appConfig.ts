@@ -9,8 +9,8 @@ export const APP_CONFIG = {
   appVersion: pkg.version,
   server: {
     defaultUrl: import.meta.env.VITE_KORDON_SERVER_URL || "",
-    exampleHost: "kordon-sunucum.kullanici.workers.dev",
-    exampleWsUrl: "wss://kordon-sunucum.workers.dev/ws",
+    exampleHost: "my-kordon-server.user.workers.dev",
+    exampleWsUrl: "wss://my-kordon-server.workers.dev/ws",
     cloudflareDashUrl: "https://dash.cloudflare.com/sign-up",
     cloudflareRepository: import.meta.env.VITE_KORDON_PUBLIC_REPOSITORY || "",
     wranglerDocsUrl: "https://developers.cloudflare.com/workers/wrangler/",
@@ -80,7 +80,7 @@ export const APP_CONFIG = {
       "720p": { label: "720p", width: 1280, height: 720 },
       "1080p": { label: "1080p", width: 1920, height: 1080 },
       "1440p": { label: "1440p", width: 2560, height: 1440 },
-      source: { label: "Kaynak", width: 0, height: 0 },
+      source: { label: "Source", width: 0, height: 0 },
     } satisfies Record<
       StreamPresetId,
       { label: string; width: number; height: number }
@@ -99,7 +99,7 @@ export const APP_CONFIG = {
     defaultConfig: {
       sourceId: 0,
       sourceKind: "monitor",
-      sourceTitle: "Ekran 1",
+      sourceTitle: "Screen 1",
       sourcePid: null,
       shareAudio: true,
       preset: "1080p",
@@ -138,5 +138,6 @@ export const APP_CONFIG = {
     streamSound: true,
     viewerSound: false,
     suppressBroadcastMention: false,
+    language: "auto",
   } satisfies Omit<AppSettings, "serverUrl">,
 } as const;

@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import { cn } from "../lib/utils";
 
 type UnreadBadgeVariant = "mention" | "muted";
@@ -20,10 +21,11 @@ export function UnreadBadge({
   decorative = false,
   className,
 }: UnreadBadgeProps) {
+  const { t } = useI18n();
   if (!Number.isFinite(count) || count <= 0) return null;
   const visible = count > 99 ? "99+" : String(count);
   const description =
-    variant === "mention" ? "okunmamış etiket" : "okunmamış mesaj";
+    variant === "mention" ? t("common.unread.mention") : t("common.unread.message");
 
   return (
     <span

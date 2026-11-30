@@ -16,6 +16,14 @@ export const PIN_RATE_LIMIT = Object.freeze({
 export const PIN_RATE_LIMITED_MESSAGE =
   "Çok fazla hatalı PIN denemesi. Lütfen 1 dakika sonra tekrar deneyin.";
 
+export const PIN_ERROR_CODES = Object.freeze({
+  required: "PIN_REQUIRED",
+  invalid: "PIN_INVALID",
+  rateLimited: "PIN_RATE_LIMITED",
+  channelPinRequired: "CHANNEL_PIN_REQUIRED",
+  channelPinInvalid: "CHANNEL_PIN_INVALID",
+});
+
 /** Boş, JSON ile saklanabilir sınırlayıcı durumu. */
 export function createPinLimitState() {
   return { entries: {} };
@@ -90,4 +98,16 @@ export function pinLimitSuccess(state, key) {
 export function pinFailureMessage(remaining) {
   const left = Number(remaining) || 0;
   return left > 0 ? `PIN kodu hatalı. Kalan deneme: ${left}.` : "PIN kodu hatalı.";
+}
+
+/** Builds a WebSocket error payload carrying both machine code and remaining count. */
+export function pinAttemptErrorPayload(code, remaining, extra = {}) {
+  const left = Number(remaining) || 0;
+  return {
+    type: "error",
+    code,
+    remaining: left,
+    message: pinFailureMessage(left),
+    ...extra,
+  };
 }

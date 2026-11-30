@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../config/appConfig";
+import { t } from "../i18n";
 import type { AppSettings } from "../types/protocol";
 import {
   AutoVadTracker,
@@ -160,7 +161,9 @@ export class LocalMicPipeline {
       if (myGen !== this.acquireGen) return null;
       this.release();
       onError(
-        `Mikrofon erişimi başarısız: ${err instanceof Error ? err.message : "İzin reddedildi"}`
+        t("errors.micAccessFailed", {
+          reason: err instanceof Error ? err.message : t("errors.permissionDenied"),
+        })
       );
       return null;
     } finally {

@@ -1,4 +1,5 @@
 import type { ChatMessage, ChatReplyRef, PeerState, RoomMember } from "../types/protocol";
+import { getCurrentLocale } from "../i18n/runtime.ts";
 import { splitTrailingEmoji } from "./emojiText.ts";
 
 const TRAILING_PUNCTUATION = /[.,!?;:…'"”’»)\]}]+$/u;
@@ -11,7 +12,7 @@ export interface ProfileTarget {
   legacy?: boolean;
 }
 
-const normalizeName = (value: string) => value.trim().toLocaleLowerCase("tr");
+const normalizeName = (value: string) => value.trim().toLocaleLowerCase(getCurrentLocale());
 
 /** Builds an offline peer row from the room roster without inventing voice state. */
 export function offlinePeerFromMember(member: RoomMember): PeerState {

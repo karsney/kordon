@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { ImagePlus, Trash2 } from "lucide-react";
+import { useI18n } from "../i18n";
 import { validateAvatarFile } from "../lib/avatarCompressor";
 import { AvatarCropModal } from "./AvatarCropModal";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -22,6 +23,7 @@ export function ServerIconModal({
   onSaveIcon,
   onError,
 }: ServerIconModalProps) {
+  const { t } = useI18n();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
 
@@ -35,7 +37,7 @@ export function ServerIconModal({
       };
       reader.readAsDataURL(file);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Görsel seçilemedi.");
+      onError(err instanceof Error ? err.message : t("modals.serverIcon.selectFailed"));
     }
   };
 
@@ -46,7 +48,7 @@ export function ServerIconModal({
       <Dialog open={open && cropSrc === null} onOpenChange={(v) => { if (!v) onClose(); }}>
         <DialogContent className="max-w-xs">
           <DialogHeader>
-            <DialogTitle>Sunucu Görseli</DialogTitle>
+            <DialogTitle>{t("modals.serverIcon.title")}</DialogTitle>
           </DialogHeader>
 
           <div className="flex flex-col items-center gap-4 pt-1">
@@ -76,7 +78,7 @@ export function ServerIconModal({
                 className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-kordon-red text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
               >
                 <ImagePlus className="h-4 w-4" />
-                Görsel Yükle
+                {t("modals.serverIcon.upload")}
               </button>
               {currentIconUrl && (
                 <button
@@ -88,7 +90,7 @@ export function ServerIconModal({
                   className="flex h-9 w-full items-center justify-center gap-2 rounded-md bg-[#232428] text-xs font-medium text-kordon-red hover:bg-kordon-red hover:text-white"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Görseli Kaldır
+                  {t("modals.serverIcon.remove")}
                 </button>
               )}
             </div>

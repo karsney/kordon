@@ -6,10 +6,12 @@ import { fileURLToPath } from "node:url";
 import { pinMatches, resolveNewPin } from "../server-worker/shared/pin.js";
 import { bindChatMentions } from "../server-worker/shared/chatIdentities.js";
 import {
+  PIN_ERROR_CODES,
+  PIN_RATE_LIMIT,
   PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
   hasPinLimitEntry,
-  pinFailureMessage,
+  pinAttemptErrorPayload,
   pinLimitCheck,
   pinLimitFailure,
   pinLimitSuccess,
@@ -508,7 +510,8 @@ export function createKordonDevServer(options = {}) {
           if (!gate.allowed) {
             sendJson(socket, {
               type: "error",
-              code: "PIN_RATE_LIMITED",
+              code: PIN_ERROR_CODES.rateLimited,
+              retryAfterMs: PIN_RATE_LIMIT.lockMs,
               message: PIN_RATE_LIMITED_MESSAGE,
             });
             return;
@@ -516,13 +519,17 @@ export function createKordonDevServer(options = {}) {
           if (!pinMatches(pinInput, room.pin)) {
             pinLimits = pinLimitFailure(pinLimits, limitKey);
             const after = pinLimitCheck(pinLimits, limitKey);
-            sendJson(socket, {
-              type: "error",
-              code: after.allowed ? "PIN_REQUIRED" : "PIN_RATE_LIMITED",
-              message: after.allowed
-                ? pinFailureMessage(after.remaining)
-                : PIN_RATE_LIMITED_MESSAGE,
-            });
+            sendJson(
+              socket,
+              after.allowed
+                ? pinAttemptErrorPayload(PIN_ERROR_CODES.required, after.remaining)
+                : {
+                    type: "error",
+                    code: PIN_ERROR_CODES.rateLimited,
+                    retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                    message: PIN_RATE_LIMITED_MESSAGE,
+                  }
+            );
             return;
           }
           if (hasPinLimitEntry(pinLimits, limitKey)) {
@@ -877,17 +884,28 @@ export function createKordonDevServer(options = {}) {
             const limitKey = limitKeyFor(`channel:${target.id}`, room.roomId, remoteAddr);
             const gate = pinLimitCheck(pinLimits, limitKey);
             if (!gate.allowed) {
-              sendJson(socket, { type: "error", code: "PIN_RATE_LIMITED", message: PIN_RATE_LIMITED_MESSAGE });
+              sendJson(socket, {
+                type: "error",
+                code: PIN_ERROR_CODES.rateLimited,
+                retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                message: PIN_RATE_LIMITED_MESSAGE,
+              });
               return;
             }
             if (!pinMatches(pinInput, target.pin)) {
               pinLimits = pinLimitFailure(pinLimits, limitKey);
               const after = pinLimitCheck(pinLimits, limitKey);
-              sendJson(socket, {
-                type: "error",
-                code: after.allowed ? "CHANNEL_PIN_INVALID" : "PIN_RATE_LIMITED",
-                message: after.allowed ? pinFailureMessage(after.remaining) : PIN_RATE_LIMITED_MESSAGE,
-              });
+              sendJson(
+                socket,
+                after.allowed
+                  ? pinAttemptErrorPayload(PIN_ERROR_CODES.channelPinInvalid, after.remaining)
+                  : {
+                      type: "error",
+                      code: PIN_ERROR_CODES.rateLimited,
+                      retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                      message: PIN_RATE_LIMITED_MESSAGE,
+                    }
+              );
               return;
             }
             if (hasPinLimitEntry(pinLimits, limitKey)) {
@@ -952,15 +970,34 @@ export function createKordonDevServer(options = {}) {
             const limitKey = limitKeyFor(`channel-delete:${target.id}`, room.roomId, remoteAddr);
             const gate = pinLimitCheck(pinLimits, limitKey);
             if (!gate.allowed) {
-              sendDeleteError("CHANNEL_DELETE_RATE_LIMITED", PIN_RATE_LIMITED_MESSAGE);
+              sendJson(socket, {
+                type: "error",
+                code: "CHANNEL_DELETE_RATE_LIMITED",
+                retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                message: PIN_RATE_LIMITED_MESSAGE,
+                channelId: cid,
+                ...(requestId ? { requestId } : {}),
+              });
               return;
             }
             if (!pinMatches(pinInput, target.pin)) {
               pinLimits = pinLimitFailure(pinLimits, limitKey);
               const after = pinLimitCheck(pinLimits, limitKey);
-              sendDeleteError(
-                after.allowed ? "CHANNEL_DELETE_PIN_INVALID" : "CHANNEL_DELETE_RATE_LIMITED",
-                after.allowed ? pinFailureMessage(after.remaining) : PIN_RATE_LIMITED_MESSAGE
+              sendJson(
+                socket,
+                after.allowed
+                  ? pinAttemptErrorPayload("CHANNEL_DELETE_PIN_INVALID", after.remaining, {
+                      channelId: cid,
+                      ...(requestId ? { requestId } : {}),
+                    })
+                  : {
+                      type: "error",
+                      code: "CHANNEL_DELETE_RATE_LIMITED",
+                      retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                      message: PIN_RATE_LIMITED_MESSAGE,
+                      channelId: cid,
+                      ...(requestId ? { requestId } : {}),
+                    }
               );
               return;
             }
@@ -1078,6 +1115,7 @@ export function createKordonDevServer(options = {}) {
           if (target && target[1].clientId !== peer.clientId) {
             sendJson(target[0], {
               type: "kicked",
+              code: "KICKED_BY_MODERATOR",
               reason: "Yetkili tarafından çıkarıldın.",
             });
             target[0].end();

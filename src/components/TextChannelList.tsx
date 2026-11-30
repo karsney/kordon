@@ -1,4 +1,5 @@
 import { Bell, BellOff, Hash, Lock, Pencil, Plus, Shield, Trash2 } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ChannelInfo } from "../types/protocol";
 import type { UnreadCount } from "../hooks/useUnreadTracker";
 import { UnreadBadge } from "./UnreadBadge";
@@ -35,12 +36,13 @@ export function TextChannelList({
   onDelete,
   onToggleMute,
 }: TextChannelListProps) {
+  const { t } = useI18n();
   return (
     <div className="mb-4">
       <div className="mb-1 flex items-center justify-between px-2 text-[11px] font-semibold uppercase tracking-wider text-[#80848e]">
-        <span>Metin Kanalları</span>
+        <span>{t("voice.sidebar.textChannels")}</span>
         {canManage && (
-          <button type="button" onClick={onCreate} className="hover:text-[#f2f3f5]" aria-label="Metin kanalı ekle">
+          <button type="button" onClick={onCreate} className="hover:text-[#f2f3f5]" aria-label={t("voice.sidebar.addTextChannelAria")}>
             <Plus className="h-3.5 w-3.5" />
           </button>
         )}
@@ -96,18 +98,22 @@ export function TextChannelList({
                   className={`rounded p-0.5 hover:text-[#f2f3f5] ${
                     muted ? "text-[#80848e]" : "hidden text-[#80848e] group-hover:block"
                   }`}
-                  aria-label={muted ? `${ch.name} bildirimlerini aç` : `${ch.name} bildirimlerini sustur`}
+                  aria-label={
+                    muted
+                      ? t("voice.sidebar.unmuteChannelAria", { channel: ch.name })
+                      : t("voice.sidebar.muteChannelAria", { channel: ch.name })
+                  }
                   aria-pressed={muted}
                 >
                   {muted ? <BellOff className="h-3 w-3" /> : <Bell className="h-3 w-3" />}
                 </button>
                 {canEditCh && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onRename(ch); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-[#f2f3f5] group-hover:block" aria-label="Kanal Ayarları">
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onRename(ch); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-[#f2f3f5] group-hover:block" aria-label={t("voice.sidebar.channelSettingsAria")}>
                     <Pencil className="h-3 w-3" />
                   </button>
                 )}
                 {canEditCh && channels.length > 1 && (
-                  <button type="button" onClick={(e) => { e.stopPropagation(); onDelete(ch.id); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-kordon-red group-hover:block" aria-label={`${ch.name} kanalını sil`}>
+                  <button type="button" onClick={(e) => { e.stopPropagation(); onDelete(ch.id); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-kordon-red group-hover:block" aria-label={t("voice.sidebar.deleteChannelAria", { channel: ch.name })}>
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 )}

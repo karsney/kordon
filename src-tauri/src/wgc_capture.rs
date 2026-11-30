@@ -86,7 +86,7 @@ impl GraphicsCaptureApiHandler for WgcHandler {
 
         let buf = frame
             .buffer()
-            .map_err(|e| format!("WGC kare arabelleği okunamadı: {e}"))?;
+            .map_err(|e| format!("Failed to read WGC frame buffer: {e}"))?;
         let src_w = buf.width();
         let src_h = buf.height();
         let raw_slice = buf.as_nopadding_buffer(&mut self.scratch);
@@ -138,11 +138,11 @@ impl GraphicsCaptureApiHandler for WgcHandler {
 }
 
 fn find_wgc_monitor(source_id: u32) -> Result<WgcMonitor, String> {
-    let monitors = WgcMonitor::enumerate().map_err(|e| format!("WGC monitör listesi hatası: {e}"))?;
+    let monitors = WgcMonitor::enumerate().map_err(|e| format!("WGC monitor enumeration error: {e}"))?;
     monitors
         .into_iter()
         .find(|m| (m.as_raw_hmonitor() as usize as u32) == source_id)
-        .ok_or_else(|| format!("WGC monitör bulunamadı: {source_id}"))
+        .ok_or_else(|| format!("WGC monitor not found: {source_id}"))
 }
 
 fn find_wgc_window(source_id: u32) -> Result<WgcWindow, String> {
@@ -158,7 +158,7 @@ fn find_wgc_window(source_id: u32) -> Result<WgcWindow, String> {
     if raw.is_valid() {
         return Ok(raw);
     }
-    Err(format!("WGC pencere bulunamadı veya geçersiz: {source_id}"))
+    Err(format!("WGC window not found or invalid: {source_id}"))
 }
 
 fn start_with_border<T>(
@@ -199,8 +199,8 @@ fn launch_wgc_session(
             Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
                 WgcApiError::BorderConfigUnsupported,
             )) => start_with_border(mon, DrawBorderSettings::Default, flags)
-                .map_err(|e| format!("WGC monitör başlatılamadı: {e}")),
-            Err(e) => Err(format!("WGC monitör başlatılamadı: {e}")),
+                .map_err(|e| format!("Failed to start WGC monitor capture: {e}")),
+            Err(e) => Err(format!("Failed to start WGC monitor capture: {e}")),
         }
     } else {
         let win = find_wgc_window(source_id)?;
@@ -209,8 +209,8 @@ fn launch_wgc_session(
             Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
                 WgcApiError::BorderConfigUnsupported,
             )) => start_with_border(win, DrawBorderSettings::Default, flags)
-                .map_err(|e| format!("WGC pencere başlatılamadı: {e}")),
-            Err(e) => Err(format!("WGC pencere başlatılamadı: {e}")),
+                .map_err(|e| format!("Failed to start WGC window capture: {e}")),
+            Err(e) => Err(format!("Failed to start WGC window capture: {e}")),
         }
     }
 }
@@ -235,7 +235,7 @@ pub fn run_wgc_until_paused_or_stopped(
     // Verify no stale paused/running flags keep pending_acks stuck after session closes
     if ctrl.running_state().load(Ordering::Relaxed) && !ctrl.is_paused() {
         // Window may have been closed/recreated; caller decides fallback or retry
-        return Err("WGC oturumu beklenmeden kapandı".to_string());
+        return Err("WGC session closed unexpectedly".to_string());
     }
     Ok(())
 }

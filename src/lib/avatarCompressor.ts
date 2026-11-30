@@ -1,3 +1,5 @@
+import { t } from "../i18n";
+
 const ALLOWED_MIMES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const MAX_SOURCE_BYTES = 5 * 1024 * 1024;
 const AVATAR_SIZE_PX = 256;
@@ -5,10 +7,10 @@ const MAX_DATA_URL_LEN = 46_000;
 
 export function validateAvatarFile(file: File): void {
   if (!ALLOWED_MIMES.has(file.type)) {
-    throw new Error("Sadece PNG, JPG veya WebP görsel seçebilirsiniz.");
+    throw new Error(t("errors.avatarInvalidType"));
   }
   if (file.size > MAX_SOURCE_BYTES) {
-    throw new Error("Görsel dosyası en fazla 5 MB olabilir.");
+    throw new Error(t("errors.avatarTooLarge"));
   }
 }
 
@@ -24,7 +26,7 @@ export function cropAvatarFromImage(
   canvas.width = AVATAR_SIZE_PX;
   canvas.height = AVATAR_SIZE_PX;
   const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Görsel işlenemedi.");
+  if (!ctx) throw new Error(t("errors.avatarProcessFailed"));
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = "high";
 
@@ -52,5 +54,5 @@ export function cropAvatarFromImage(
       return dataUrl;
     }
   }
-  throw new Error("Görsel boyut sınırına sıkıştırılamadı, farklı bir görsel deneyin.");
+  throw new Error(t("errors.avatarCompressFailed"));
 }

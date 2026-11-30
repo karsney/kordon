@@ -1,3 +1,4 @@
+import { useI18n } from "../../i18n";
 import { cn } from "../../lib/utils";
 
 interface ConfirmActionsProps {
@@ -16,11 +17,12 @@ interface ConfirmActionsProps {
 export function ConfirmActions({
   onCancel,
   onConfirm,
-  cancelLabel = "Vazgeç",
+  cancelLabel,
   confirmLabel,
   confirmDisabled = false,
   className,
 }: ConfirmActionsProps) {
+  const { t } = useI18n();
   return (
     <div className={cn("mx-auto grid w-full max-w-52 grid-cols-2 gap-2", className)}>
       <button
@@ -28,7 +30,7 @@ export function ConfirmActions({
         onClick={onCancel}
         className="inline-flex min-h-9 items-center justify-center rounded-md bg-[#23242e] px-2 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#2f313e]"
       >
-        {cancelLabel}
+        {cancelLabel ?? t("common.actions.cancel")}
       </button>
       <button
         type="button"

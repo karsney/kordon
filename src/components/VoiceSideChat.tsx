@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Hash, Lock, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ChannelInfo, ChatAttachment, ChatMessage, ChatReplyRef, PeerState, RoomMember } from "../types/protocol";
 import { ChatPane } from "./chat/ChatPane";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
@@ -50,6 +51,7 @@ export function VoiceSideChat({
   onReactMessage, onTyping, onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl,
   onError, onChannelRead, onRequestChannelUnlock, onClose,
 }: VoiceSideChatProps) {
+  const { t } = useI18n();
   const textChannels = useMemo(
     () => channels.filter((c) => c.kind === "text").sort((a, b) => a.order - b.order),
     [channels]
@@ -113,7 +115,7 @@ export function VoiceSideChat({
           type="button"
           onClick={onClose}
           className="shrink-0 rounded p-1 text-[#828694] hover:bg-[#23242e] hover:text-white"
-          aria-label="Sohbeti Kapat"
+          aria-label={t("voice.sideChat.closeAria")}
         >
           <X className="h-4 w-4" />
         </button>
@@ -154,9 +156,11 @@ export function VoiceSideChat({
       ) : (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           <Lock className="h-6 w-6 text-[#f0b232]" />
-          <p className="text-sm font-semibold text-[#f4f4f6]">{headerChannel.name} kilitli</p>
+          <p className="text-sm font-semibold text-[#f4f4f6]">
+            {t("voice.sideChat.channelLocked", { channel: headerChannel.name })}
+          </p>
           <p className="text-xs leading-relaxed text-[#828694]">
-            Sohbeti açmak için kanal PIN&apos;ini doğrula.
+            {t("voice.sideChat.unlockHint")}
           </p>
           <button
             type="button"
@@ -165,7 +169,7 @@ export function VoiceSideChat({
             }
             className="h-9 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
           >
-            PIN gir
+            {t("voice.sideChat.enterPin")}
           </button>
         </div>
       )}

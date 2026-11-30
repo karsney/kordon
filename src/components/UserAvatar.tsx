@@ -1,21 +1,22 @@
 import { APP_CONFIG } from "../config/appConfig";
+import type { TranslationKey } from "../i18n";
 import type { PresenceStatus } from "../types/protocol";
 
 export const PRESENCE_META: Record<
   PresenceStatus,
-  { label: string; dotClass: string; hint?: string }
+  { labelKey: TranslationKey; dotClass: string; hintKey?: TranslationKey }
 > = {
-  online: { label: "Çevrimiçi", dotClass: "bg-kordon-green" },
-  idle: { label: "Boşta", dotClass: "bg-[#f0b232]" },
+  online: { labelKey: "common.presence.online", dotClass: "bg-kordon-green" },
+  idle: { labelKey: "common.presence.idle", dotClass: "bg-[#f0b232]" },
   dnd: {
-    label: "Rahatsız Etme",
+    labelKey: "common.presence.dnd",
     dotClass: "bg-kordon-red",
-    hint: "Bildirim sesleri kapalı",
+    hintKey: "common.presence.dndHint",
   },
   invisible: {
-    label: "Görünmez",
+    labelKey: "common.presence.invisible",
     dotClass: "bg-[#80848e]",
-    hint: "Çevrimdışı görünür",
+    hintKey: "common.presence.invisibleHint",
   },
 };
 

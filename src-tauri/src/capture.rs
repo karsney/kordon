@@ -141,7 +141,7 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
                 let id = mon.id().unwrap_or(idx as u32);
                 let width = mon.width().unwrap_or(1920);
                 let height = mon.height().unwrap_or(1080);
-                let name = mon.name().unwrap_or_else(|_| format!("Ekran {}", idx + 1));
+                let name = mon.name().unwrap_or_else(|_| format!("Screen {}", idx + 1));
                 let thumb = mon
                     .capture_image()
                     .ok()
@@ -151,7 +151,7 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
                 results.push(CaptureSource {
                     id,
                     kind: "monitor".to_string(),
-                    title: format!("Ekran {} ({}x{})", idx + 1, width, height),
+                    title: format!("Screen {} ({}x{})", idx + 1, width, height),
                     app_name: name,
                     pid: None,
                     width,
@@ -186,7 +186,7 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
                     Err(_) => continue,
                 };
                 let pid = win.pid().ok();
-                let app_name = win.app_name().unwrap_or_else(|_| "Uygulama".to_string());
+                let app_name = win.app_name().unwrap_or_else(|_| "Application".to_string());
                 let thumb = win
                     .capture_image()
                     .ok()
@@ -213,7 +213,7 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
         Ok(results)
     })
     .await
-    .map_err(|e| format!("Ekran kaynakları okunamadı: {e}"))?
+    .map_err(|e| format!("Failed to read capture sources: {e}"))?
 }
 
 pub(crate) fn downscale_rgba_into<'a>(

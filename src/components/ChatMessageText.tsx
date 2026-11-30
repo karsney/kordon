@@ -5,6 +5,7 @@ import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { countGraphemes, isEmojiOnlyMessage, splitTrailingEmoji } from "../lib/emojiText";
+import { useI18n } from "../i18n";
 import { resolveMentionTokenTargets, resolveProfileById, type ProfileTarget } from "../lib/profileTargets";
 import { mentionName } from "../../server-worker/shared/chatIdentities.js";
 
@@ -54,6 +55,7 @@ export function ChatMessageText({
   onOpenSettings,
   onOpenExternalUrl,
 }: ChatMessageTextProps) {
+  const { locale, t } = useI18n();
   const emojiOnly = isEmojiOnlyMessage(text);
   const denseEmoji = emojiOnly && countGraphemes(text.trim()) <= 12;
   const canModerate = Boolean(you && (you.isOwner || you.role === "admin"));
@@ -92,7 +94,7 @@ export function ChatMessageText({
 
   const renderMentionChip = (label: string) => {
     const name = mentionName(label);
-    const key = name.toLocaleLowerCase("tr");
+    const key = name.toLocaleLowerCase(locale);
     if (mentionIds && Object.hasOwn(mentionIds, key)) {
       const target = resolveProfileById(mentionIds[key], peers, members);
       if (!target) return <span className={PLAIN_MENTION}>{label}</span>;
@@ -108,12 +110,12 @@ export function ChatMessageText({
     return (
       <Popover>
         <PopoverTrigger asChild>{chip}</PopoverTrigger>
-        <PopoverContent side="top" aria-label="Aynı adlı profiller" className="max-h-64 overflow-y-auto p-1.5">
+        <PopoverContent side="top" aria-label={t("chat.mentions.matchingProfiles")} className="max-h-64 overflow-y-auto p-1.5">
           {targets.map((target) => renderMentionProfile(target, (
             <button type="button" className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-[#2b2d31] focus-visible:bg-[#2b2d31]">
               <UserAvatar nickname={target.peer.nickname} avatarColor={target.peer.avatarColor} avatarUrl={target.peer.avatarUrl} size="sm" />
               <span className="min-w-0 flex-1 truncate">{target.peer.nickname}</span>
-              {target.peer.clientId === you?.clientId && <span className="text-xs text-[#b5bac1]">Sen</span>}
+              {target.peer.clientId === you?.clientId && <span className="text-xs text-[#b5bac1]">{t("chat.mentions.you")}</span>}
             </button>
           )))}
         </PopoverContent>
@@ -171,7 +173,7 @@ export function ChatMessageText({
         }
         return <span key={idx}>{part}</span>;
       })}
-      {editedAt && <span className="ml-1.5 text-[10px] text-[#80848e]">(düzenlendi)</span>}
+      {editedAt && <span className="ml-1.5 text-[10px] text-[#80848e]">{t("chat.text.edited")}</span>}
     </div>
   );
 }

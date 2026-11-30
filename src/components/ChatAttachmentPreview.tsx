@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Check, Copy, Download, FileText, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ChatAttachment } from "../types/protocol";
 import { copyImageToClipboard, formatBytes, triggerDownload } from "../lib/fileAttachment";
 import { Dialog, DialogContent } from "./ui/dialog";
@@ -17,6 +18,7 @@ export function MessageAttachments({
   attachment,
   onZoomImage,
 }: MessageAttachmentsProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async (e: React.MouseEvent, url: string) => {
@@ -33,7 +35,7 @@ export function MessageAttachments({
         <div className="group/img relative mt-1.5 inline-block">
           <img
             src={imageDataUrl}
-            alt="Görsel"
+            alt={t("chat.attachments.imageAlt")}
             onClick={() => onZoomImage(imageDataUrl)}
             className="max-h-72 max-w-md cursor-zoom-in rounded-lg border border-[#2c2e33] bg-black object-contain"
           />
@@ -44,7 +46,7 @@ export function MessageAttachments({
               className="flex items-center gap-1 rounded bg-black/80 px-2 py-1 text-[11px] font-medium text-white hover:bg-kordon-red"
             >
               {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-              {copied ? "Kopyalandı" : "Kopyala"}
+              {copied ? t("common.actions.copied") : t("common.actions.copy")}
             </button>
             <button
               type="button"
@@ -58,7 +60,7 @@ export function MessageAttachments({
               className="flex items-center gap-1 rounded bg-black/80 px-2 py-1 text-[11px] font-medium text-white hover:bg-kordon-red"
             >
               <Download className="h-3.5 w-3.5" />
-              Kaydet
+              {t("common.actions.saveFile")}
             </button>
           </div>
         </div>
@@ -104,7 +106,7 @@ export function MessageAttachments({
               className="flex shrink-0 items-center gap-1 rounded bg-[#2b2d31] px-2.5 py-1 text-xs font-medium text-[#f2f3f5] hover:bg-kordon-red"
             >
               <Download className="h-3.5 w-3.5" />
-              İndir
+              {t("common.actions.download")}
             </button>
           </div>
         ))}
@@ -123,11 +125,12 @@ export function PendingAttachmentBar({
   pendingAttachment,
   onClear,
 }: PendingAttachmentBarProps) {
+  const { t } = useI18n();
   if (!pendingImage && !pendingAttachment) return null;
   return (
     <div className="mb-2 flex items-center justify-between rounded-lg border border-[#2c2e33] bg-[#232428] p-2">
       {pendingImage ? (
-        <img src={pendingImage} alt="Ek" className="h-16 rounded object-contain" />
+        <img src={pendingImage} alt={t("chat.attachments.pendingAlt")} className="h-16 rounded object-contain" />
       ) : (
         <div className="flex items-center gap-2 text-sm text-[#f2f3f5]">
           <FileText className="h-4 w-4 text-kordon-red" />
@@ -155,6 +158,7 @@ export function ImageLightboxDialog({
   imageUrl: string | null;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
 
   return (
@@ -164,7 +168,7 @@ export function ImageLightboxDialog({
           <div className="flex flex-col items-end gap-2">
             <img
               src={imageUrl}
-              alt="Tam Boyut"
+              alt={t("chat.attachments.fullSizeAlt")}
               className="max-h-[82vh] w-full rounded-lg object-contain"
             />
             <div className="flex items-center gap-2">
@@ -181,15 +185,15 @@ export function ImageLightboxDialog({
                 className="flex items-center gap-1.5 rounded-md bg-[#2b2d31] px-3 py-1.5 text-xs font-semibold text-white hover:bg-kordon-red"
               >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? "Kopyalandı" : "Görseli Kopyala"}
+                {copied ? t("common.actions.copied") : t("chat.attachments.copyImage")}
               </button>
               <button
                 type="button"
-                onClick={() => void triggerDownload(imageUrl, "kordon-gorsel.webp")}
+                onClick={() => void triggerDownload(imageUrl, t("chat.attachments.defaultDownloadName"))}
                 className="flex items-center gap-1.5 rounded-md bg-kordon-red px-3 py-1.5 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
               >
                 <Download className="h-3.5 w-3.5" />
-                Kaydet
+                {t("common.actions.saveFile")}
               </button>
             </div>
           </div>

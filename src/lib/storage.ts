@@ -109,6 +109,9 @@ export function saveActiveRoomId(roomId: string | null): void {
 export function loadSettings(): AppSettings {
   const saved = readJson<Partial<AppSettings>>(KEYS.SETTINGS, {});
   const merged = { ...DEFAULT_SETTINGS, ...saved };
+  if (merged.language !== "auto" && merged.language !== "en" && merged.language !== "tr") {
+    merged.language = "auto";
+  }
   if (!merged.serverUrl && APP_CONFIG.server.defaultUrl) {
     merged.serverUrl = APP_CONFIG.server.defaultUrl;
   } else if (

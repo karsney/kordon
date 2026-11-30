@@ -139,5 +139,5 @@ pub async fn capture_hotkey() -> Result<Option<CapturedKey>, String> {
         None
     })
     .join()
-    .map_err(|_| "Tuş yakalama işlemi başarısız oldu".to_string())
+    .map_err(|_| "Failed to capture hotkey.".to_string())
 }

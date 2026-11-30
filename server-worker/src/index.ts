@@ -2,10 +2,12 @@ import { DurableObject } from "cloudflare:workers";
 import { bindChatMentions } from "../shared/chatIdentities.js";
 import { pinMatches, resolveNewPin } from "../shared/pin.js";
 import {
+  PIN_ERROR_CODES,
+  PIN_RATE_LIMIT,
   PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
   hasPinLimitEntry,
-  pinFailureMessage,
+  pinAttemptErrorPayload,
   pinLimitCheck,
   pinLimitFailure,
   pinLimitSuccess,
@@ -591,7 +593,17 @@ export class RoomHub extends DurableObject<Env> {
       const mime = (request.headers.get("Content-Type") || "application/octet-stream").slice(0, 96);
       const buf = await request.arrayBuffer();
       if (buf.byteLength === 0 || buf.byteLength > 1_500_000) {
-        return new Response("Dosya boyutu 1.5 MB sınırını aşıyor.", { status: 413, headers: corsHeaders() });
+        const isEmpty = buf.byteLength === 0;
+        return new Response(
+          JSON.stringify({
+            code: isEmpty ? "FILE_EMPTY" : "FILE_TOO_LARGE",
+            error: isEmpty ? "Boş dosya yüklenemez." : "Dosya boyutu 1.5 MB sınırını aşıyor.",
+          }),
+          {
+            status: isEmpty ? 400 : 413,
+            headers: { "Content-Type": "application/json", ...corsHeaders() },
+          }
+        );
       }
       const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
       const bytes = new Uint8Array(buf);
@@ -621,7 +633,10 @@ export class RoomHub extends DurableObject<Env> {
         name: string; mime: string; size: number; bytes: Uint8Array;
       }>(`att:${id}`);
       if (!stored) {
-        return new Response("Bulunamadı", { status: 404, headers: corsHeaders() });
+        return new Response(
+          JSON.stringify({ code: "ATTACHMENT_NOT_FOUND", error: "Bulunamadı" }),
+          { status: 404, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
       }
       const safeName = stored.name.replace(/["\r\n]/g, "_");
       return new Response(stored.bytes, {
@@ -635,7 +650,10 @@ export class RoomHub extends DurableObject<Env> {
     }
 
     if (request.headers.get("Upgrade") !== "websocket") {
-      return new Response("Expected WebSocket", { status: 426 });
+      return new Response(
+        JSON.stringify({ code: "WEBSOCKET_REQUIRED", error: "Expected WebSocket" }),
+        { status: 426, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+      );
     }
 
     const pair = new WebSocketPair();
@@ -776,7 +794,8 @@ export class RoomHub extends DurableObject<Env> {
           ws.send(
             JSON.stringify({
               type: "error",
-              code: "PIN_RATE_LIMITED",
+              code: PIN_ERROR_CODES.rateLimited,
+              retryAfterMs: PIN_RATE_LIMIT.lockMs,
               message: PIN_RATE_LIMITED_MESSAGE,
             })
           );
@@ -784,11 +803,9 @@ export class RoomHub extends DurableObject<Env> {
         }
         if (attempt.state === "invalid") {
           ws.send(
-            JSON.stringify({
-              type: "error",
-              code: "PIN_REQUIRED",
-              message: pinFailureMessage(attempt.remaining),
-            })
+            JSON.stringify(
+              pinAttemptErrorPayload(PIN_ERROR_CODES.required, attempt.remaining)
+            )
           );
           return;
         }
@@ -1243,7 +1260,8 @@ export class RoomHub extends DurableObject<Env> {
             ws.send(
               JSON.stringify({
                 type: "error",
-                code: "PIN_RATE_LIMITED",
+                code: PIN_ERROR_CODES.rateLimited,
+                retryAfterMs: PIN_RATE_LIMIT.lockMs,
                 message: PIN_RATE_LIMITED_MESSAGE,
               })
             );
@@ -1251,11 +1269,9 @@ export class RoomHub extends DurableObject<Env> {
           }
           if (attempt.state === "invalid") {
             ws.send(
-              JSON.stringify({
-                type: "error",
-                code: "CHANNEL_PIN_INVALID",
-                message: pinFailureMessage(attempt.remaining),
-              })
+              JSON.stringify(
+                pinAttemptErrorPayload(PIN_ERROR_CODES.channelPinInvalid, attempt.remaining)
+              )
             );
             return;
           }
@@ -1319,11 +1335,27 @@ export class RoomHub extends DurableObject<Env> {
             pinMatches(pinInput, target.pin)
           );
           if (attempt.state === "locked") {
-            sendError("CHANNEL_DELETE_RATE_LIMITED", PIN_RATE_LIMITED_MESSAGE);
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                code: "CHANNEL_DELETE_RATE_LIMITED",
+                retryAfterMs: PIN_RATE_LIMIT.lockMs,
+                message: PIN_RATE_LIMITED_MESSAGE,
+                channelId: cid,
+                ...(requestId ? { requestId } : {}),
+              })
+            );
             return;
           }
           if (attempt.state === "invalid") {
-            sendError("CHANNEL_DELETE_PIN_INVALID", pinFailureMessage(attempt.remaining));
+            ws.send(
+              JSON.stringify(
+                pinAttemptErrorPayload("CHANNEL_DELETE_PIN_INVALID", attempt.remaining, {
+                  channelId: cid,
+                  ...(requestId ? { requestId } : {}),
+                })
+              )
+            );
             return;
           }
         }
@@ -1476,7 +1508,11 @@ export class RoomHub extends DurableObject<Env> {
         await this.markKickedClient(targetId);
         if (target && target[1].clientId !== peer.clientId) {
           target[0].send(
-            JSON.stringify({ type: "kicked", reason: "Yetkili tarafından çıkarıldın." })
+            JSON.stringify({
+              type: "kicked",
+              code: "KICKED_BY_MODERATOR",
+              reason: "Yetkili tarafından çıkarıldın.",
+            })
           );
           target[0].close(1000, "Kicked");
           this.sockets.delete(target[0]);
@@ -1586,7 +1622,10 @@ export default {
 
     if (url.pathname === "/ws") {
       if (request.headers.get("Upgrade") !== "websocket") {
-        return new Response("Expected WebSocket", { status: 426 });
+        return new Response(
+          JSON.stringify({ code: "WEBSOCKET_REQUIRED", error: "Expected WebSocket" }),
+          { status: 426, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
       }
 
       const pair = new WebSocketPair();

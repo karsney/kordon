@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Trash2 } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ChannelInfo } from "../types/protocol";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
@@ -22,9 +23,19 @@ export function DeleteChannelDialog({
   onCancel,
   onConfirm,
 }: DeleteChannelDialogProps) {
+  const { t } = useI18n();
   const [pin, setPin] = useState("");
   const hasPin = Boolean(channel?.hasPin);
-  const kindLabel = channel?.kind === "voice" ? "ses kanalı" : "metin kanalı";
+  const kindLabel =
+    channel?.kind === "voice"
+      ? t("modals.deleteChannel.voiceKind")
+      : t("modals.deleteChannel.textKind");
+  const channelLabel =
+    channel?.kind === "text" ? `#${channel.name}` : (channel?.name ?? "");
+  const [descBefore, descAfter = ""] = t("modals.deleteChannel.description", {
+    kind: kindLabel,
+    channel: "\u0000",
+  }).split("\u0000");
 
   useEffect(() => {
     setPin("");
@@ -41,14 +52,13 @@ export function DeleteChannelDialog({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-[16px]">
             <AlertTriangle className="h-[18px] w-[18px] shrink-0 text-[#f0b232]" />
-            Kanalı sil
+            {t("modals.deleteChannel.title")}
           </DialogTitle>
           <DialogDescription asChild>
             <p className="text-[13px] leading-relaxed">
-              <span className="font-semibold text-[#f2f3f5]">
-                {channel?.kind === "text" ? `#${channel.name}` : channel?.name}
-              </span>{" "}
-              adlı {kindLabel} silinecek. Bu işlem geri alınamaz.
+              {descBefore}
+              <span className="font-semibold text-[#f2f3f5]">{channelLabel}</span>
+              {descAfter}
             </p>
           </DialogDescription>
         </DialogHeader>
@@ -65,7 +75,7 @@ export function DeleteChannelDialog({
           {hasPin && (
             <div className="space-y-1.5">
               <label htmlFor="delete-channel-pin" className="block text-xs font-semibold text-[#b2b5be]">
-                Mevcut kanal PIN'i
+                {t("modals.deleteChannel.currentPinLabel")}
               </label>
               <input
                 id="delete-channel-pin"
@@ -74,11 +84,11 @@ export function DeleteChannelDialog({
                 onChange={(e) => setPin(e.target.value)}
                 maxLength={12}
                 autoComplete="off"
-                placeholder="PIN kodunu gir"
+                placeholder={t("modals.deleteChannel.pinPlaceholder")}
                 className="h-10 w-full rounded-md border border-[#282934] bg-[#121217] px-3 text-sm tabular-nums text-[#f4f4f6] outline-none focus:border-kordon-red"
               />
               <p className="text-[11px] text-[#828694]">
-                Bu kanal PIN ile korunuyor. Silmek için mevcut PIN'i doğrula.
+                {t("modals.deleteChannel.pinHint")}
               </p>
             </div>
           )}
@@ -97,7 +107,7 @@ export function DeleteChannelDialog({
               autoFocus
               className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white disabled:opacity-50"
             >
-              Vazgeç
+              {t("common.actions.cancel")}
             </button>
             <button
               type="submit"
@@ -105,7 +115,7 @@ export function DeleteChannelDialog({
               className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              {submitting ? "Siliniyor..." : "Kanalı sil"}
+              {submitting ? t("modals.deleteChannel.deleting") : t("modals.deleteChannel.title")}
             </button>
           </div>
         </form>

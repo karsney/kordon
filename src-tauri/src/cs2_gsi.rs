@@ -28,13 +28,13 @@ pub fn current_cs2_detail() -> Option<String> {
 
 fn format_mode(mode: &str) -> &'static str {
     match mode {
-        "competitive" => "Rekabetçi",
-        "scrimcomp2v2" => "Yoldaş",
-        "casual" => "Basit Eğlence",
-        "deathmatch" => "Ölüm Maçı",
-        "gungameprogressive" => "Silah Yarışı",
-        "custom" => "Özel",
-        _ => "Maçta",
+        "competitive" => "Competitive",
+        "scrimcomp2v2" => "Wingman",
+        "casual" => "Casual",
+        "deathmatch" => "Deathmatch",
+        "gungameprogressive" => "Arms Race",
+        "custom" => "Custom",
+        _ => "In Match",
     }
 }
 
@@ -66,14 +66,14 @@ fn parse_cs2_payload(body: &str) -> Option<String> {
     let v: Value = serde_json::from_str(body).ok()?;
     let map_obj = match v.get("map") {
         Some(m) if m.is_object() => m,
-        _ => return Some("Menüde".to_string()),
+        _ => return Some("In Menu".to_string()),
     };
 
     let phase = map_obj.get("phase").and_then(|x| x.as_str()).unwrap_or("");
     let mode_raw = map_obj.get("mode").and_then(|x| x.as_str()).unwrap_or("");
     let map_raw = map_obj.get("name").and_then(|x| x.as_str()).unwrap_or("");
     if map_raw.is_empty() {
-        return Some("Menüde".to_string());
+        return Some("In Menu".to_string());
     }
 
     let ct_score = map_obj.get("team_ct").and_then(|t| t.get("score")).and_then(|s| s.as_i64()).unwrap_or(0);
@@ -90,8 +90,8 @@ fn parse_cs2_payload(body: &str) -> Option<String> {
     let map_label = format_map(map_raw);
 
     let detail = match phase {
-        "warmup" => format!("{mode_label} • {map_label} • Isınma"),
-        "gameover" => format!("{mode_label} • {map_label} • {score_str} (Bitti)"),
+        "warmup" => format!("{mode_label} • {map_label} • Warmup"),
+        "gameover" => format!("{mode_label} • {map_label} • {score_str} (Ended)"),
         _ => format!("{mode_label} • {map_label} • {score_str}"),
     };
     Some(detail)

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
 import { EyeOff, Maximize2, Minimize2, SlidersHorizontal, Volume2 } from "lucide-react";
+import { useI18n } from "../i18n";
 import { loadStreamVolume, saveStreamVolume } from "../lib/storage";
 import { useStreamFullscreen } from "../hooks/useStreamFullscreen";
 import { Slider } from "./ui/slider";
@@ -35,6 +36,7 @@ export function StreamTile({
   onChangeSource,
   onHide,
 }: StreamTileProps) {
+  const { t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef<SVGSVGElement | null>(null);
@@ -191,7 +193,7 @@ export function StreamTile({
     <div
       ref={wrapRef}
       role="region"
-      aria-label={`${peerName} yayın görüntüsü`}
+      aria-label={t("voice.tile.regionAria", { name: peerName })}
       tabIndex={isDesktopFullscreen ? -1 : undefined}
       onClick={isFullscreen ? undefined : onToggleFocus}
       onMouseEnter={() => {
@@ -245,14 +247,14 @@ export function StreamTile({
       >
         <div className="flex items-center gap-2">
           <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
-            {isLocal ? "ÖNİZLEME" : "CANLI"}
+            {isLocal ? t("voice.stage.previewBadge") : t("voice.stage.liveBadge")}
           </span>
           <span className="text-sm font-semibold text-white">{peerName}</span>
           {label && <span className="text-xs text-[#b5bac1]">{label}</span>}
           {dims && <span className="text-xs tabular-nums text-[#80848e]">{dims}</span>}
           {isLocal && typeof viewerCount === "number" && (
             <span className="text-xs text-[#b5bac1]">
-              • {viewerCount > 0 ? `${viewerCount} izleyici` : "İzleyici bekleniyor"}
+              • {viewerCount > 0 ? t("voice.stage.viewerCount", { count: viewerCount }) : t("voice.stage.waitingViewers")}
             </span>
           )}
         </div>
@@ -281,7 +283,7 @@ export function StreamTile({
               className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
-              Kaynak ve kalite
+              {t("voice.tile.changeSourceQuality")}
             </button>
           )}
 
@@ -289,8 +291,8 @@ export function StreamTile({
             type="button"
             onClick={toggleFullscreen}
             className="flex h-8 w-8 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/80"
-            aria-label={isFullscreen ? "Tam ekrandan çık" : "Tam ekran"}
-            title={isFullscreen ? "Tam ekrandan çık (F)" : "Tam ekran (F)"}
+            aria-label={isFullscreen ? t("voice.tile.exitFullscreen") : t("voice.tile.fullscreen")}
+            title={isFullscreen ? t("voice.tile.exitFullscreenHotkey") : t("voice.tile.fullscreenHotkey")}
           >
             {isFullscreen ? (
               <Minimize2 className="h-4 w-4" />
@@ -305,7 +307,7 @@ export function StreamTile({
             className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
           >
             <EyeOff className="h-3.5 w-3.5" />
-            {isLocal ? "Önizlemeyi gizle" : "İzlemeyi bırak"}
+            {isLocal ? t("voice.tile.hidePreview") : t("voice.tile.stopWatching")}
           </button>
         </div>
       </div>
@@ -313,7 +315,7 @@ export function StreamTile({
       {isFullscreen && (
         <div
           role="group"
-          aria-label="Tam ekran kontrolleri"
+          aria-label={t("voice.tile.fullscreenControlsAria")}
           onClick={(e) => e.stopPropagation()}
           onMouseEnter={() => {
             pointerInsideFullscreenControlsRef.current = true;
@@ -334,19 +336,19 @@ export function StreamTile({
             type="button"
             onClick={toggleFullscreen}
             className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-[#2b2d31]"
-            aria-label="Tam ekrandan çık"
+            aria-label={t("voice.tile.exitFullscreen")}
           >
             <Minimize2 className="h-4 w-4 shrink-0" />
-            Tam ekrandan çık
+            {t("voice.tile.exitFullscreen")}
           </button>
           <button
             type="button"
             onClick={onHide}
             className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-kordon-red"
-            aria-label={isLocal ? "Önizlemeyi kapat" : "İzlemeyi bırak"}
+            aria-label={isLocal ? t("voice.tile.closePreview") : t("voice.tile.stopWatching")}
           >
             <EyeOff className="h-4 w-4 shrink-0" />
-            {isLocal ? "Önizlemeyi kapat" : "İzlemeyi bırak"}
+            {isLocal ? t("voice.tile.closePreview") : t("voice.tile.stopWatching")}
           </button>
         </div>
       )}

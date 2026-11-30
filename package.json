@@ -13,6 +13,7 @@
     "test:rtc": "node scripts/rtc-regression-test.mjs",
     "test:update-state": "node scripts/update-state-test.mjs",
     "test:unread": "node scripts/unread-state-test.mjs",
+    "test:i18n": "node scripts/i18n-parity.test.mjs",
     "verify": "node scripts/verify-all.mjs"
   },
   "dependencies": {

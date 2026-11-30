@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../config/appConfig";
+import { t } from "../i18n";
 
 export async function compressClipboardImage(blob: Blob): Promise<string> {
   const bitmap = await createImageBitmap(blob);
@@ -16,7 +17,7 @@ export async function compressClipboardImage(blob: Blob): Promise<string> {
   const ctx = canvas.getContext("2d");
   if (!ctx) {
     bitmap.close();
-    throw new Error("Canvas 2D bağlamı oluşturulamadı.");
+    throw new Error(t("errors.canvasContextFailed"));
   }
 
   ctx.drawImage(bitmap, 0, 0, targetWidth, targetHeight);

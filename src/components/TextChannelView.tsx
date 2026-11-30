@@ -1,4 +1,5 @@
 import { Hash, Users } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { ChannelInfo, ChatAttachment, ChatMessage, ChatReplyRef, PeerState, RoomMember } from "../types/protocol";
 import { ChatPane } from "./chat/ChatPane";
 
@@ -37,6 +38,7 @@ export function TextChannelView({
   onEditMessage, onDeleteMessage, onReactMessage, onTyping, onToggleMembers, onChangePeerVolume,
   onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl, onError,
 }: TextChannelViewProps) {
+  const { t } = useI18n();
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#1a1b22]">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#282934] px-4">
@@ -53,7 +55,7 @@ export function TextChannelView({
               ? "bg-[#2b2d31] text-[#f2f3f5]"
               : "text-[#80848e] hover:bg-[#232428] hover:text-[#f2f3f5]"
           }`}
-          aria-label="Üye Listesi"
+          aria-label={t("voice.sidebar.memberListAria")}
         >
           <Users className="h-5 w-5" />
         </button>

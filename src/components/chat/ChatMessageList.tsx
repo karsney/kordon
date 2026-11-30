@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, CornerUpRight, Hash, Pencil, Smile, Trash2 } from "lucide-react";
 import { APP_CONFIG } from "../../config/appConfig";
+import { useI18n } from "../../i18n";
 import type { ChannelInfo, ChatMessage, PeerState, RoomMember } from "../../types/protocol";
 import { copyImageToClipboard, triggerDownload } from "../../lib/fileAttachment";
 import { isBroadcastMention, messageMentionsMember } from "../../lib/mentions";
@@ -35,6 +36,7 @@ function ChatAuthorProfile({
   target, you, channels, canModerate, peerVolumes, side,
   onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, children,
 }: ChatAuthorProfileProps) {
+  const { t } = useI18n();
   const { peer, offline } = target;
   const isSelf = Boolean(you && peer.clientId === you.clientId);
   const canManage =
@@ -51,7 +53,7 @@ function ChatAuthorProfile({
       isSelf={isSelf}
       isOwner={canManage}
       offline={offline}
-      statusLabel={target.legacy ? "Eski üye" : undefined}
+      statusLabel={target.legacy ? t("common.presence.formerMember") : undefined}
       voiceChannelName={voiceChannelName}
       volumePct={peerVolumes[peer.clientId] ?? APP_CONFIG.audio.defaultPeerVolumePct}
       side={side}
@@ -93,6 +95,7 @@ export function ChatMessageList({
   connected, compact = false, onReply, onEditMessage, onDeleteMessage, onReactMessage,
   onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl,
 }: ChatMessageListProps) {
+  const { locale, t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
@@ -123,10 +126,8 @@ export function ChatMessageList({
     if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
   }, [channelMessages.length, channel.id]);
 
-  const formatTime = (ts: number) => {
-    const d = new Date(ts);
-    return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
-  };
+  const formatTime = (ts: number) =>
+    new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
 
   return (
     <>
@@ -139,7 +140,7 @@ export function ChatMessageList({
         {channelMessages.length === 0 ? (
           compact ? (
             <div className="pt-8 text-center text-sm text-[#828694]">
-              #{channel.name} kanalında henüz mesaj yok.
+              {t("chat.list.emptyCompact", { channel: channel.name })}
             </div>
           ) : (
             <div className="flex h-full items-end pb-4">
@@ -217,27 +218,27 @@ export function ChatMessageList({
                             disabled={!connected}
                             data-reaction-anchor="true"
                             className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white"
-                            aria-label="Tepki Ekle"
+                            aria-label={t("chat.list.addReactionAria")}
                           >
                             <Smile className="h-3.5 w-3.5" />
                           </button>
                         }
                       />
-                      <button type="button" onClick={startReply} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label="Yanıtla">
+                      <button type="button" onClick={startReply} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label={t("chat.list.replyAria")}>
                         <CornerUpRight className="h-3.5 w-3.5" />
                       </button>
                       {m.text && (
-                        <button type="button" onClick={() => void navigator.clipboard.writeText(m.text)} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label="Kopyala">
+                        <button type="button" onClick={() => void navigator.clipboard.writeText(m.text)} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label={t("chat.list.copyAria")}>
                           <Copy className="h-3.5 w-3.5" />
                         </button>
                       )}
                       {canEdit && (
-                        <button type="button" onClick={() => { setEditingId(m.id); setEditingText(m.text); }} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label="Düzenle">
+                        <button type="button" onClick={() => { setEditingId(m.id); setEditingText(m.text); }} className="rounded p-1 text-[#b5bac1] hover:bg-[#2b2d31] hover:text-white" aria-label={t("chat.list.editAria")}>
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
                       )}
                       {canDelete && (
-                        <button type="button" onClick={() => onDeleteMessage(m.id)} className="rounded p-1 text-[#b5bac1] hover:bg-kordon-red/20 hover:text-kordon-red" aria-label="Sil">
+                        <button type="button" onClick={() => onDeleteMessage(m.id)} className="rounded p-1 text-[#b5bac1] hover:bg-kordon-red/20 hover:text-kordon-red" aria-label={t("chat.list.deleteAria")}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       )}
@@ -262,7 +263,7 @@ export function ChatMessageList({
                     >
                       <button
                         type="button"
-                        aria-label={`${author.peer.nickname} profilini aç`}
+                        aria-label={t("chat.list.openProfileAria", { name: author.peer.nickname })}
                         className="mt-0.5 shrink-0 cursor-pointer rounded-full transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-kordon-red focus-visible:ring-offset-2 focus-visible:ring-offset-[#1a1b22] focus-visible:outline-none"
                       >
                         <UserAvatar
@@ -329,10 +330,10 @@ export function ChatMessageList({
                           className="h-8 min-w-0 flex-1 rounded border border-kordon-red bg-[#18191c] px-2.5 text-sm text-[#f2f3f5] outline-none"
                         />
                         <button type="submit" className="rounded bg-kordon-red px-2.5 py-1 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25">
-                          Kaydet
+                          {t("common.actions.save")}
                         </button>
                         <button type="button" onClick={() => setEditingId(null)} className="rounded px-2 py-1 text-xs text-[#b5bac1] hover:text-white">
-                          İptal
+                          {t("common.actions.cancel")}
                         </button>
                       </form>
                     ) : (

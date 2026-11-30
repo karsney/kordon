@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { useI18n } from "../i18n";
 import { cropAvatarFromImage } from "../lib/avatarCompressor";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Slider } from "./ui/slider";
@@ -20,6 +21,7 @@ export function AvatarCropModal({
   onApply,
   onError,
 }: AvatarCropModalProps) {
+  const { t } = useI18n();
   const imgRef = useRef<HTMLImageElement | null>(null);
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const [natural, setNatural] = useState({ w: CUTOUT, h: CUTOUT });
@@ -54,7 +56,7 @@ export function AvatarCropModal({
       const dataUrl = cropAvatarFromImage(img, offset.x, offset.y, zoom, CUTOUT);
       onApply(dataUrl);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Görsel kırpılamadı.");
+      onError(err instanceof Error ? err.message : t("modals.avatarCrop.cropFailed"));
       onCancel();
     }
   };
@@ -63,7 +65,7 @@ export function AvatarCropModal({
     <Dialog open={imageSrc !== null} onOpenChange={(v) => !v && onCancel()}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
-          <DialogTitle>Profil Fotoğrafını Ayarla</DialogTitle>
+          <DialogTitle>{t("modals.avatarCrop.title")}</DialogTitle>
         </DialogHeader>
 
         {imageSrc && (
@@ -94,7 +96,7 @@ export function AvatarCropModal({
               <img
                 ref={imgRef}
                 src={imageSrc}
-                alt="Önizleme"
+                alt={t("modals.avatarCrop.previewAlt")}
                 draggable={false}
                 onLoad={(e) => {
                   const im = e.currentTarget;
@@ -147,7 +149,7 @@ export function AvatarCropModal({
                 className="flex h-8 items-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
-                Sıfırla
+                {t("modals.avatarCrop.reset")}
               </button>
               <div className="flex items-center gap-2">
                 <button
@@ -155,14 +157,14 @@ export function AvatarCropModal({
                   onClick={onCancel}
                   className="h-8 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
                 >
-                  İptal
+                  {t("common.actions.cancel")}
                 </button>
                 <button
                   type="button"
                   onClick={handleConfirm}
                   className="h-8 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
                 >
-                  Uygula
+                  {t("modals.avatarCrop.apply")}
                 </button>
               </div>
             </div>

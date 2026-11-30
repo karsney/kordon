@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PlusCircle, SendHorizontal } from "lucide-react";
 import { APP_CONFIG } from "../../config/appConfig";
+import { useI18n } from "../../i18n";
 import type { ChannelInfo, ChatAttachment, ChatReplyRef, PeerState, RoomMember } from "../../types/protocol";
 import { compressClipboardImage } from "../../lib/imageCompressor";
 import { uploadRoomAttachment } from "../../lib/fileAttachment";
@@ -33,6 +34,7 @@ export function ChatComposer({
   roomId, serverUrl, channel, peers, members = [], connected, compact = false,
   replyTo, replyNickname, typingNames, onCancelReply, onSend, onTyping, onError,
 }: ChatComposerProps) {
+  const { t } = useI18n();
   const [text, setText] = useState("");
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingAttachment, setPendingAttachment] = useState<ChatAttachment | null>(null);
@@ -108,7 +110,7 @@ export function ChatComposer({
       setPendingAttachment(await uploadRoomAttachment(serverUrl, roomId, file));
       setPendingImage(null);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Dosya yüklenemedi");
+      onError(err instanceof Error ? err.message : t("errors.uploadFailed"));
     } finally {
       setUploading(false);
     }
@@ -195,9 +197,9 @@ export function ChatComposer({
   };
 
   const typingText =
-    typingNames.length === 1 ? `${typingNames[0]} yazıyor...`
-      : typingNames.length === 2 ? `${typingNames[0]} ve ${typingNames[1]} yazıyor...`
-      : typingNames.length > 2 ? `${typingNames.length} kişi yazıyor...` : "";
+    typingNames.length === 1 ? t("chat.composer.typingOne", { name: typingNames[0] })
+      : typingNames.length === 2 ? t("chat.composer.typingTwo", { name1: typingNames[0], name2: typingNames[1] })
+      : typingNames.length > 2 ? t("chat.composer.typingMany", { count: typingNames.length }) : "";
 
   return (
     <div className={compact ? "relative px-3 pb-2.5" : "relative px-4 pb-3"}>
@@ -222,7 +224,7 @@ export function ChatComposer({
           className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) void handlePickedFile(f); e.target.value = ""; }}
         />
-        <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!connected || uploading} className="rounded p-1 text-[#b5bac1] hover:text-[#f2f3f5] disabled:opacity-40" aria-label="Dosya Ekle">
+        <button type="button" onClick={() => fileInputRef.current?.click()} disabled={!connected || uploading} className="rounded p-1 text-[#b5bac1] hover:text-[#f2f3f5] disabled:opacity-40" aria-label={t("chat.composer.attachFileAria")}>
           <PlusCircle className={compact ? "h-[18px] w-[18px]" : "h-5 w-5"} />
         </button>
         <input
@@ -242,7 +244,7 @@ export function ChatComposer({
           }}
           disabled={!connected}
           maxLength={APP_CONFIG.chat.maxMessageLength}
-          placeholder={uploading ? "Dosya yükleniyor..." : compact ? "Mesaj gönder" : `#${channel.name} kanalına mesaj gönder`}
+          placeholder={uploading ? t("chat.composer.uploadingPlaceholder") : compact ? t("chat.composer.compactPlaceholder") : t("chat.composer.channelPlaceholder", { channel: channel.name })}
           className="min-w-0 flex-1 bg-transparent text-[14px] text-[#f4f4f6] placeholder-[#828694] outline-none sm:text-[15px]"
         />
         <EmojiPickerPopover
@@ -253,7 +255,7 @@ export function ChatComposer({
           dismissOnFocusOutside={false}
           onSelect={insertComposerEmoji}
         />
-        <button type="submit" disabled={!connected || uploading || (!text.trim() && !pendingImage && !pendingAttachment)} className="rounded p-1 text-[#b5bac1] hover:text-[#f2f3f5] disabled:opacity-30" aria-label="Gönder">
+        <button type="submit" disabled={!connected || uploading || (!text.trim() && !pendingImage && !pendingAttachment)} className="rounded p-1 text-[#b5bac1] hover:text-[#f2f3f5] disabled:opacity-30" aria-label={t("chat.composer.sendAria")}>
           <SendHorizontal className={compact ? "h-[18px] w-[18px]" : "h-5 w-5"} />
         </button>
       </form>

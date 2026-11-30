@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Trash2, Upload } from "lucide-react";
+import { useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { validateAvatarFile } from "../lib/avatarCompressor";
 import { UserAvatar } from "./UserAvatar";
@@ -18,6 +19,7 @@ export function ProfileSettingsTab({
   avatarUrl,
   onChange,
 }: ProfileSettingsTabProps) {
+  const { t } = useI18n();
   const [name, setName] = useState(nickname);
   const [color, setColor] = useState(avatarColor);
   const [photo, setPhoto] = useState(avatarUrl);
@@ -49,13 +51,13 @@ export function ProfileSettingsTab({
       if (cropSrc) URL.revokeObjectURL(cropSrc);
       setCropSrc(URL.createObjectURL(file));
     } catch (err) {
-      setPhotoError(err instanceof Error ? err.message : "Görsel yüklenemedi.");
+      setPhotoError(err instanceof Error ? err.message : t("settings.profile.uploadFailed"));
     }
   };
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="text-xl font-bold text-[#f2f3f5]">Profilim</h2>
+      <h2 className="text-xl font-bold text-[#f2f3f5]">{t("settings.tabs.profile")}</h2>
 
       <div className="flex flex-col gap-4 rounded-xl border border-[#2c2e33] bg-[#232428] p-5">
         <div className="flex items-center gap-4">
@@ -85,7 +87,7 @@ export function ProfileSettingsTab({
                 className="flex h-9 items-center gap-2 rounded-md bg-kordon-red px-3.5 text-xs font-semibold text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25"
               >
                 <Upload className="h-3.5 w-3.5" />
-                {photo ? "Fotoğrafı Değiştir" : "Fotoğraf Seç"}
+                {photo ? t("settings.profile.changePhoto") : t("settings.profile.choosePhoto")}
               </button>
               {photo && (
                 <button
@@ -98,7 +100,7 @@ export function ProfileSettingsTab({
                   className="flex h-9 items-center gap-1.5 rounded-md bg-[#2b2d31] px-3 text-xs font-semibold text-[#dbdee1] transition-colors hover:bg-kordon-red hover:text-white"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  Kaldır
+                  {t("settings.profile.removePhoto")}
                 </button>
               )}
             </div>
@@ -136,7 +138,7 @@ export function ProfileSettingsTab({
         setNameSaved(true);
       }}>
         <label htmlFor={nicknameId} className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-          Kullanıcı Adı
+          {t("settings.profile.usernameLabel")}
         </label>
         <div className="flex gap-2">
           <input
@@ -151,10 +153,12 @@ export function ProfileSettingsTab({
             className="h-10 min-w-0 flex-1 rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
           />
           <button type="submit" disabled={!canSaveName} className="h-10 shrink-0 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50 disabled:hover:ring-0">
-            Kaydet
+            {t("common.actions.save")}
           </button>
         </div>
-        <p role="status" className="mt-1.5 text-xs text-kordon-green">{nameSaved ? "Kullanıcı adı kaydedildi." : ""}</p>
+        <p role="status" className="mt-1.5 text-xs text-kordon-green">
+          {nameSaved ? t("settings.profile.usernameSaved") : ""}
+        </p>
       </form>
 
       <AvatarCropModal

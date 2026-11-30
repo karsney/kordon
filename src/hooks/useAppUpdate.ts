@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { check as checkAppUpdate, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { APP_CONFIG } from "../config/appConfig";
+import { t } from "../i18n";
 import {
   createUpdateUiState,
   onBannerDismissed,
@@ -88,20 +89,20 @@ export function useAppUpdate(enabled: boolean): AppUpdateController {
   }, []);
 
   const checkNow = useCallback(async (): Promise<string> => {
-    if (!enabled) return "Masaüstü sürümünde aktiftir.";
+    if (!enabled) return t("common.update.desktopOnly");
     try {
       const update = await checkAppUpdate();
       if (!update) {
         setState((prev) => onCheckResult(prev, null));
-        return "Sürüm güncel.";
+        return t("common.update.upToDate");
       }
       setState((prev) => onCheckResult(prev, toCandidate(update)));
       await update.downloadAndInstall();
       setState((prev) => onInstallSucceeded(prev));
       await relaunch();
-      return `v${update.version} yükleniyor...`;
+      return t("common.update.installingVersion", { version: update.version });
     } catch {
-      return "Güncelleme sunucusuna ulaşılamadı.";
+      return t("common.update.checkFailed");
     }
   }, [enabled, toCandidate]);
 

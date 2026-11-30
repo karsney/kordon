@@ -5,6 +5,7 @@ import {
   Settings, Shield, Signal, SlidersHorizontal, Trash2, Volume2,
 } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
+import { useI18n } from "../i18n";
 import { formatShareableInvite } from "../lib/inviteCode";
 import type {
   AppSettings, ChannelAccessLevel, ChannelInfo, PeerState, PresenceStatus, RoomSnapshot, UserProfile,
@@ -81,6 +82,7 @@ export function ChannelSidebar({
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
   onToggleChannelMute, onError,
 }: ChannelSidebarProps) {
+  const { t } = useI18n();
   const [copied, setCopied] = useState(false);
   const [createKind, setCreateKind] = useState<"text" | "voice" | null>(null);
   const [renameTarget, setRenameTarget] = useState<ChannelInfo | null>(null);
@@ -105,12 +107,12 @@ export function ChannelSidebar({
   const activePing = voicePingMs ?? pingMs;
   const connTone =
     status !== "connected"
-      ? { color: "text-[#f0b232]", label: "Yeniden bağlanıyor…" }
+      ? { color: "text-[#f0b232]", label: t("voice.sidebar.reconnecting") }
       : activePing === null || activePing < 130
-        ? { color: "text-kordon-green", label: "Ses Bağlandı" }
+        ? { color: "text-kordon-green", label: t("voice.sidebar.voiceConnected") }
         : activePing < 250
-          ? { color: "text-[#f0b232]", label: "Ses Bağlandı" }
-          : { color: "text-kordon-red", label: "Yüksek Gecikme" };
+          ? { color: "text-[#f0b232]", label: t("voice.sidebar.voiceConnected") }
+          : { color: "text-kordon-red", label: t("voice.sidebar.highLatency") };
 
   const copyInvite = async () => {
     try {
@@ -119,7 +121,7 @@ export function ChannelSidebar({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      onError("Davet panoya kopyalanamadı.");
+      onError(t("voice.sidebar.copyInviteError"));
     }
   };
 
@@ -147,7 +149,7 @@ export function ChannelSidebar({
             className={`${SERVER_MENU_ACTION_CLASS} h-auto min-h-12 py-2 text-left`}
           >
             <span className="flex min-w-0 flex-col gap-0.5">
-              <span aria-live="polite">{copied ? "Davet kopyalandı" : "Daveti Kopyala"}</span>
+              <span aria-live="polite">{copied ? t("voice.sidebar.inviteCopied") : t("voice.sidebar.copyInvite")}</span>
               <span className="font-mono text-xs tracking-wide text-[#c7c9d2]">{room.inviteCode}</span>
             </span>
             {copied ? (
@@ -159,16 +161,16 @@ export function ChannelSidebar({
           {canManage && (
             <>
               <button type="button" onClick={() => setCreateKind("text")} className={SERVER_MENU_ACTION_CLASS}>
-                <span>Metin Kanalı Ekle</span><Plus className="h-3.5 w-3.5" />
+                <span>{t("voice.sidebar.addTextChannel")}</span><Plus className="h-3.5 w-3.5" />
               </button>
               <button type="button" onClick={() => setCreateKind("voice")} className={SERVER_MENU_ACTION_CLASS}>
-                <span>Ses Kanalı Ekle</span><Plus className="h-3.5 w-3.5" />
+                <span>{t("voice.sidebar.addVoiceChannel")}</span><Plus className="h-3.5 w-3.5" />
               </button>
             </>
           )}
           {isOwner && (
             <button type="button" onClick={() => setServerSettingsOpen(true)} className={SERVER_MENU_ACTION_CLASS}>
-              <span>Sunucu Ayarları</span><Settings className="h-3.5 w-3.5" />
+              <span>{t("voice.sidebar.serverSettings")}</span><Settings className="h-3.5 w-3.5" />
             </button>
           )}
 
@@ -178,7 +180,7 @@ export function ChannelSidebar({
             onClick={() => onLeaveServer(room.roomId)}
             className={`${SERVER_MENU_ITEM_CLASS} text-kordon-red hover:bg-kordon-red hover:text-white`}
           >
-            <span>Sunucudan Ayrıl</span>
+            <span>{t("voice.sidebar.leaveServer")}</span>
             <LogOut className="h-3.5 w-3.5" />
           </button>
         </PopoverContent>
@@ -203,9 +205,9 @@ export function ChannelSidebar({
 
         <div>
           <div className="mb-1 flex items-center justify-between px-2 text-[11px] font-semibold uppercase tracking-wider text-[#80848e]">
-            <span>Ses Kanalları</span>
+            <span>{t("voice.sidebar.voiceChannels")}</span>
             {canManage && (
-              <button type="button" onClick={() => setCreateKind("voice")} className="hover:text-[#f2f3f5]">
+              <button type="button" onClick={() => setCreateKind("voice")} className="hover:text-[#f2f3f5]" aria-label={t("voice.sidebar.addVoiceChannel")}>
                 <Plus className="h-3.5 w-3.5" />
               </button>
             )}
@@ -266,12 +268,12 @@ export function ChannelSidebar({
                     <div className="flex shrink-0 items-center gap-1">
                       <VoiceTimerBadge startedAt={ch.voiceStartedAt} />
                       {canEditCh && (
-                        <button type="button" onClick={(e) => { e.stopPropagation(); setRenameTarget(ch); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-[#f2f3f5] group-hover:block" aria-label="Kanal Ayarları">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); setRenameTarget(ch); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-[#f2f3f5] group-hover:block" aria-label={t("voice.sidebar.channelSettingsAria")}>
                           <Pencil className="h-3 w-3" />
                         </button>
                       )}
                       {canEditCh && voiceChannels.length > 1 && (
-                        <button type="button" onClick={(e) => { e.stopPropagation(); onDeleteChannel(ch.id); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-kordon-red group-hover:block">
+                        <button type="button" onClick={(e) => { e.stopPropagation(); onDeleteChannel(ch.id); }} className="hidden rounded p-0.5 text-[#80848e] hover:text-kordon-red group-hover:block" aria-label={t("voice.sidebar.deleteChannelAria", { channel: ch.name })}>
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       )}
@@ -329,10 +331,12 @@ export function ChannelSidebar({
               </TooltipTrigger>
               <TooltipContent>
                 {voicePingMs !== null
-                  ? `Ses (P2P): ${voicePingMs} ms${pingMs !== null ? ` • Sunucu: ${pingMs} ms` : ""}`
+                  ? pingMs !== null
+                    ? t("voice.sidebar.voicePingWithServer", { voiceMs: voicePingMs, serverMs: pingMs })
+                    : t("voice.sidebar.voicePing", { voiceMs: voicePingMs })
                   : pingMs !== null
-                    ? `Sunucu: ${pingMs} ms`
-                    : status}
+                    ? t("voice.sidebar.serverPing", { serverMs: pingMs })
+                    : t(`common.status.${status}`)}
               </TooltipContent>
             </Tooltip>
 
@@ -347,13 +351,15 @@ export function ChannelSidebar({
                         ? "text-kordon-green hover:bg-kordon-green/15"
                         : "text-[#80848e] hover:bg-[#232428] hover:text-[#f2f3f5]"
                     }`}
-                    aria-label="Gürültü Engelleme"
+                    aria-label={t("voice.sidebar.noiseSuppressionAria")}
                   >
                     <AudioWaveform className="h-4 w-4" />
                   </button>
                 </TooltipTrigger>
                 <TooltipContent>
-                  Gürültü Engelleme: {settings.noiseSuppression ? "Açık" : "Kapalı"}
+                  {t("voice.sidebar.noiseSuppressionStatus", {
+                    state: settings.noiseSuppression ? t("voice.sidebar.stateOn") : t("voice.sidebar.stateOff"),
+                  })}
                 </TooltipContent>
               </Tooltip>
 
@@ -363,12 +369,12 @@ export function ChannelSidebar({
                     type="button"
                     onClick={onLeaveVoice}
                     className="rounded-md p-1.5 text-[#b5bac1] hover:bg-kordon-red/15 hover:text-kordon-red"
-                    aria-label="Bağlantıyı Kes"
+                    aria-label={t("voice.stage.leaveVoice")}
                   >
                     <PhoneOff className="h-4 w-4" />
                   </button>
                 </TooltipTrigger>
-                <TooltipContent>Bağlantıyı Kes</TooltipContent>
+                <TooltipContent>{t("voice.stage.leaveVoice")}</TooltipContent>
               </Tooltip>
             </div>
           </div>
@@ -381,16 +387,16 @@ export function ChannelSidebar({
                 className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
               >
                 <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                Yayın ayarları
+                {t("voice.sidebar.streamSettings")}
               </button>
               <button
                 type="button"
                 onClick={onStopStream}
-                title="Yayını durdur"
+                title={t("voice.stage.stopStream")}
                 className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-kordon-red/25 px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
               >
                 <MonitorOff className="h-3.5 w-3.5 shrink-0" />
-                Yayını durdur
+                {t("voice.stage.stopStream")}
               </button>
             </div>
           ) : (
@@ -400,7 +406,7 @@ export function ChannelSidebar({
               className="flex h-8 w-full items-center justify-center gap-2 rounded-md bg-[#2b2d31] text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]"
             >
               <MonitorUp className="h-3.5 w-3.5" />
-              Ekran Paylaş
+              {t("voice.stage.shareScreen")}
             </button>
           )}
         </div>
@@ -441,7 +447,7 @@ export function ChannelSidebar({
               >
                 {activePing !== null
                   ? `${activePing} ms`
-                  : PRESENCE_META[profile.presenceStatus ?? "online"].label}
+                  : t(PRESENCE_META[profile.presenceStatus ?? "online"].labelKey)}
               </div>
             </div>
           </button>
@@ -466,7 +472,7 @@ export function ChannelSidebar({
                 )}
               </button>
             </TooltipTrigger>
-            <TooltipContent>Mikrofonu aç veya kapat</TooltipContent>
+            <TooltipContent>{t("voice.sidebar.toggleMicTooltip")}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -487,7 +493,7 @@ export function ChannelSidebar({
                 )}
               </button>
             </TooltipTrigger>
-            <TooltipContent>Sağırlaştır</TooltipContent>
+            <TooltipContent>{t("voice.sidebar.deafenTooltip")}</TooltipContent>
           </Tooltip>
 
           <Tooltip>
@@ -500,7 +506,7 @@ export function ChannelSidebar({
                 <Settings className="h-4 w-4" />
               </button>
             </TooltipTrigger>
-            <TooltipContent>Kullanıcı Ayarları</TooltipContent>
+            <TooltipContent>{t("voice.sidebar.userSettingsTooltip")}</TooltipContent>
           </Tooltip>
         </div>
       </div>

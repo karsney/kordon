@@ -1,4 +1,5 @@
 import { Crown, HeadphoneOff, MicOff, Shield } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
 import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
@@ -36,6 +37,7 @@ export function ChannelMemberItem({
   onDragStart,
   onDragEnd,
 }: ChannelMemberItemProps) {
+  const { t } = useI18n();
   return (
     <UserProfilePopover
       peer={member}
@@ -85,7 +87,7 @@ export function ChannelMemberItem({
         <div className="flex shrink-0 items-center gap-1 text-[#828694]">
           {member.streaming && (
             <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-white">
-              CANLI
+              {t("voice.stage.liveBadge")}
             </span>
           )}
           {member.muted && <MicOff className="h-3.5 w-3.5" />}

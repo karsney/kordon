@@ -1,3 +1,5 @@
+import type { LanguagePreference } from "../i18n/types";
+
 export interface SavedRoomRef {
   roomId: string;
   name: string;
@@ -58,6 +60,8 @@ export interface AppSettings {
   viewerSound?: boolean;
   /** Treat @all / @herkes as a normal message for unread and sound purposes. */
   suppressBroadcastMention?: boolean;
+  /** Interface language preference (`"auto"` follows system locale). */
+  language?: LanguagePreference;
   serverNotifications?: Record<string, ServerNotificationPreference>;
 }
 
@@ -295,6 +299,14 @@ export type ServerToClientMessage =
       fromPeerId: string;
       payload: RtcSignalPayload;
     }
-  | { type: "kicked"; reason: string }
-  | { type: "error"; code: string; message: string; channelId?: string; requestId?: string }
+  | { type: "kicked"; code?: string; reason: string }
+  | {
+      type: "error";
+      code: string;
+      message: string;
+      remaining?: number;
+      retryAfterMs?: number;
+      channelId?: string;
+      requestId?: string;
+    }
   | { type: "pong"; ts: number };

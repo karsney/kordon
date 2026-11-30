@@ -1,4 +1,5 @@
 import { useRef } from "react";
+import { useI18n } from "../i18n";
 
 interface ResizeHandleProps {
   onDelta: (dx: number) => void;
@@ -7,14 +8,15 @@ interface ResizeHandleProps {
 }
 
 /** Draggable vertical 4px splitter for resizing adjacent panels smoothly. */
-export function ResizeHandle({ onDelta, onCommit, label = "Paneli yeniden boyutlandır" }: ResizeHandleProps) {
+export function ResizeHandle({ onDelta, onCommit, label }: ResizeHandleProps) {
+  const { t } = useI18n();
   const lastXRef = useRef<number | null>(null);
 
   return (
     <div
       role="separator"
       aria-orientation="vertical"
-      aria-label={label}
+      aria-label={label ?? t("common.actions.resizePanel")}
       onPointerDown={(e) => {
         e.preventDefault();
         e.currentTarget.setPointerCapture(e.pointerId);

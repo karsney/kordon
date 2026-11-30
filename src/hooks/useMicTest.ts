@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_CONFIG } from "../config/appConfig";
+import { t } from "../i18n";
 import type { AppSettings } from "../types/protocol";
 import {
   AutoVadTracker,
@@ -204,7 +205,9 @@ export function useMicTest() {
         if (myGen !== genRef.current) return;
         stopTest();
         setError(
-          `Mikrofon açılamadı: ${err instanceof Error ? err.message : "İzin yok"}`
+          t("errors.micOpenFailed", {
+            reason: err instanceof Error ? err.message : t("errors.noPermission"),
+          })
         );
       }
     },

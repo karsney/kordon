@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Minus, Square, Copy, X } from "lucide-react";
+import { useI18n } from "../i18n";
 import { KordonLogo } from "./KordonLogo";
 
 const isTauriEnv =
@@ -11,6 +12,7 @@ interface TitlebarProps {
 }
 
 export function Titlebar({ contextLabel }: TitlebarProps) {
+  const { t } = useI18n();
   const [maximized, setMaximized] = useState(false);
 
   useEffect(() => {
@@ -50,7 +52,7 @@ export function Titlebar({ contextLabel }: TitlebarProps) {
           type="button"
           onClick={() => void win.minimize()}
           className="flex h-full w-11 items-center justify-center text-[#9ca0ad] transition-colors hover:bg-[#1e1f28] hover:text-white"
-          aria-label="Küçült"
+          aria-label={t("common.titlebar.minimize")}
         >
           <Minus className="h-3.5 w-3.5" />
         </button>
@@ -61,7 +63,7 @@ export function Titlebar({ contextLabel }: TitlebarProps) {
             setMaximized(await win.isMaximized());
           }}
           className="flex h-full w-11 items-center justify-center text-[#9ca0ad] transition-colors hover:bg-[#1e1f28] hover:text-white"
-          aria-label="Ekranı Kapla"
+          aria-label={t("common.titlebar.maximize")}
         >
           {maximized ? (
             <Copy className="h-3 w-3" />
@@ -73,7 +75,7 @@ export function Titlebar({ contextLabel }: TitlebarProps) {
           type="button"
           onClick={() => void win.close()}
           className="flex h-full w-11 items-center justify-center text-[#9ca0ad] transition-colors hover:bg-kordon-red hover:text-white"
-          aria-label="Kapat"
+          aria-label={t("common.titlebar.close")}
         >
           <X className="h-3.5 w-3.5" />
         </button>

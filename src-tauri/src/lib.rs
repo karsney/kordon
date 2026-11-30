@@ -19,13 +19,38 @@ use capture::{
     start_native_capture, stop_native_capture, stop_native_capture_inner, SharedCapture,
 };
 use hotkeys::{capture_hotkey, create_shared_hotkeys, start_poller, HotkeyBindings, SharedHotkeys};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Mutex,
+};
 use serde::Serialize;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-    Emitter, Manager, State, WindowEvent,
+    Emitter, Manager, State, WindowEvent, Wry,
 };
+
+struct TrayMenuItems {
+    show: MenuItem<Wry>,
+    quit: MenuItem<Wry>,
+}
+
+struct TrayMenuState(Mutex<Option<TrayMenuItems>>);
+
+#[tauri::command]
+fn set_tray_language(lang: String, state: State<'_, TrayMenuState>) {
+    let (show_label, quit_label) = if lang == "tr" {
+        ("Kordon'u Göster", "Çıkış")
+    } else {
+        ("Show Kordon", "Quit")
+    };
+    if let Ok(guard) = state.0.lock() {
+        if let Some(items) = guard.as_ref() {
+            let _ = items.show.set_text(show_label);
+            let _ = items.quit.set_text(quit_label);
+        }
+    }
+}
 
 #[derive(Clone, Serialize)]
 struct VisibilityPayload {
@@ -64,11 +89,13 @@ pub fn run() {
         .manage(shared_hotkeys)
         .manage(shared_capture)
         .manage(shared_audio_capture)
+        .manage(TrayMenuState(Mutex::new(None)))
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             set_hotkeys,
+            set_tray_language,
             capture_hotkey,
             list_capture_sources,
             start_native_capture,
@@ -83,9 +110,15 @@ pub fn run() {
             autostart::set_autostart_enabled
         ])
         .setup(move |app| {
-            let show_item = MenuItem::with_id(app, "show", "Kordon'u Göster", true, None::<&str>)?;
-            let quit_item = MenuItem::with_id(app, "quit", "Çıkış", true, None::<&str>)?;
+            let show_item = MenuItem::with_id(app, "show", "Show Kordon", true, None::<&str>)?;
+            let quit_item = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
             let tray_menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+            if let Ok(mut guard) = app.state::<TrayMenuState>().0.lock() {
+                *guard = Some(TrayMenuItems {
+                    show: show_item.clone(),
+                    quit: quit_item.clone(),
+                });
+            }
 
             let mut tray_builder = TrayIconBuilder::with_id("kordon-tray")
                 .menu(&tray_menu)

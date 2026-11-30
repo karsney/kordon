@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { Check } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { PresenceStatus } from "../types/protocol";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { PRESENCE_META } from "./UserAvatar";
@@ -17,6 +18,7 @@ export function StatusPickerPopover({
   onSelectStatus,
   children,
 }: StatusPickerPopoverProps) {
+  const { t } = useI18n();
   const [open, setOpen] = useState(false);
 
   return (
@@ -33,7 +35,7 @@ export function StatusPickerPopover({
       </PopoverTrigger>
       <PopoverContent side="top" align="start" className="w-56 p-1.5">
         <div className="mb-1 px-2 py-1 text-[11px] font-bold uppercase tracking-wider text-[#80848e]">
-          Durumum
+          {t("common.presence.myStatus")}
         </div>
         <div className="flex flex-col gap-0.5">
           {ORDER.map((status) => {
@@ -59,11 +61,11 @@ export function StatusPickerPopover({
                   />
                   <div className="min-w-0">
                     <div className="truncate text-xs font-semibold">
-                      {meta.label}
+                      {t(meta.labelKey)}
                     </div>
-                    {meta.hint && (
+                    {meta.hintKey && (
                       <div className="truncate text-[10px] opacity-75">
-                        {meta.hint}
+                        {t(meta.hintKey)}
                       </div>
                     )}
                   </div>

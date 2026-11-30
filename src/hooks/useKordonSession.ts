@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_CONFIG } from "../config/appConfig";
+import { isChannelPinErrorCode, resolveKickedMessage, resolveServerError, t } from "../i18n";
 import type {
   AppSettings, ClientToServerMessage, GameActivity, PeerState, PresenceStatus,
   SavedRoomRef, ServerToClientMessage, StreamConfig, UserProfile,
@@ -363,27 +364,18 @@ export function useKordonSession() {
         await rtcRef.current?.handleSignal(msg.fromPeerId, msg.payload);
         break;
       case "kicked":
-        await applyKickedSession(`Sunucudan çıkarıldın: ${msg.reason}`);
+        await applyKickedSession(resolveKickedMessage(msg));
         break;
       case "error": {
-        if (msg.code.startsWith("CHANNEL_DELETE_")) {
-          emitChannelDeleteError({ message: msg.message, channelId: msg.channelId, requestId: msg.requestId });
-          break;
-        }
-        const isChannelPinFailure = msg.code === "CHANNEL_PIN_INVALID" || msg.code === "CHANNEL_PIN_REQUIRED" || (msg.code === "PIN_RATE_LIMITED" && Boolean(pendingUnlockRef.current));
-        if (isChannelPinFailure) { setChannelPinError(msg.message); break; }
-        if (msg.code === "KICKED") { await applyKickedSession(msg.message); break; }
-        setErrorBanner(msg.message);
-        if (msg.code === "PIN_REQUIRED" && lastHelloRef.current) {
-          setPinPrompt(lastHelloRef.current);
-          signalingRef.current?.disconnect();
-          break;
-        }
+        const message = resolveServerError(msg);
+        if (msg.code.startsWith("CHANNEL_DELETE_")) { emitChannelDeleteError({ message, channelId: msg.channelId, requestId: msg.requestId }); break; }
+        if (isChannelPinErrorCode(msg.code, Boolean(pendingUnlockRef.current))) { setChannelPinError(message); break; }
+        if (msg.code === "KICKED") { await applyKickedSession(message); break; }
+        setErrorBanner(message);
+        if (msg.code === "PIN_REQUIRED" && lastHelloRef.current) { setPinPrompt(lastHelloRef.current); signalingRef.current?.disconnect(); break; }
         if (restorePreviousRoomRef.current) {
-          restorePreviousRoomRef.current = false;
-          signalingRef.current?.disconnect();
-          const curRoom = roomRef.current;
-          const curProfile = profileRef.current;
+          restorePreviousRoomRef.current = false; signalingRef.current?.disconnect();
+          const curRoom = roomRef.current, curProfile = profileRef.current;
           if (curRoom && curProfile) {
             preserveErrorOnceRef.current = true;
             void connectToRoomRef.current?.({
@@ -391,9 +383,7 @@ export function useKordonSession() {
               action: "join", roomId: curRoom.roomId, inviteCode: curRoom.inviteCode,
             }, currentServerUrlRef.current);
           }
-        } else if (!signalingRef.current?.isRoomReady) {
-          signalingRef.current?.disconnect();
-        }
+        } else if (!signalingRef.current?.isRoomReady) signalingRef.current?.disconnect();
         break;
       }
       case "pong":
@@ -405,7 +395,7 @@ export function useKordonSession() {
   const connectToRoom = useCallback(
     (hello: RoomHello, overrideServerUrl?: string, roomNameHint?: string) => {
       const srv = overrideServerUrl || settingsRef.current.serverUrl;
-      if (!srv) { setErrorBanner("Önce bir sunucu adresi bağlayın veya davet yapıştırın."); return; }
+      if (!srv) { setErrorBanner(t("errors.noServerUrl")); return; }
       lastHelloRef.current = { hello, serverUrl: srv, roomName: roomNameHint };
       pendingUnlockRef.current = null;
       setPingMs(null);
@@ -476,7 +466,7 @@ export function useKordonSession() {
     },
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);
-      if (!profile || !parsed) { setErrorBanner("Geçerli bir davet kodu veya bağlantısı girin."); return; }
+      if (!profile || !parsed) { setErrorBanner(t("errors.invalidInvite")); return; }
       restorePreviousRoomRef.current = true;
       connectWithProfile(profile, { action: "join", inviteCode: parsed.inviteCode, pin: pin?.trim() || undefined }, parsed.serverUrl);
     },

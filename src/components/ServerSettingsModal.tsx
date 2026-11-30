@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Crown, ImagePlus, KeyRound, RefreshCw, Shield } from "lucide-react";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
+import { useI18n } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
 import { UserAvatar } from "./UserAvatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -19,12 +20,6 @@ interface ServerSettingsModalProps {
   onSetMemberRole: (targetClientId: string, role: "admin" | "member") => void;
 }
 
-const ROLE_LABELS: Record<RoleId, string> = {
-  owner: "Sahip",
-  admin: "Yönetici",
-  member: "Üye",
-};
-
 const TAB_BODY = "mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1";
 const PIN_INPUT_CLASS =
   "h-9 min-w-0 flex-1 rounded-md border border-[#282934] bg-[#1a1b22] px-3 text-sm tabular-nums text-[#f4f4f6] outline-none focus:border-kordon-red";
@@ -34,6 +29,7 @@ export function ServerSettingsModal({
   open, room, you, onClose, onUpdateName, onOpenIconModal,
   onUpdatePin, onRotateInvite, onSetMemberRole,
 }: ServerSettingsModalProps) {
+  const { locale, t } = useI18n();
   const [nameInput, setNameInput] = useState(room.name);
   const [pinInput, setPinInput] = useState("");
   const [rotateStep, setRotateStep] = useState<0 | 1>(0);
@@ -61,20 +57,22 @@ export function ServerSettingsModal({
         clientId: m.clientId, nickname: m.nickname, avatarColor: m.avatarColor, avatarUrl: m.avatarUrl,
         role: (m.role ?? (m.isOwner ? "owner" : "member")) as RoleId, online: false,
       })),
-  ].sort((a, b) => a.nickname.localeCompare(b.nickname, "tr"));
+  ].sort((a, b) => a.nickname.localeCompare(b.nickname, locale));
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="flex h-[min(88vh,560px)] w-[min(92vw,540px)] max-w-[540px] flex-col overflow-hidden">
         <DialogHeader className="mb-3 shrink-0 pr-8">
-          <DialogTitle>Sunucu Ayarları</DialogTitle>
+          <DialogTitle>{t("modals.serverSettings.title")}</DialogTitle>
         </DialogHeader>
 
         <Tabs defaultValue="general" className="flex min-h-0 flex-1 flex-col">
           <TabsList className="grid w-full shrink-0 grid-cols-3">
-            <TabsTrigger value="general">Genel</TabsTrigger>
-            <TabsTrigger value="security">Güvenlik ve Davet</TabsTrigger>
-            <TabsTrigger value="roles">Roller ({combinedMembers.length})</TabsTrigger>
+            <TabsTrigger value="general">{t("modals.serverSettings.tabs.general")}</TabsTrigger>
+            <TabsTrigger value="security">{t("modals.serverSettings.tabs.security")}</TabsTrigger>
+            <TabsTrigger value="roles">
+              {t("modals.serverSettings.tabs.roles", { count: combinedMembers.length })}
+            </TabsTrigger>
           </TabsList>
 
           <TabsContent value="general" className={TAB_BODY}>
@@ -88,7 +86,7 @@ export function ServerSettingsModal({
               </div>
               <div className="min-w-0 flex-1">
                 <div className="truncate text-sm font-semibold text-[#f4f4f6]">{room.name}</div>
-                <div className="text-xs text-[#828694]">Sunucu simgesini değiştir veya kırp</div>
+                <div className="text-xs text-[#828694]">{t("modals.serverSettings.iconHint")}</div>
               </div>
               <button
                 type="button"
@@ -96,7 +94,7 @@ export function ServerSettingsModal({
                 className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
               >
                 <ImagePlus className="h-3.5 w-3.5" />
-                Görsel değiştir
+                {t("modals.serverSettings.changeIcon")}
               </button>
             </div>
 
@@ -105,12 +103,12 @@ export function ServerSettingsModal({
                 e.preventDefault();
                 if (!nameInput.trim()) return;
                 onUpdateName(nameInput.trim());
-                setSavedNote("Sunucu adı güncellendi.");
+                setSavedNote(t("modals.serverSettings.nameUpdated"));
               }}
               className="space-y-2"
             >
               <label className="block text-xs font-semibold text-[#b2b5be]">
-                Sunucu adı
+                {t("modals.serverSettings.serverNameLabel")}
               </label>
               <div className="flex gap-2">
                 <input
@@ -126,7 +124,7 @@ export function ServerSettingsModal({
                   disabled={!nameInput.trim() || nameInput.trim() === room.name}
                   className="h-10 shrink-0 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
                 >
-                  Kaydet
+                  {t("common.actions.save")}
                 </button>
               </div>
             </form>
@@ -139,20 +137,20 @@ export function ServerSettingsModal({
                 if (!pinValid) return;
                 onUpdatePin(pinInput);
                 setPinInput("");
-                setSavedNote("Sunucu PIN'i güncellendi.");
+                setSavedNote(t("modals.serverSettings.pinUpdated"));
               }}
               className="space-y-2.5 rounded-xl border border-[#282934] bg-[#121217] p-3.5"
             >
               <div className="flex items-center gap-2 text-sm font-semibold text-[#f4f4f6]">
                 <KeyRound className="h-4 w-4 text-kordon-red" />
                 <span>
-                  Sunucu PIN'i{" "}
+                  {t("modals.serverSettings.pinTitle")}{" "}
                   <span className="text-xs font-normal text-[#828694]">
-                    ({room.hasPin ? "açık" : "kapalı"})
+                    ({room.hasPin ? t("modals.serverSettings.pinEnabled") : t("modals.serverSettings.pinDisabled")})
                   </span>
                 </span>
               </div>
-              <p className="text-xs text-[#828694]">İlk katılımda sorulur.</p>
+              <p className="text-xs text-[#828694]">{t("modals.serverSettings.pinHint")}</p>
               <div className="flex gap-2">
                 <input
                   type="password"
@@ -164,8 +162,8 @@ export function ServerSettingsModal({
                   onChange={(e) =>
                     setPinInput(e.target.value.replace(/[^0-9]/g, "").slice(0, NEW_PIN_LENGTH))
                   }
-                  placeholder="4 haneli PIN"
-                  aria-label="Yeni sunucu PIN'i"
+                  placeholder={t("modals.serverSettings.pinPlaceholder")}
+                  aria-label={t("modals.serverSettings.pinAriaLabel")}
                   className={PIN_INPUT_CLASS}
                 />
                 <button
@@ -173,27 +171,32 @@ export function ServerSettingsModal({
                   disabled={!pinValid}
                   className="h-9 shrink-0 rounded-md bg-kordon-red px-3.5 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
                 >
-                  PIN'i Kaydet
+                  {t("modals.serverSettings.savePin")}
                 </button>
                 {room.hasPin && (
                   <button
                     type="button"
-                    onClick={() => { onUpdatePin(null); setSavedNote("Sunucu PIN'i kaldırıldı."); }}
+                    onClick={() => {
+                      onUpdatePin(null);
+                      setSavedNote(t("modals.serverSettings.pinRemoved"));
+                    }}
                     className="h-9 shrink-0 rounded-md bg-[#23242e] px-3 text-xs font-medium text-kordon-red hover:bg-kordon-red/15"
                   >
-                    PIN'i Kaldır
+                    {t("modals.serverSettings.removePin")}
                   </button>
                 )}
               </div>
               {pinInput.length > 0 && !pinValid && (
-                <p className="text-[11px] text-[#f0b232]">4 rakam gir.</p>
+                <p className="text-[11px] text-[#f0b232]">{t("modals.serverSettings.pinInvalid")}</p>
               )}
             </form>
 
             <div className="space-y-2.5 rounded-xl border border-[#282934] bg-[#121217] p-3.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-[#f4f4f6]">Davet Kodu</div>
+                  <div className="text-sm font-semibold text-[#f4f4f6]">
+                    {t("modals.serverSettings.inviteCodeTitle")}
+                  </div>
                   <div className="truncate text-xs text-[#828694]">{room.inviteCode}</div>
                 </div>
                 {rotateStep === 0 && (
@@ -203,23 +206,23 @@ export function ServerSettingsModal({
                     className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
-                    Kodu Yenile
+                    {t("modals.serverSettings.rotateInvite")}
                   </button>
                 )}
               </div>
 
               {rotateStep === 1 && (
                 <div className="shrink-0 rounded-lg border border-kordon-red/60 bg-kordon-red/10 p-3 text-center text-xs text-[#f4f4f6]">
-                  <p>Yenilersen eski kod çalışmaz. Üyeler sunucuda kalır.</p>
+                  <p>{t("modals.serverSettings.rotateInviteWarning")}</p>
                   <ConfirmActions
                     className="mt-2.5"
-                    cancelLabel="Vazgeç"
-                    confirmLabel="Kodu Yenile"
+                    cancelLabel={t("common.actions.cancel")}
+                    confirmLabel={t("modals.serverSettings.rotateInvite")}
                     onCancel={() => setRotateStep(0)}
                     onConfirm={() => {
                       onRotateInvite();
                       setRotateStep(0);
-                      setSavedNote("Davet kodu yenilendi.");
+                      setSavedNote(t("modals.serverSettings.inviteRotated"));
                     }}
                   />
                 </div>
@@ -242,7 +245,8 @@ export function ServerSettingsModal({
                       {m.role === "admin" && <Shield className="h-3.5 w-3.5 text-kordon-red" />}
                     </div>
                     <div className="text-[11px] text-[#828694]">
-                      {ROLE_LABELS[m.role]} {m.online ? "• Çevrimiçi" : "• Çevrimdışı"}
+                      {t(`modals.serverSettings.roles.${m.role}`)} •{" "}
+                      {m.online ? t("modals.serverSettings.online") : t("modals.serverSettings.offline")}
                     </div>
                   </div>
                 </div>
@@ -257,7 +261,9 @@ export function ServerSettingsModal({
                         : "bg-[#23242e] text-[#b2b5be] hover:bg-[#2f313e] hover:text-white"
                     }`}
                   >
-                    {m.role === "admin" ? "Yöneticiliği al" : "Yönetici yap"}
+                    {m.role === "admin"
+                      ? t("modals.serverSettings.removeAdmin")
+                      : t("modals.serverSettings.makeAdmin")}
                   </button>
                 )}
               </div>

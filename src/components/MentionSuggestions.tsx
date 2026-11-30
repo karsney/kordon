@@ -1,4 +1,5 @@
 import { Users } from "lucide-react";
+import { useI18n } from "../i18n";
 import { UserAvatar } from "./UserAvatar";
 
 export interface MentionCandidate {
@@ -16,6 +17,7 @@ interface MentionSuggestionsProps {
 
 /** Autocomplete list above the composer; `@all` gets a dedicated broadcast icon. */
 export function MentionSuggestions({ candidates, onPick }: MentionSuggestionsProps) {
+  const { t } = useI18n();
   if (candidates.length === 0) return null;
 
   return (
@@ -44,7 +46,7 @@ export function MentionSuggestions({ candidates, onPick }: MentionSuggestionsPro
             />
           )}
           <span className="font-medium">@{c.label}</span>
-          {c.offline && <span className="ml-auto text-[11px] text-[#80848e]">Çevrimdışı</span>}
+          {c.offline && <span className="ml-auto text-[11px] text-[#80848e]">{t("chat.mentions.offline")}</span>}
         </button>
       ))}
     </div>

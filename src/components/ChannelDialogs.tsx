@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useI18n } from "../i18n";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
 import type { ChannelAccessLevel, ChannelInfo } from "../types/protocol";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -7,7 +8,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from ".
 const CHANNEL_INPUT_CLASS =
   "h-10 w-full rounded-md border border-[#282934] bg-[#121217] px-3 text-sm text-[#f4f4f6] outline-none focus:border-kordon-red";
 const PIN_INPUT_CLASS = `${CHANNEL_INPUT_CLASS} tabular-nums`;
-const CHANNEL_NAME_PLACEHOLDER = "Kanal adını gir";
 
 interface CreateChannelDialogProps {
   kind: "text" | "voice" | null;
@@ -28,6 +28,7 @@ export function CreateChannelDialog({
   onClose,
   onCreate,
 }: CreateChannelDialogProps) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [minRole, setMinRole] = useState<ChannelAccessLevel>("everyone");
   const [pin, setPin] = useState("");
@@ -46,7 +47,9 @@ export function CreateChannelDialog({
     <Dialog open={kind !== null} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{kind === "text" ? "Metin kanalı oluştur" : "Ses kanalı oluştur"}</DialogTitle>
+          <DialogTitle>
+            {kind === "text" ? t("modals.channel.createTextTitle") : t("modals.channel.createVoiceTitle")}
+          </DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -60,13 +63,13 @@ export function CreateChannelDialog({
         >
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#b2b5be]">
-              Kanal adı
+              {t("modals.channel.nameLabel")}
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={CHANNEL_NAME_PLACEHOLDER}
+              placeholder={t("modals.channel.namePlaceholder")}
               maxLength={28}
               autoFocus
               required
@@ -76,23 +79,23 @@ export function CreateChannelDialog({
 
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#b2b5be]">
-              Kimler katılabilir?
+              {t("modals.channel.accessLabel")}
             </label>
             <Select value={minRole} onValueChange={(v) => setMinRole(v as ChannelAccessLevel)}>
               <SelectTrigger className={CHANNEL_INPUT_CLASS}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="everyone">Herkes</SelectItem>
-                <SelectItem value="admin">Yönetici ve sahip</SelectItem>
-                {isOwner && <SelectItem value="owner">Sadece sahip</SelectItem>}
+                <SelectItem value="everyone">{t("modals.channel.accessEveryone")}</SelectItem>
+                <SelectItem value="admin">{t("modals.channel.accessAdmin")}</SelectItem>
+                {isOwner && <SelectItem value="owner">{t("modals.channel.accessOwner")}</SelectItem>}
               </SelectContent>
             </Select>
           </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#b2b5be]">
-              Kanal PIN'i
+              {t("modals.channel.pinLabel")}
             </label>
             <input
               type="password"
@@ -102,11 +105,11 @@ export function CreateChannelDialog({
               autoComplete="off"
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, NEW_PIN_LENGTH))}
-              placeholder="4 haneli PIN (isteğe bağlı)"
+              placeholder={t("modals.channel.pinPlaceholder")}
               className={PIN_INPUT_CLASS}
             />
-            {!pinValid && <p className="text-[11px] text-[#f0b232]">PIN tam 4 rakam olmalı.</p>}
-            <p className="text-[11px] text-[#828694]">Boş bırakırsan kanal şifresiz açılır.</p>
+            {!pinValid && <p className="text-[11px] text-[#f0b232]">{t("modals.channel.pinInvalid")}</p>}
+            <p className="text-[11px] text-[#828694]">{t("modals.channel.pinCreateHint")}</p>
           </div>
 
           <button
@@ -114,7 +117,7 @@ export function CreateChannelDialog({
             disabled={!name.trim() || !pinValid}
             className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
           >
-            Oluştur
+            {t("common.actions.create")}
           </button>
         </form>
       </DialogContent>
@@ -136,6 +139,7 @@ export function RenameChannelDialog({
   onClose,
   onUpdate,
 }: RenameChannelDialogProps) {
+  const { t } = useI18n();
   const [name, setName] = useState("");
   const [minRole, setMinRole] = useState<ChannelAccessLevel>("everyone");
   const [pin, setPin] = useState("");
@@ -154,7 +158,7 @@ export function RenameChannelDialog({
     <Dialog open={channel !== null} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Kanal ayarları</DialogTitle>
+          <DialogTitle>{t("modals.channel.editTitle")}</DialogTitle>
         </DialogHeader>
         <form
           onSubmit={(e) => {
@@ -168,13 +172,13 @@ export function RenameChannelDialog({
         >
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#b2b5be]">
-              Kanal adı
+              {t("modals.channel.nameLabel")}
             </label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={CHANNEL_NAME_PLACEHOLDER}
+              placeholder={t("modals.channel.namePlaceholder")}
               maxLength={28}
               autoFocus
               required
@@ -184,16 +188,16 @@ export function RenameChannelDialog({
 
           <div className="space-y-1.5">
             <label className="block text-xs font-semibold text-[#b2b5be]">
-              Kimler katılabilir?
+              {t("modals.channel.accessLabel")}
             </label>
             <Select value={minRole} onValueChange={(v) => setMinRole(v as ChannelAccessLevel)}>
               <SelectTrigger className={CHANNEL_INPUT_CLASS}>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="everyone">Herkes</SelectItem>
-                <SelectItem value="admin">Yönetici ve sahip</SelectItem>
-                {isOwner && <SelectItem value="owner">Sadece sahip</SelectItem>}
+                <SelectItem value="everyone">{t("modals.channel.accessEveryone")}</SelectItem>
+                <SelectItem value="admin">{t("modals.channel.accessAdmin")}</SelectItem>
+                {isOwner && <SelectItem value="owner">{t("modals.channel.accessOwner")}</SelectItem>}
               </SelectContent>
             </Select>
           </div>
@@ -201,7 +205,8 @@ export function RenameChannelDialog({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-semibold text-[#b2b5be]">
-                Kanal PIN'i {channel?.hasPin ? "(açık)" : ""}
+                {t("modals.channel.pinLabel")}{" "}
+                {channel?.hasPin ? `(${t("modals.channel.pinEnabled")})` : ""}
               </label>
               {channel?.hasPin && (
                 <button
@@ -209,7 +214,7 @@ export function RenameChannelDialog({
                   onClick={() => { setClearPin((v) => !v); setPin(""); }}
                   className="shrink-0 text-[11px] font-medium text-kordon-red hover:underline"
                 >
-                  {clearPin ? "Kilit kalsın" : "PIN'i kaldır"}
+                  {clearPin ? t("modals.channel.keepPin") : t("modals.channel.removePin")}
                 </button>
               )}
             </div>
@@ -222,22 +227,26 @@ export function RenameChannelDialog({
                 autoComplete="off"
                 value={pin}
                 onChange={(e) => setPin(e.target.value.replace(/[^0-9]/g, "").slice(0, NEW_PIN_LENGTH))}
-                placeholder={channel?.hasPin ? "Değiştirmek için yeni 4 haneli PIN" : "4 haneli PIN (isteğe bağlı)"}
+                placeholder={
+                  channel?.hasPin
+                    ? t("modals.channel.pinChangePlaceholder")
+                    : t("modals.channel.pinPlaceholder")
+                }
                 className={PIN_INPUT_CLASS}
               />
             )}
-            {!pinValid && <p className="text-[11px] text-[#f0b232]">PIN tam 4 rakam olmalı.</p>}
+            {!pinValid && <p className="text-[11px] text-[#f0b232]">{t("modals.channel.pinInvalid")}</p>}
             {!clearPin && channel?.hasPin && (
-              <p className="text-[11px] text-[#828694]">Boş bırakırsan mevcut PIN korunur.</p>
+              <p className="text-[11px] text-[#828694]">{t("modals.channel.pinKeepHint")}</p>
             )}
           </div>
 
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onClose} className="h-10 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white">
-              İptal
+              {t("common.actions.cancel")}
             </button>
             <button type="submit" disabled={!name.trim() || !pinValid} className="h-10 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45">
-              Kaydet
+              {t("common.actions.save")}
             </button>
           </div>
         </form>
@@ -256,6 +265,7 @@ interface PinPromptDialogProps {
 
 /** Prompts a new member for the server PIN when joining a PIN-protected room. */
 export function PinPromptDialog({ open, roomLabel, errorMsg, onCancel, onSubmit }: PinPromptDialogProps) {
+  const { t } = useI18n();
   const [pin, setPin] = useState("");
   useEffect(() => { if (open) setPin(""); }, [open]);
 
@@ -263,15 +273,19 @@ export function PinPromptDialog({ open, roomLabel, errorMsg, onCancel, onSubmit 
     <Dialog open={open} onOpenChange={(v) => { if (!v) onCancel(); }}>
       <DialogContent className="max-w-xs">
         <DialogHeader>
-          <DialogTitle>{roomLabel ? `${roomLabel} — PIN gerekli` : "Sunucu PIN'i"}</DialogTitle>
+          <DialogTitle>
+            {roomLabel
+              ? t("modals.serverPin.titleWithRoom", { room: roomLabel })
+              : t("modals.serverPin.title")}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={(e) => { e.preventDefault(); if (pin.trim()) onSubmit(pin.trim()); }} className="flex flex-col gap-3">
-          <p className="text-xs text-[#828694]">Bu sunucuya ilk kez katılırken PIN istenir.</p>
+          <p className="text-xs text-[#828694]">{t("modals.serverPin.description")}</p>
           <input
             type="password"
             value={pin}
             onChange={(e) => setPin(e.target.value)}
-            placeholder="PIN kodunu gir"
+            placeholder={t("modals.serverPin.placeholder")}
             maxLength={12}
             autoFocus
             className="h-10 w-full rounded-md border border-[#282934] bg-[#121217] px-3 text-sm tabular-nums text-[#f4f4f6] outline-none focus:border-kordon-red"
@@ -279,10 +293,10 @@ export function PinPromptDialog({ open, roomLabel, errorMsg, onCancel, onSubmit 
           {errorMsg && <p role="alert" aria-live="polite" className="text-xs text-kordon-red">{errorMsg}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onCancel} className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white">
-              Vazgeç
+              {t("common.actions.cancel")}
             </button>
             <button type="submit" disabled={!pin.trim()} className="h-9 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45">
-              Katıl
+              {t("common.actions.join")}
             </button>
           </div>
         </form>
@@ -300,6 +314,7 @@ interface ChannelPinPromptDialogProps {
 
 /** Prompts for a one-time channel PIN before entering a locked text or voice channel. */
 export function ChannelPinPromptDialog({ channel, errorMsg, onCancel, onSubmit }: ChannelPinPromptDialogProps) {
+  const { t } = useI18n();
   const [pin, setPin] = useState("");
   useEffect(() => { if (channel) setPin(""); }, [channel]);
 
@@ -307,15 +322,19 @@ export function ChannelPinPromptDialog({ channel, errorMsg, onCancel, onSubmit }
     <Dialog open={channel !== null} onOpenChange={(v) => { if (!v) onCancel(); }}>
       <DialogContent className="max-w-xs">
         <DialogHeader>
-          <DialogTitle>{channel ? `${channel.name} — Kilitli kanal` : "Kanal PIN'i"}</DialogTitle>
+          <DialogTitle>
+            {channel
+              ? t("modals.channelPin.titleWithChannel", { channel: channel.name })
+              : t("modals.channelPin.title")}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={(e) => { e.preventDefault(); if (channel && pin.trim()) onSubmit(channel.id, pin.trim()); }} className="flex flex-col gap-3">
-          <p className="text-xs text-[#828694]">PIN'i bir kez girdikten sonra bu kanala tekrar girmeden erişebilirsin.</p>
+          <p className="text-xs text-[#828694]">{t("modals.channelPin.description")}</p>
           <input
             type="password"
             value={pin}
             onChange={(e) => setPin(e.target.value)}
-            placeholder="Kanal PIN kodu"
+            placeholder={t("modals.channelPin.placeholder")}
             maxLength={12}
             autoFocus
             className="h-10 w-full rounded-md border border-[#282934] bg-[#121217] px-3 text-sm tabular-nums text-[#f4f4f6] outline-none focus:border-kordon-red"
@@ -323,10 +342,10 @@ export function ChannelPinPromptDialog({ channel, errorMsg, onCancel, onSubmit }
           {errorMsg && <p role="alert" aria-live="polite" className="text-xs text-kordon-red">{errorMsg}</p>}
           <div className="flex justify-end gap-2 pt-1">
             <button type="button" onClick={onCancel} className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white">
-              Vazgeç
+              {t("common.actions.cancel")}
             </button>
             <button type="submit" disabled={!pin.trim()} className="h-9 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45">
-              Kilidi aç
+              {t("modals.channelPin.unlock")}
             </button>
           </div>
         </form>

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw, Monitor, AppWindow, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
+import { useI18n } from "../i18n";
 import type {
   CaptureSource,
   StreamConfig,
@@ -37,6 +38,7 @@ export function ScreenShareModal({
   onClose,
   onStartStream,
 }: ScreenShareModalProps) {
+  const { t } = useI18n();
   const [tab, setTab] = useState<"windows" | "monitors">("windows");
   const [sources, setSources] = useState<CaptureSource[]>([]);
   const [loading, setLoading] = useState(false);
@@ -114,7 +116,7 @@ export function ScreenShareModal({
     const nextConfig: StreamConfig = {
       sourceId: selected?.id ?? 0,
       sourceKind: selected?.kind ?? "monitor",
-      sourceTitle: selected?.title ?? "Ekran 1",
+      sourceTitle: selected?.title ?? t("modals.screenShare.defaultScreen"),
       sourcePid: selected?.pid ?? null,
       shareAudio,
       preset,
@@ -131,14 +133,14 @@ export function ScreenShareModal({
     if (loading && items.length === 0) {
       return (
         <div className="flex h-48 items-center justify-center text-sm text-[#80848e]">
-          Yükleniyor...
+          {t("modals.screenShare.loading")}
         </div>
       );
     }
     if (items.length === 0) {
       return (
         <div className="flex h-48 items-center justify-center text-sm text-[#80848e]">
-          Kaynak bulunamadı
+          {t("modals.screenShare.noSources")}
         </div>
       );
     }
@@ -185,8 +187,8 @@ export function ScreenShareModal({
 
   const audioLabel =
     (selected?.kind ?? (tab === "windows" ? "window" : "monitor")) === "window"
-      ? "Uygulama sesi"
-      : "Ekran sesi";
+      ? t("modals.screenShare.appAudio")
+      : t("modals.screenShare.screenAudio");
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
@@ -194,14 +196,14 @@ export function ScreenShareModal({
         <DialogHeader>
           <div className="flex items-center justify-between gap-3">
             <DialogTitle className="min-w-0 truncate">
-              {isStreaming ? "Yayın Kaynağı ve Kalitesi" : "Ekran Paylaş"}
+              {isStreaming ? t("modals.screenShare.titleStreaming") : t("modals.screenShare.title")}
             </DialogTitle>
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() => void loadSources()}
                 className="flex h-8 w-8 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
-                aria-label="Kaynakları yenile"
+                aria-label={t("modals.screenShare.refreshAria")}
               >
                 <RefreshCw
                   className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
@@ -209,7 +211,7 @@ export function ScreenShareModal({
               </button>
               <DialogClose
                 className="flex h-8 w-8 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
-                aria-label="Kapat"
+                aria-label={t("common.actions.close")}
               >
                 <X className="h-4 w-4" />
               </DialogClose>
@@ -221,11 +223,11 @@ export function ScreenShareModal({
           <TabsList className="mb-3 grid w-full grid-cols-2">
             <TabsTrigger value="windows">
               <AppWindow className="mr-1.5 inline h-3.5 w-3.5" />
-              Uygulamalar
+              {t("modals.screenShare.appsTab")}
             </TabsTrigger>
             <TabsTrigger value="monitors">
               <Monitor className="mr-1.5 inline h-3.5 w-3.5" />
-              Ekranlar
+              {t("modals.screenShare.screensTab")}
             </TabsTrigger>
           </TabsList>
 
@@ -236,7 +238,7 @@ export function ScreenShareModal({
         <div className="mt-4 grid gap-3 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
           <div>
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
-              Çözünürlük
+              {t("modals.screenShare.resolution")}
             </div>
             <div className="grid grid-cols-4 gap-1.5">
               {(Object.keys(RESOLUTIONS) as StreamPresetId[]).map((id) => (
@@ -251,7 +253,7 @@ export function ScreenShareModal({
                       : "bg-[#232428] text-[#b5bac1] hover:bg-[#313338] hover:text-white"
                   }`}
                 >
-                  {RESOLUTIONS[id].label}
+                  {id === "source" ? t("modals.screenShare.presetSource") : RESOLUTIONS[id].label}
                 </button>
               ))}
             </div>
@@ -259,7 +261,7 @@ export function ScreenShareModal({
 
           <div>
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
-              Kare Hızı
+              {t("modals.screenShare.frameRate")}
             </div>
             <div className="grid grid-cols-2 gap-1.5">
               {APP_CONFIG.stream.fpsOptions.map((val) => (
@@ -274,7 +276,7 @@ export function ScreenShareModal({
                       : "bg-[#232428] text-[#b5bac1] hover:bg-[#313338] hover:text-white"
                   }`}
                 >
-                  {val} FPS
+                  {t("modals.screenShare.fpsOption", { fps: val })}
                 </button>
               ))}
             </div>
@@ -296,7 +298,7 @@ export function ScreenShareModal({
               onClick={onClose}
               className="rounded-md px-4 py-2 text-sm text-[#b5bac1] hover:text-white"
             >
-              İptal
+              {t("common.actions.cancel")}
             </button>
             <button
               type="button"
@@ -304,7 +306,7 @@ export function ScreenShareModal({
               disabled={isTauriEnv && !selected}
               className="rounded-md bg-kordon-red px-5 py-2 text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
             >
-              {isStreaming ? "Yayını Güncelle" : "Yayına Başla"}
+              {isStreaming ? t("modals.screenShare.updateStream") : t("modals.screenShare.startStream")}
             </button>
           </div>
         </div>

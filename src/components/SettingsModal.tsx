@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X, Keyboard, Mic } from "lucide-react";
+import { useI18n } from "../i18n";
 import type { AppSettings, HotkeyBinding, UserProfile } from "../types/protocol";
 import { useMicTest } from "../hooks/useMicTest";
 import { ProfileSettingsTab } from "./ProfileSettingsTab";
@@ -32,6 +33,7 @@ export function SettingsModal({
   onCheckUpdates,
   onClose,
 }: SettingsModalProps) {
+  const { t } = useI18n();
   const [category, setCategory] = useState<Category>("profile");
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
@@ -158,11 +160,16 @@ export function SettingsModal({
           type="button"
           onClick={() => void bindKey(field)}
           className={hotkeyButtonClass}
-          aria-label={`${label} kısayolu: ${binding?.name || "Atanmadı"}`}
+          aria-label={t("settings.hotkeys.buttonAria", {
+            label,
+            key: binding?.name || t("settings.hotkeys.notSet"),
+          })}
         >
           <Keyboard className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">
-            {capturingField === field ? "Tuşa bas..." : binding?.name || "Atanmadı"}
+            {capturingField === field
+              ? t("settings.hotkeys.pressKey")
+              : binding?.name || t("settings.hotkeys.notSet")}
           </span>
         </button>
         <span className="flex w-8 shrink-0 justify-end">
@@ -176,7 +183,7 @@ export function SettingsModal({
               )}
               className="text-xs text-[#80848e] hover:text-kordon-red"
             >
-              Sil
+              {t("common.actions.delete")}
             </button>
           )}
         </span>
@@ -188,14 +195,14 @@ export function SettingsModal({
     <div className="fixed inset-0 top-9 z-40 flex bg-[#1a1b22]">
       <div className="flex w-60 shrink-0 flex-col border-r border-[#282934] bg-[#121217] px-4 py-8">
         <div className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-[#80848e]">
-          Ayarlar
+          {t("settings.title")}
         </div>
         <div className="flex flex-1 flex-col gap-1">
-          {navItem("profile", "Profilim")}
-          {navItem("voice", "Ses ve Mikrofon")}
-          {navItem("notifications", "Bildirimler")}
-          {navItem("hotkeys", "Kısayollar")}
-          {navItem("app", "Uygulama")}
+          {navItem("profile", t("settings.tabs.profile"))}
+          {navItem("voice", t("settings.tabs.voice"))}
+          {navItem("notifications", t("settings.tabs.notifications"))}
+          {navItem("hotkeys", t("settings.tabs.hotkeys"))}
+          {navItem("app", t("settings.tabs.app"))}
         </div>
       </div>
 
@@ -224,13 +231,13 @@ export function SettingsModal({
           {category === "voice" && (
             <div className="flex flex-col gap-6">
               <h2 className="text-xl font-bold text-[#f2f3f5]">
-                Ses ve Mikrofon
+                {t("settings.tabs.voice")}
               </h2>
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="min-w-0">
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    Mikrofon
+                    {t("settings.voice.microphoneLabel")}
                   </label>
                   <Select
                     value={settings.micDeviceId}
@@ -240,7 +247,7 @@ export function SettingsModal({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="default">Sistem Varsayılanı</SelectItem>
+                      <SelectItem value="default">{t("settings.voice.systemDefault")}</SelectItem>
                       {mics.map((m) => (
                         <SelectItem key={m.deviceId} value={m.deviceId}>
                           {m.label || m.deviceId.slice(0, 12)}
@@ -252,7 +259,7 @@ export function SettingsModal({
 
                 <div className="min-w-0">
                   <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    Kulaklık veya hoparlör
+                    {t("settings.voice.outputLabel")}
                   </label>
                   <Select
                     value={settings.outputDeviceId}
@@ -262,7 +269,7 @@ export function SettingsModal({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="default">Sistem Varsayılanı</SelectItem>
+                      <SelectItem value="default">{t("settings.voice.systemDefault")}</SelectItem>
                       {outputs.map((o) => (
                         <SelectItem key={o.deviceId} value={o.deviceId}>
                           {o.label || o.deviceId.slice(0, 12)}
@@ -275,7 +282,7 @@ export function SettingsModal({
 
               <div>
                 <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                  Konuşma Şekli
+                  {t("settings.voice.inputModeLabel")}
                 </label>
                 <Select
                   value={settings.micMode}
@@ -287,8 +294,8 @@ export function SettingsModal({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="vad">Sesle Konuş</SelectItem>
-                    <SelectItem value="ptt">Bas Konuş</SelectItem>
+                    <SelectItem value="vad">{t("settings.voice.vadMode")}</SelectItem>
+                    <SelectItem value="ptt">{t("settings.voice.pttMode")}</SelectItem>
                   </SelectContent>
                 </Select>
               </div>
@@ -297,7 +304,7 @@ export function SettingsModal({
                 <div className="flex flex-col gap-3 rounded-xl border border-[#2c2e33] bg-[#232428] p-4">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-medium text-[#f2f3f5]">
-                      Otomatik Hassasiyet
+                      {t("settings.voice.autoSensitivity")}
                     </span>
                     <Switch
                       checked={settings.autoVadSensitivity}
@@ -309,8 +316,8 @@ export function SettingsModal({
                   {!settings.autoVadSensitivity && (
                     <div>
                       <div className="mb-2 flex justify-between text-xs font-semibold text-[#b5bac1]">
-                        <span>Mikrofon Hassasiyeti</span>
-                        <span>%{settings.vadThreshold}</span>
+                        <span>{t("settings.voice.inputSensitivity")}</span>
+                        <span>{t("settings.voice.percentValue", { value: settings.vadThreshold })}</span>
                       </div>
                       <Slider
                         min={5}
@@ -329,7 +336,7 @@ export function SettingsModal({
               <div className="rounded-xl border border-[#2c2e33] bg-[#232428] p-4">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <span className="text-sm font-medium text-[#f2f3f5]">
-                    Mikrofon Testi
+                    {t("settings.voice.micTest")}
                   </span>
                   <button
                     type="button"
@@ -343,7 +350,7 @@ export function SettingsModal({
                     }`}
                   >
                     <Mic className="h-3.5 w-3.5" />
-                    {testing ? "Testi Durdur" : "Sesini Test Et"}
+                    {testing ? t("settings.voice.stopTest") : t("settings.voice.startTest")}
                   </button>
                 </div>
 
@@ -376,7 +383,7 @@ export function SettingsModal({
               <div className="flex flex-col gap-4 rounded-xl border border-[#2c2e33] bg-[#232428] p-4">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-[#f2f3f5]">
-                    Gürültü Engelleme
+                    {t("settings.voice.noiseSuppression")}
                   </span>
                   <Switch
                     checked={settings.noiseSuppression}
@@ -387,7 +394,7 @@ export function SettingsModal({
                 </div>
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-medium text-[#f2f3f5]">
-                    Yankı Engelleme
+                    {t("settings.voice.echoCancellation")}
                   </span>
                   <Switch
                     checked={settings.echoCancellation}
@@ -407,12 +414,12 @@ export function SettingsModal({
           {category === "hotkeys" && (
             <div className="flex flex-col gap-4">
               <h2 className="mb-2 text-xl font-bold text-[#f2f3f5]">
-                Kısayollar
+                {t("settings.tabs.hotkeys")}
               </h2>
 
-              {renderHotkeyRow("Bas Konuş", "ptt", settings.pttHotkey)}
-              {renderHotkeyRow("Mikrofonu sustur", "mute", settings.muteHotkey)}
-              {renderHotkeyRow("Sağırlaştır", "deafen", settings.deafenHotkey)}
+              {renderHotkeyRow(t("settings.hotkeys.ptt"), "ptt", settings.pttHotkey)}
+              {renderHotkeyRow(t("settings.hotkeys.mute"), "mute", settings.muteHotkey)}
+              {renderHotkeyRow(t("settings.hotkeys.deafen"), "deafen", settings.deafenHotkey)}
             </div>
           )}
 

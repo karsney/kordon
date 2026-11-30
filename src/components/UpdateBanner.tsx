@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Download, X } from "lucide-react";
+import { useI18n } from "../i18n";
 
 interface UpdateBannerProps {
   update: {
@@ -12,6 +13,7 @@ interface UpdateBannerProps {
 
 /** Signed auto-update card; keeps download/progress UI out of the app shell. */
 export function UpdateBanner({ update, errorVisible, onDismiss }: UpdateBannerProps) {
+  const { t } = useI18n();
   const [updating, setUpdating] = useState(false);
   const [pct, setPct] = useState<number | null>(null);
   if (!update) return null;
@@ -23,7 +25,7 @@ export function UpdateBanner({ update, errorVisible, onDismiss }: UpdateBannerPr
       }`}
     >
       <Download className="h-4 w-4 shrink-0 text-kordon-red" />
-      <span>Kordon v{update.version} hazır</span>
+      <span>{t("common.update.ready", { version: update.version })}</span>
       <button
         type="button"
         disabled={updating}
@@ -41,15 +43,15 @@ export function UpdateBanner({ update, errorVisible, onDismiss }: UpdateBannerPr
       >
         {updating
           ? pct !== null && pct < 100
-            ? `İndiriliyor %${pct}`
-            : "Kuruluyor..."
-          : "Güncelle"}
+            ? t("common.update.downloading", { pct })
+            : t("common.update.installing")
+          : t("common.update.action")}
       </button>
       <button
         type="button"
         onClick={onDismiss}
         className="rounded p-0.5 text-[#80848e] hover:text-white"
-        aria-label="Güncelleme bildirimini kapat"
+        aria-label={t("common.update.dismissAria")}
       >
         <X className="h-4 w-4" />
       </button>

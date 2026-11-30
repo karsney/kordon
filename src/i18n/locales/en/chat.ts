@@ -1,0 +1,67 @@
+export const chat = {
+  mentions: {
+    matchingProfiles: "Matching profiles",
+    you: "You",
+    offline: "Offline",
+  },
+  composer: {
+    attachFileAria: "Attach File",
+    uploadingPlaceholder: "Uploading file...",
+    compactPlaceholder: "Send a message",
+    channelPlaceholder: "Message #{channel}",
+    sendAria: "Send",
+    typingOne: "{name} is typing...",
+    typingTwo: "{name1} and {name2} are typing...",
+    typingMany: "{count} people are typing...",
+  },
+  list: {
+    emptyCompact: "No messages in #{channel} yet.",
+    addReactionAria: "Add Reaction",
+    replyAria: "Reply",
+    copyAria: "Copy",
+    editAria: "Edit",
+    deleteAria: "Delete",
+    openProfileAria: "Open {name}'s profile",
+  },
+  contextMenu: {
+    reply: "Reply",
+    copySelectedText: "Copy Selected Text",
+    copyMessage: "Copy Message",
+    copyImage: "Copy Image",
+    saveImage: "Save Image",
+    edit: "Edit",
+    delete: "Delete",
+    cut: "Cut",
+    copy: "Copy",
+    paste: "Paste",
+    selectAll: "Select All",
+    moreEmojiAria: "More emojis",
+  },
+  attachments: {
+    imageAlt: "Image",
+    pendingAlt: "Attachment",
+    fullSizeAlt: "Full Size",
+    copyImage: "Copy Image",
+    defaultDownloadName: "kordon-image.webp",
+  },
+  reply: {
+    attachmentOrImage: "Attachment or image",
+    replyingAttachmentOrImage: "Replying to attachment or image",
+    cancelReplyAria: "Cancel Reply",
+  },
+  text: {
+    edited: "(edited)",
+  },
+  reactions: {
+    countTitle: "{count} reactions",
+  },
+  emoji: {
+    addAria: "Add Emoji",
+    searchPlaceholder: "Search emoji",
+    frequent: "Frequently Used",
+    all: "All Emojis",
+    notFound: "No emojis found.",
+    searchKeywords:
+      "smile happy|grin|laugh tears|rofl lol|sweat smile|smile|emotional tears|love heart eyes|cool sunglasses|star struck|party|smirk|thinking|skeptical eyebrow|neutral|sleep|roll eyes|surprised|mind blown|blush flushed|plead|cry sob|angry mad|swear rage|vomit|sneeze|cold|hot|clown|ghost|skull|skull bones|thumbs up like|thumbs down dislike|clap|raised hands celebrate|handshake|pray thanks|muscle strong|heart hands|salute|peace victory|fingers crossed luck|ok|pinched fingers|eyes|brain|red heart|broken heart|hundred|fire|lightning|explosion boom|sparkles|anger|party confetti|trophy|gold medal|dart target|game controller|joystick game|bomb|shield|sword|rocket|headphone|microphone|computer|check tick|cross no|coffee|pizza",
+  },
+} as const;

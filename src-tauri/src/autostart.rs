@@ -29,7 +29,7 @@ mod imp {
         let mut hkey: HKEY = std::ptr::null_mut();
         unsafe {
             if RegCreateKeyW(HKEY_CURRENT_USER, subkey.as_ptr(), &mut hkey) != ERROR_SUCCESS {
-                return Err("Kayıt defteri açılamadı.".into());
+                return Err("Failed to open registry key.".into());
             }
             let st = RegSetValueExW(
                 hkey,
@@ -43,7 +43,7 @@ mod imp {
             if st == ERROR_SUCCESS {
                 Ok(())
             } else {
-                Err("Başlangıç komutu yazılamadı.".into())
+                Err("Failed to write startup command.".into())
             }
         }
     }
@@ -84,7 +84,7 @@ mod imp {
         let bytes = if enabled { &APPROVED_ENABLED } else { &APPROVED_DISABLED };
         unsafe {
             if RegCreateKeyW(HKEY_CURRENT_USER, subkey.as_ptr(), &mut hkey) != ERROR_SUCCESS {
-                return Err("StartupApproved anahtarı açılamadı.".into());
+                return Err("Failed to open StartupApproved key.".into());
             }
             let st = RegSetValueExW(
                 hkey,
@@ -98,7 +98,7 @@ mod imp {
             if st == ERROR_SUCCESS {
                 Ok(())
             } else {
-                Err("Başlangıç durumu kaydedilemedi.".into())
+                Err("Failed to save startup state.".into())
             }
         }
     }

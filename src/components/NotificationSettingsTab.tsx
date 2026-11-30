@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { useI18n } from "../i18n";
 import type { AppSettings } from "../types/protocol";
 import { Slider } from "./ui/slider";
 import { Switch } from "./ui/switch";
@@ -66,21 +67,22 @@ export function NotificationSettingsTab({
   settings,
   onPatch,
 }: NotificationSettingsTabProps) {
+  const { t } = useI18n();
   const master = settings.soundEffects;
   const volumePct = Math.round((settings.soundVolume ?? 0.5) * 100);
 
   return (
     <div className="flex flex-col gap-6">
-      <h2 className="pr-16 text-xl font-bold text-[#f2f3f5]">Bildirimler</h2>
+      <h2 className="pr-16 text-xl font-bold text-[#f2f3f5]">{t("settings.tabs.notifications")}</h2>
 
-      <Section title="Görsel uyarılar">
-        <Row label="Görev çubuğu yanıp sönsün">
+      <Section title={t("settings.notifications.visualSection")}>
+        <Row label={t("settings.notifications.flashTaskbar")}>
           <Switch
             checked={settings.desktopAttention !== false}
             onCheckedChange={(v) => onPatch({ desktopAttention: v })}
           />
         </Row>
-        <Row label="Okunmamış mesaj sayısı">
+        <Row label={t("settings.notifications.unreadBadges")}>
           <Switch
             checked={settings.showUnreadBadges !== false}
             onCheckedChange={(v) => onPatch({ showUnreadBadges: v })}
@@ -88,17 +90,17 @@ export function NotificationSettingsTab({
         </Row>
       </Section>
 
-      <Section title="Sesler">
+      <Section title={t("settings.notifications.soundsSection")}>
         <Row
-          label="Bildirim sesleri"
-          description="Kendi işlem seslerin açık kalır."
+          label={t("settings.notifications.soundEffects")}
+          description={t("settings.notifications.soundEffectsDesc")}
         >
           <Switch
             checked={master}
             onCheckedChange={(v) => onPatch({ soundEffects: v })}
           />
         </Row>
-        <Row label="Ses düzeyi" disabled={!master}>
+        <Row label={t("settings.notifications.volume")} disabled={!master}>
           <div className="flex w-28 items-center gap-3 sm:w-44">
             <Slider
               min={0}
@@ -107,21 +109,21 @@ export function NotificationSettingsTab({
               disabled={!master}
               value={[volumePct]}
               onValueChange={([v]) => onPatch({ soundVolume: v / 100 })}
-              aria-label="Bildirim ses düzeyi"
+              aria-label={t("settings.notifications.volumeAria")}
             />
             <span className="w-9 shrink-0 text-right text-xs tabular-nums text-[#b5bac1]">
-              %{volumePct}
+              {t("settings.notifications.percentValue", { value: volumePct })}
             </span>
           </div>
         </Row>
-        <Row label="Mesaj sesi" disabled={!master}>
+        <Row label={t("settings.notifications.messageSound")} disabled={!master}>
           <Switch
             disabled={!master}
             checked={!settings.muteNormalMessageSounds}
             onCheckedChange={(v) => onPatch({ muteNormalMessageSounds: !v })}
           />
         </Row>
-        <Row label="Etiket sesi" disabled={!master}>
+        <Row label={t("settings.notifications.mentionSound")} disabled={!master}>
           <Switch
             disabled={!master}
             checked={settings.mentionSound !== false}
@@ -130,22 +132,22 @@ export function NotificationSettingsTab({
         </Row>
       </Section>
 
-      <Section title="Ses kanalı ve yayın">
-        <Row label="Kanala giriş ve çıkış" disabled={!master}>
+      <Section title={t("settings.notifications.voiceStreamSection")}>
+        <Row label={t("settings.notifications.peerPresenceSound")} disabled={!master}>
           <Switch
             disabled={!master}
             checked={settings.peerPresenceSound !== false}
             onCheckedChange={(v) => onPatch({ peerPresenceSound: v })}
           />
         </Row>
-        <Row label="Yayın başlangıcı ve bitişi" disabled={!master}>
+        <Row label={t("settings.notifications.streamSound")} disabled={!master}>
           <Switch
             disabled={!master}
             checked={settings.streamSound !== false}
             onCheckedChange={(v) => onPatch({ streamSound: v })}
           />
         </Row>
-        <Row label="Yayınıma izleyici girişi ve çıkışı" disabled={!master}>
+        <Row label={t("settings.notifications.viewerSound")} disabled={!master}>
           <Switch
             disabled={!master}
             checked={settings.viewerSound === true}
@@ -154,10 +156,10 @@ export function NotificationSettingsTab({
         </Row>
       </Section>
 
-      <Section title="Etiketler">
+      <Section title={t("settings.notifications.mentionsSection")}>
         <Row
-          label="@herkes uyarılarını kapat"
-          description="Bu mesajlar normal mesaj olarak sayılır."
+          label={t("settings.notifications.suppressBroadcast")}
+          description={t("settings.notifications.suppressBroadcastDesc")}
         >
           <Switch
             checked={settings.suppressBroadcastMention === true}

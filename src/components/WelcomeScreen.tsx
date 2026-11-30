@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Cloud, LogIn, Plus } from "lucide-react";
+import { useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { parseInviteInput } from "../lib/inviteCode";
 import type { UserProfile } from "../types/protocol";
@@ -22,6 +23,7 @@ export function WelcomeScreen({
   onJoinByCode,
   onOpenServerGuide,
 }: WelcomeScreenProps) {
+  const { locale, setLanguage, t } = useI18n();
   const [nickname, setNickname] = useState(profile?.nickname || "");
   const [avatarColor, setAvatarColor] = useState(
     profile?.avatarColor || AVATAR_COLORS[0]
@@ -32,9 +34,37 @@ export function WelcomeScreen({
   const [pin, setPin] = useState("");
   const parsedInvite = parseInviteInput(inviteCode);
 
+  const languageToggle = (
+    <div
+      role="group"
+      aria-label={t("settings.app.languageLabel")}
+      className="absolute top-4 right-4 inline-flex items-center rounded-lg border border-[#2c2e33] bg-[#18191c] p-0.5 text-xs font-semibold shadow-sm"
+    >
+      {(["en", "tr"] as const).map((code) => {
+        const active = locale === code;
+        return (
+          <button
+            key={code}
+            type="button"
+            onClick={() => setLanguage(code)}
+            aria-pressed={active}
+            className={`rounded-md px-2.5 py-1 uppercase transition-colors ${
+              active
+                ? "bg-kordon-red text-white"
+                : "text-[#80848e] hover:text-[#f2f3f5]"
+            }`}
+          >
+            {code.toUpperCase()}
+          </button>
+        );
+      })}
+    </div>
+  );
+
   if (!profile) {
     return (
-      <div className="flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+      <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+        {languageToggle}
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -50,7 +80,9 @@ export function WelcomeScreen({
             >
               {(nickname.trim()[0] || "K").toUpperCase()}
             </div>
-            <h1 className="text-xl font-bold text-[#f2f3f5]">Profilini Oluştur</h1>
+            <h1 className="text-xl font-bold text-[#f2f3f5]">
+              {t("common.welcome.createProfileTitle")}
+            </h1>
           </div>
 
           <div className="mb-4 flex justify-center gap-2">
@@ -70,13 +102,13 @@ export function WelcomeScreen({
           </div>
 
           <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-            Kullanıcı Adı
+            {t("common.welcome.nicknameLabel")}
           </label>
           <input
             type="text"
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
-            placeholder="Kullanıcı adın"
+            placeholder={t("common.welcome.nicknamePlaceholder")}
             maxLength={24}
             autoFocus
             required
@@ -88,7 +120,7 @@ export function WelcomeScreen({
             disabled={nickname.trim().length < 2}
             className="h-10 w-full rounded-md bg-kordon-red text-sm font-semibold text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
           >
-            Devam Et
+            {t("common.actions.continue")}
           </button>
         </form>
       </div>
@@ -96,14 +128,15 @@ export function WelcomeScreen({
   }
 
   return (
-    <div className="flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+    <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+      {languageToggle}
       <div className="w-full max-w-md rounded-xl border border-[#2c2e33] bg-[#232428] p-6 shadow-2xl">
         {mode === "choose" && (
           <div className="flex flex-col gap-3">
             <div className="mb-1 flex flex-col items-center gap-2.5">
               <KordonLogo className="h-11 w-11" />
               <h2 className="text-center text-lg font-bold text-[#f2f3f5]">
-                Hoş geldin, {profile.nickname}
+                {t("common.welcome.greeting", { name: profile.nickname })}
               </h2>
             </div>
 
@@ -117,8 +150,12 @@ export function WelcomeScreen({
                   <LogIn className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-[#f2f3f5]">Davetle Katıl</div>
-                  <div className="text-xs text-[#a1a4af]">Arkadaşından gelen daveti gir</div>
+                  <div className="font-semibold text-[#f2f3f5]">
+                    {t("common.welcome.joinWithInviteTitle")}
+                  </div>
+                  <div className="text-xs text-[#a1a4af]">
+                    {t("common.welcome.joinWithInviteDesc")}
+                  </div>
                 </div>
               </div>
             </button>
@@ -133,22 +170,30 @@ export function WelcomeScreen({
                   <Plus className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-[#f2f3f5]">{serverUrl ? "Sunucu Oluştur" : "Kendi Sunucunu Kur"}</div>
+                  <div className="font-semibold text-[#f2f3f5]">
+                    {serverUrl
+                      ? t("common.welcome.createServerTitle")
+                      : t("common.welcome.setupServerTitle")}
+                  </div>
                   <div className="text-xs text-[#80848e]">
-                    {serverUrl ? "Bağlı sunucunda yeni oda aç" : "Önce kendi ücretsiz sunucunu bağla"}
+                    {serverUrl
+                      ? t("common.welcome.createServerDesc")
+                      : t("common.welcome.setupServerDesc")}
                   </div>
                 </div>
               </div>
             </button>
 
-            {serverUrl && <button
-              type="button"
-              onClick={onOpenServerGuide}
-              className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
-            >
-              <Cloud className="h-3.5 w-3.5 text-kordon-red" />
-              Sunucu Adresini Değiştir
-            </button>}
+            {serverUrl && (
+              <button
+                type="button"
+                onClick={onOpenServerGuide}
+                className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
+              >
+                <Cloud className="h-3.5 w-3.5 text-kordon-red" />
+                {t("common.welcome.changeServerUrl")}
+              </button>
+            )}
           </div>
         )}
 
@@ -161,16 +206,18 @@ export function WelcomeScreen({
             }}
             className="flex flex-col gap-4"
           >
-            <h2 className="text-lg font-bold text-[#f2f3f5]">Sunucu Oluştur</h2>
+            <h2 className="text-lg font-bold text-[#f2f3f5]">
+              {t("common.welcome.createServerTitle")}
+            </h2>
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                Sunucu Adı
+                {t("common.welcome.serverNameLabel")}
               </label>
               <input
                 type="text"
                 value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
-                placeholder="Sunucu adı"
+                placeholder={t("common.welcome.serverNamePlaceholder")}
                 maxLength={32}
                 autoFocus
                 required
@@ -183,14 +230,14 @@ export function WelcomeScreen({
                 onClick={() => setMode("choose")}
                 className="rounded-md px-4 py-2 text-sm text-[#b5bac1] hover:text-[#f2f3f5]"
               >
-                Geri
+                {t("common.actions.back")}
               </button>
               <button
                 type="submit"
                 disabled={!roomName.trim()}
                 className="rounded-md bg-kordon-red px-5 py-2 text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
               >
-                Oluştur
+                {t("common.actions.create")}
               </button>
             </div>
           </form>
@@ -206,18 +253,21 @@ export function WelcomeScreen({
             className="flex flex-col gap-3.5"
           >
             <h2 className="text-lg font-bold text-[#f2f3f5]">
-              Sunucuya Katıl
+              {t("common.welcome.joinServerTitle")}
             </h2>
             <div>
-              <label htmlFor="welcome-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                Davet kodu
+              <label
+                htmlFor="welcome-invite"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]"
+              >
+                {t("common.welcome.inviteCodeLabel")}
               </label>
               <input
                 id="welcome-invite"
                 type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="KRD-4F8A"
+                placeholder={t("common.welcome.inviteCodePlaceholder")}
                 autoCapitalize="characters"
                 spellCheck={false}
                 maxLength={180}
@@ -228,13 +278,13 @@ export function WelcomeScreen({
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                Sunucu PIN'i (varsa)
+                {t("common.welcome.serverPinLabel")}
               </label>
               <input
                 type="password"
                 value={pin}
                 onChange={(e) => setPin(e.target.value)}
-                placeholder="PIN (varsa)"
+                placeholder={t("common.welcome.serverPinPlaceholder")}
                 maxLength={12}
                 className="h-9 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-xs tabular-nums text-[#f2f3f5] outline-none focus:border-kordon-red"
               />
@@ -245,14 +295,14 @@ export function WelcomeScreen({
                 onClick={() => setMode("choose")}
                 className="rounded-md px-4 py-2 text-sm text-[#b5bac1] hover:text-[#f2f3f5]"
               >
-                Geri
+                {t("common.actions.back")}
               </button>
               <button
                 type="submit"
                 disabled={!parsedInvite}
                 className="rounded-md bg-kordon-green px-5 py-2 text-sm font-semibold text-[#111214] hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
               >
-                Katıl
+                {t("common.actions.join")}
               </button>
             </div>
           </form>
