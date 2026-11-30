@@ -1,13 +1,14 @@
 <div align="center">
 
-<img src="docs/media/kordon-kapak.png" alt="Kordon — voice chat and screen sharing with friends" width="100%" />
+<img src="docs/media/kordon-kapak-en.png" alt="Kordon — voice chat and screen sharing with friends" width="100%" />
 
 # Kordon
 
 **Self-hosted voice chat, text chat, and screen sharing for friend groups.**
-No accounts, no ads. One person deploys the server; everyone joins with a `KRD-XXXX` invite code.
+No accounts, no ads. One person deploys the server; everyone joins with an invite code or link.
 
-[![Version](https://img.shields.io/badge/version-0.12.15-DC2626?style=flat-square)](https://github.com/karsney/kordon/releases)
+[![Version](https://img.shields.io/github/v/release/karsney/kordon?style=flat-square&color=DC2626)](https://github.com/karsney/kordon/releases)
+[![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%2FmacOS%20planned-23A55A?style=flat-square)](#platforms)
 [![License](https://img.shields.io/badge/license-MIT-23A55A?style=flat-square)](LICENSE)
 [![Stack](https://img.shields.io/badge/stack-React%20%C2%B7%20TypeScript%20%C2%B7%20WebRTC%20%C2%B7%20Cloudflare-2B2D31?style=flat-square)](#architecture)
@@ -18,23 +19,23 @@ No accounts, no ads. One person deploys the server; everyone joins with a `KRD-X
 
 ---
 
-Kordon is an open-source communication app for small friend groups. Unlike Discord or TeamSpeak, there is no platform in the middle: the server runs in your own Cloudflare account, and message history and membership stay with you. Media flows directly between peers; the server only brokers the connection and falls back to TURN when needed.
+Kordon is an open-source communication app for small friend groups. Unlike centralized chat platforms, there is no intermediary: the server runs in your own Cloudflare account, and message history and membership stay with you. Media flows directly between peers; the server only brokers the connection and falls back to TURN when needed.
 
-It is a desktop app: Windows has a signed installer and automatic updates today; Linux and macOS are on the roadmap.
+It is a desktop app: a Windows x64 installer and Ed25519/minisign-signed Tauri automatic updates are ready today; Linux and macOS are on the roadmap. Because the installer is not yet signed with a Windows Authenticode certificate, a Windows SmartScreen warning on first install is expected.
 
 ## Why Kordon?
 
 - **Your server, your data.** Channels, messages, and members live in your Cloudflare Workers account. No third party collects them.
 - **One-click deploy.** The in-app **Cloudflare’da Kur** button connects your account, verifies the address, and opens the room. Guests never need a Cloudflare account.
-- **No sign-up.** Your profile stays on the device; a `KRD-XXXX` code is enough to join. Add an optional room PIN.
-- **Light and low-latency.** WebRTC peer-to-peer media, adaptive bitrate, and screen sharing up to 1080p/60.
+- **No sign-up.** Your profile stays on the device; a short `KRD-XXXX` code works on the default or same server, while a self-hosted server uses the copied invite link that also carries the server address. Add an optional room PIN.
+- **Light and low-latency.** WebRTC peer-to-peer media, adaptive bitrate, and screen sharing up to 1440p / native resolution at 60 FPS.
 
 ## Kordon in 30 seconds
 
 <div align="center">
   <img src="docs/media/kurulum-demosu.gif" alt="Kordon setup demo: profile, server deploy, invite code, voice channel, and screen sharing" width="860" />
   <br />
-  <sub>Profile → server setup → invite code → voice channel → screen sharing · <a href="docs/media/kurulum-demosu.mp4">MP4 (31 s, Turkish captions)</a></sub>
+  <sub>Profile → server setup → invite code → voice channel → screen sharing (Turkish captions)</sub>
 </div>
 
 ## Features
@@ -57,7 +58,7 @@ It is a desktop app: Windows has a signed installer and automatic updates today;
 - Per-server notification modes, channel mute, desktop alerts, and sound cues.
 
 ### Server and moderation
-- Unique `KRD-XXXX` invite codes and an optional room PIN.
+- Unique `KRD-XXXX` invite codes (and full server-bearing invite links for self-hosted servers) plus an optional room PIN.
 - Create/rename channels, server icon, and drag-and-drop ordering.
 - Move members, disconnect voice, and kick.
 - A 5-second membership grace window keeps short drops from becoming rejoins.
@@ -65,7 +66,7 @@ It is a desktop app: Windows has a signed installer and automatic updates today;
 ### Desktop (Windows)
 - System tray, single instance, and launch at login.
 - Global push-to-talk hotkeys (game-safe keys).
-- Signed in-app updates through the Tauri updater.
+- Ed25519/minisign-signed in-app updates through the Tauri updater.
 
 ## Screenshots
 
@@ -87,12 +88,12 @@ The screen-sharing example uses map data © [OpenStreetMap contributors](https:/
 ## Quick start
 
 ### Join a room
-1. Get the invite code: `KRD-XXXX`.
-2. Open Kordon → **Davetle Katıl** (Join by invite) → paste the code.
+1. Get the invite: a short `KRD-XXXX` code on the default or same server, or the full copied invite link carrying the server address for a self-hosted server.
+2. Open Kordon → **Davetle Katıl** (Join by invite) → paste the code or full invite link.
 3. Enter the room PIN if the host set one, then press **Katıl** (Join).
 
 ### Install on Windows
-Download `Kordon_x.y.z_x64-setup.exe` from [Releases](https://github.com/karsney/kordon/releases), install it, and create your profile. Installation and in-app updates are verified on Windows 11 x64.
+Download `Kordon_x.y.z_x64-setup.exe` from [Releases](https://github.com/karsney/kordon/releases), install it, and create your profile. Installation and in-app updates are verified on Windows 11 x64. Because there is no Windows Authenticode certificate yet, a SmartScreen warning on first install is expected; in-app updates are verified by the Tauri updater using Ed25519/minisign signatures.
 
 ### Host a server
 One person in the group sets it up:
@@ -100,7 +101,7 @@ One person in the group sets it up:
 1. In Kordon, open **Kendi Sunucunu Kur** → **Cloudflare’da Kur**.
 2. Pick your Cloudflare account and approve the deployment.
 3. Paste the `*.workers.dev` address into Kordon and press **Bağlantıyı Test Et** (Test connection).
-4. Name the server and share the `KRD-XXXX` code from **Daveti Kopyala** (Copy invite).
+4. Name the server and share the copied invite link (which carries your server address) from **Daveti Kopyala** (Copy invite).
 
 <details>
 <summary><strong>Deploy from the command line</strong></summary>
@@ -114,7 +115,7 @@ One person in the group sets it up:
    npx wrangler deploy
    ```
 3. Paste the printed `*.workers.dev` address into Kordon and press **Bağlantıyı Test Et**.
-4. Name the server, open the room, and share the invite code.
+4. Name the server, open the room, and share the copied invite link from **Daveti Kopyala**.
 
 </details>
 
@@ -179,9 +180,11 @@ Additional tests: `npm run test:rtc`, `npm run test:unread`, `npm run test:updat
 
 Issues and pull requests are welcome. Open a short issue before larger changes so the approach is clear. For security issues, contact the repository owner instead of opening a public issue.
 
-## License
+## License and disclaimer
 
 [MIT](LICENSE) · Copyright (c) 2026 Kordon Contributors
+
+This software is provided "as is", without warranty of any kind, under the MIT License. Kordon is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Cloudflare or any other third-party service. Each user who deploys a server is responsible for their own instance and for complying with the terms of service of any third-party providers they use.
 
 <div align="center">
   <sub>Promo poster: <a href="docs/media/kordon-duyuru.png">1080×1350 PNG</a> · <a href="docs/media/kordon-duyuru.svg">SVG</a></sub>

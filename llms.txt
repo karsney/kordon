@@ -1,11 +1,11 @@
 # Kordon
 
-> Kordon is an MIT-licensed voice, text chat, and screen sharing app for friend groups. It ships as a signed Windows x64 desktop app (Linux and macOS are planned). A host deploys a Cloudflare Worker, and friends join with a Kordon invite code.
+> Kordon is an MIT-licensed voice, text chat, and screen sharing app for friend groups. It ships as a Windows x64 desktop app with Ed25519/minisign-signed Tauri auto-updates (no Windows Authenticode certificate yet, so a SmartScreen warning on first install is expected; Linux and macOS are planned). A host deploys a Cloudflare Worker, and friends join with a short `KRD-XXXX` code on the default/same server or the full copied invite link carrying the server address for a self-hosted server.
 
 ## Install or host
 
 - [Installation and troubleshooting](https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md): Guest, host, and developer paths. Use an actually published release for download instructions.
-- [Windows releases](https://github.com/karsney/kordon/releases): Windows x64 NSIS installers and signed updater artifacts when a release has been published.
+- [Windows releases](https://github.com/karsney/kordon/releases): Windows x64 NSIS installers (without Windows Authenticode yet) and Ed25519/minisign-signed Tauri updater artifacts when a release has been published.
 - [English README](https://github.com/karsney/kordon/blob/main/README.en.md): Supported platform, product scope, and setup overview.
 - [Türkçe README](https://github.com/karsney/kordon/blob/main/README.md): Turkish setup instructions and screenshots.
 

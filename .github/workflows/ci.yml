@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: ["main"]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     runs-on: windows-latest
@@ -26,3 +33,11 @@ jobs:
 
       - name: Run 6-Gate Architecture & Build Verification
         run: npm run verify
+
+      - name: Run deterministic unit & protocol tests
+        run: |
+          npm run test:unread
+          npm run test:update-state
+          node --test scripts/server-setup.test.mjs
+          node --test scripts/prepare-github-release.test.mjs
+          node server-dev/pin-test.mjs

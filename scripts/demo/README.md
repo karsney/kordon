@@ -12,6 +12,6 @@ node (Join-Path $env:KORDON_DEMO_TOOLS 'node_modules/playwright-core/cli.js') in
 node scripts/demo/render.mjs
 ```
 
-Çıktılar `docs/media/kurulum-demosu.mp4` ve `docs/media/kurulum-demosu.gif`. Kayıt klasörü terminalde yazılır. Altyazı tasarımını aynı ham kayıtla işlemek için `node scripts/demo/render.mjs <kayıt-klasörü>` çalıştır.
+Çıktı `docs/media/kurulum-demosu.gif` (ara MP4 kayıt klasöründe tutulur). Kayıt klasörü terminalde yazılır. Altyazı tasarımını aynı ham kayıtla işlemek için `node scripts/demo/render.mjs <kayıt-klasörü>` çalıştır.
 
 Kayıtta Cloudflare düğmesinin açacağı adres doğrulanır ve sunucu bağlantısı yerel örnek üzerinden gösterilir. Konuk profili davet koduyla katılır; kopyalanan davetin sunucu adresi kayıtta gösterilmez, alanda yalnızca kod görünür. Ses kanalı sayacı Kordon’un kendi sayacıdır. Ekran paylaşımında kullanılan Alsancak haritasının verileri © [OpenStreetMap katkıcıları](https://www.openstreetmap.org/copyright).

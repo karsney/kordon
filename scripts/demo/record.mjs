@@ -72,7 +72,7 @@ export async function recordDemo({ chromium, browserPath, directory, mapPath }) 
       executablePath: browserPath,
       args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"],
     });
-    const viewport = { width: 1280, height: 720 };
+    const viewport = { width: 1920, height: 1080 };
     const context = await browser.newContext({
       viewport, recordVideo: { dir: directory, size: viewport },
       permissions: ["clipboard-read", "clipboard-write"],

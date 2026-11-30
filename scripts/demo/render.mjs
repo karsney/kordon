@@ -56,8 +56,8 @@ await writeFile(manifest, JSON.stringify(chapters, null, 2));
 const raw = inspect(join(directory, "recording.webm"));
 const duration = Number(raw.format.duration);
 assert(duration >= 25 && duration <= 75, `Beklenmeyen demo süresi: ${duration}`);
-assert.equal(raw.streams[0].width, 1280);
-assert.equal(raw.streams[0].height, 720);
+assert.equal(raw.streams[0].width, 1920);
+assert.equal(raw.streams[0].height, 1080);
 assert.equal(chapters.length, 7);
 assert.equal(chapters[0].at, 0);
 const captions = chapters.map(({ at: position, title, detail }, index) => {
@@ -81,25 +81,25 @@ const runHyperFrames = (...args) => execFileSync(process.execPath, [cli, ...args
 const mp4 = join(directory, "kurulum-demosu.mp4");
 const gif = join(directory, "kurulum-demosu.gif");
 runHyperFrames("lint", directory);
-runHyperFrames("render", directory, "--output", mp4, "--fps", "25", "--workers", "2", "--no-browser-gpu");
+runHyperFrames("render", directory, "--output", mp4, "--fps", "25", "--workers", "2", "--no-browser-gpu",
+  "--quality", "delivery", "--crf", "16", "--video-frame-format", "png", "--keyframe-interval", "2");
 const result = inspect(mp4);
 const [track] = result.streams;
 assert.equal(track.codec_name, "h264");
-assert.equal(track.width, 1280);
-assert.equal(track.height, 812);
+assert.equal(track.width, 1920);
+assert.equal(track.height, 1218);
 assert.equal(track.avg_frame_rate, "25/1");
 assert(Math.abs(Number(result.format.duration) - duration) <= 0.12);
 assert(Number(track.nb_frames) >= 25 * 25);
 execFileSync(ffmpeg, [
   "-v", "error", "-y", "-i", mp4,
-  "-filter_complex", "fps=12,scale=960:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=3",
+  "-filter_complex", "fps=10,scale=960:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
   "-loop", "0", gif,
 ], { stdio: "inherit", windowsHide: true });
 const animated = inspect(gif);
 assert.equal(animated.streams[0].width, 960);
-assert(Number(animated.streams[0].nb_frames) > 250);
+assert(Number(animated.streams[0].nb_frames) > 200);
 assert(Math.abs(Number(animated.format.duration) - duration) <= 1);
 
-await copyFile(mp4, join(output, "kurulum-demosu.mp4"));
 await copyFile(gif, join(output, "kurulum-demosu.gif"));
-console.log(`MP4: ${result.format.duration} sn, ${track.nb_frames} kare. GIF: ${animated.streams[0].nb_frames} kare.`);
+console.log(`MP4 (geçici): ${result.format.duration} sn, ${track.nb_frames} kare. GIF: ${animated.streams[0].nb_frames} kare.`);

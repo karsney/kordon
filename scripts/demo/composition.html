@@ -8,30 +8,30 @@
   <style>
     * { box-sizing: border-box; }
     body { margin: 0; background: #17171c; color: #f5f2f3; font-family: "Segoe UI", sans-serif; }
-    #guide { position: relative; width: 1280px; height: 812px; overflow: hidden; }
-    #recording { position: absolute; inset: 0; width: 1280px; height: 720px; }
+    #guide { position: relative; width: 1920px; height: 1218px; overflow: hidden; }
+    #recording { position: absolute; inset: 0; width: 1920px; height: 1080px; }
     .footer {
-      position: absolute; top: 720px; left: 0; width: 1280px; height: 92px;
+      position: absolute; top: 1080px; left: 0; width: 1920px; height: 138px;
       background: #18171d; border-top: 1px solid #3d323c;
     }
-    .track { position: absolute; top: 0; width: 100%; height: 3px; background: #372c35; }
+    .track { position: absolute; top: 0; width: 100%; height: 4px; background: #372c35; }
     #progress { display: block; width: 100%; height: 100%; background: #f25e62; transform-origin: left; }
     .caption {
-      position: absolute; top: 720px; left: 0; width: 1280px; height: 92px;
-      display: grid; grid-template-columns: 54px 1fr; grid-template-rows: auto auto;
-      align-content: center; align-items: center; column-gap: 20px; padding: 0 33px;
+      position: absolute; top: 1080px; left: 0; width: 1920px; height: 138px;
+      display: grid; grid-template-columns: 81px 1fr; grid-template-rows: auto auto;
+      align-content: center; align-items: center; column-gap: 30px; padding: 0 50px;
     }
     .step {
-      grid-row: span 2; display: grid; place-items: center; height: 36px;
-      color: #ffc0c0; background: #3a252e; border-radius: 9px;
-      font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+      grid-row: span 2; display: grid; place-items: center; height: 54px;
+      color: #ffc0c0; background: #3a252e; border-radius: 13px;
+      font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums;
     }
-    .caption-title { font-size: 23px; font-weight: 650; margin-bottom: 3px; line-height: 1.2; }
-    .caption-detail { color: #d3cbd2; font-size: 19px; line-height: 1.25; }
+    .caption-title { font-size: 35px; font-weight: 650; margin-bottom: 5px; line-height: 1.2; }
+    .caption-detail { color: #d3cbd2; font-size: 29px; line-height: 1.25; }
   </style>
 </head>
 <body>
-  <main id="guide" data-composition-id="guide" data-width="1280" data-height="812" data-start="0" data-duration="{{DURATION}}">
+  <main id="guide" data-composition-id="guide" data-width="1920" data-height="1218" data-start="0" data-duration="{{DURATION}}">
     <video id="recording" class="clip" src="recording.webm" data-start="0" data-duration="{{DURATION}}" data-track-index="0" muted playsinline></video>
     <div class="footer"><div class="track"><span id="progress"></span></div></div>
     {{CAPTIONS}}

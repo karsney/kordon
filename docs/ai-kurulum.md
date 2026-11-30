@@ -16,9 +16,9 @@ Kordon is a Windows desktop app built for small groups that want voice chat, tex
 
 1. Open [GitHub Releases](https://github.com/karsney/kordon/releases). If a published, stable Windows x64 release exists, use its `_x64-setup.exe` asset. If the repository or release is private, use an installer provided by the project owner.
 2. Open Kordon and choose a display name.
-3. Select **Davetle Katıl** (Join by invite) and paste the invite. A short `KRD-XXXX` code works when Kordon is already configured to use the host’s server. For a self-hosted server, paste the entire copied invitation. Enter the room PIN if the host enabled one.
+3. Select **Davetle Katıl** (Join by invite) and paste the invite. A short `KRD-XXXX` code works when Kordon is already configured to use the default or host’s server. For a self-hosted server, paste the full copied invite link that also carries the server address. Enter the room PIN if the host enabled one.
 
-Windows 11 x64 is the verified platform. The guest does not need a Cloudflare account or Node.js. Tauri verifies application update signatures. Windows Authenticode and SmartScreen are separate from that check.
+Windows 11 x64 is the verified platform. The guest does not need a Cloudflare account or Node.js. Tauri verifies in-app update signatures using Ed25519/minisign. The initial Windows installer does not yet have a Windows Authenticode certificate, so a Windows SmartScreen warning on first install is expected.
 
 ## Host a server
 
@@ -33,7 +33,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen. Select **Bağlantıyı Test Et**, name the room, and open it. From the room menu select **Daveti Kopyala** (Copy invite) and send the copied invitation. Deploying the Worker creates the required Durable Objects bindings from the included Wrangler configuration. Node.js and npm are needed for the terminal path.
+Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen. Select **Bağlantıyı Test Et**, name the room, and open it. From the room menu select **Daveti Kopyala** (Copy invite) and send the copied invite link (which carries the server address for self-hosted rooms). Deploying the Worker creates the required Durable Objects bindings from the included Wrangler configuration. Node.js and npm are needed for the terminal path.
 
 ## Troubleshoot
 
