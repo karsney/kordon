@@ -1,10 +1,10 @@
 <div align="center">
 
-<img src="docs/media/kordon-kapak-en.png" alt="Kordon — voice chat and screen sharing" width="100%" />
+<img src="docs/media/kordon-kapak-en.png" alt="Kordon voice chat and screen sharing" width="100%" />
 
 # Kordon
 
-Self-hosted voice chat, text channels, and 60 FPS screen sharing for friend groups — running on your own free Cloudflare account.
+Self-hosted voice chat, text channels, and 60 FPS screen sharing for friend groups, running on your own free Cloudflare account.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases)
@@ -18,7 +18,7 @@ Self-hosted voice chat, text channels, and 60 FPS screen sharing for friend grou
 
 - **Zero hosting cost.** Your channels, messages, and invites run in your own free Cloudflare account.
 - **Direct peer-to-peer media.** Low-latency WebRTC voice and up to 1440p / 60 FPS screen sharing with optional system audio.
-- **Built for friend groups.** Join multiple servers with invite codes and optional room PINs — no account registration required.
+- **Built for friend groups.** Join multiple servers with invite codes and optional room PINs, with no account registration required.
 - **Open source.** MIT-licensed client and server code you can inspect, modify, and self-host.
 
 ## Screenshots
@@ -33,7 +33,7 @@ Self-hosted voice chat, text channels, and 60 FPS screen sharing for friend grou
 
 ## Quick Start
 
-### Install (Windows)
+### Install on Windows
 
 Download `Kordon_x.y.z_x64-setup.exe` from [Releases](https://github.com/karsney/kordon/releases) and run the installer. The Windows installer is not yet signed with a Windows Authenticode certificate; click **More info → Run anyway** on first install.
 
@@ -53,7 +53,7 @@ Only one person in the group needs to deploy a server:
 4. Create a room and share the copied invite link with friends.
 
 <div align="center">
-  <img src="docs/media/kurulum-demosu.gif" alt="Kordon setup walkthrough" width="860" />
+  <img src="docs/media/setup-demo-en.gif" alt="Kordon setup walkthrough" width="860" />
 </div>
 
 <details>
@@ -89,4 +89,4 @@ npm run verify
 
 ## License & Disclaimer
 
-[MIT](LICENSE) — provided `"AS IS"`, without warranty of any kind. Kordon is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Cloudflare. Anyone who self-hosts a server operates their own instance under Cloudflare's terms of service.
+[MIT](LICENSE), provided `"AS IS"`, without warranty of any kind. Kordon is an independent open-source project and is not affiliated with, endorsed by, or sponsored by Cloudflare. Anyone who self-hosts a server operates their own instance under Cloudflare's terms of service.
