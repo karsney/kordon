@@ -12,10 +12,13 @@ import { invoke } from "@tauri-apps/api/core";
 import { loadSettings, saveSettings } from "../lib/storage";
 import {
   getCurrentLocale,
+  getDateLocale,
+  plural,
   resolveLocale,
   setActiveLocale,
   t,
   translate,
+  translatePlural,
 } from "./runtime";
 import type {
   LanguagePreference,
@@ -24,16 +27,35 @@ import type {
   TranslationParams,
 } from "./types";
 
-export { getCurrentLocale, resolveLocale, t, translate } from "./runtime";
+export {
+  SUPPORTED_LOCALES,
+  getLocaleEntry,
+  isSupportedLocale,
+} from "./registry";
+export {
+  getCurrentLocale,
+  getDateLocale,
+  plural,
+  resolveLocale,
+  t,
+  translate,
+  translatePlural,
+} from "./runtime";
 export {
   isChannelPinErrorCode,
   resolveHttpUploadError,
   resolveKickedMessage,
   resolveServerError,
 } from "./serverErrors";
+export {
+  normalizeReactiveError,
+  resolveReactiveText,
+  type ReactiveText,
+} from "./reactiveErrors";
 export type {
   LanguagePreference,
   Locale,
+  LocaleEntry,
   TranslationDict,
   TranslationKey,
   TranslationParams,
@@ -44,16 +66,25 @@ const isTauriEnv =
 
 export interface I18nContextValue {
   locale: Locale;
+  dateLocale: string;
   preference: LanguagePreference;
   setLanguage: (pref: LanguagePreference) => void;
   t: (key: TranslationKey, params?: TranslationParams) => string;
+  plural: (
+    count: number,
+    oneKey: TranslationKey,
+    otherKey: TranslationKey,
+    params?: TranslationParams
+  ) => string;
 }
 
 const I18nContext = createContext<I18nContextValue>({
   locale: getCurrentLocale(),
+  dateLocale: getDateLocale(),
   preference: "auto",
   setLanguage: () => {},
   t,
+  plural,
 });
 
 export interface I18nProviderProps {
@@ -75,6 +106,7 @@ export function I18nProvider({
 
   const preference = controlledPreference ?? internalPreference;
   const locale = resolveLocale(preference);
+  const dateLocale = getDateLocale(locale);
 
   // Sync module-level locale before children read `getCurrentLocale()` on render.
   setActiveLocale(locale);
@@ -85,7 +117,9 @@ export function I18nProvider({
       document.documentElement.lang = locale;
     }
     if (isTauriEnv) {
-      void invoke("set_tray_language", { lang: locale }).catch(() => {});
+      const showLabel = translate(locale, "common.trayShow");
+      const quitLabel = translate(locale, "common.trayQuit");
+      void invoke("set_tray_labels", { showLabel, quitLabel }).catch(() => {});
     }
   }, [locale]);
 
@@ -108,14 +142,26 @@ export function I18nProvider({
     [locale]
   );
 
+  const pluralForLocale = useCallback(
+    (
+      count: number,
+      oneKey: TranslationKey,
+      otherKey: TranslationKey,
+      params?: TranslationParams
+    ) => translatePlural(locale, count, oneKey, otherKey, params),
+    [locale]
+  );
+
   const value = useMemo<I18nContextValue>(
     () => ({
       locale,
+      dateLocale,
       preference,
       setLanguage,
       t: translateForLocale,
+      plural: pluralForLocale,
     }),
-    [locale, preference, setLanguage, translateForLocale]
+    [locale, dateLocale, preference, setLanguage, translateForLocale, pluralForLocale]
   );
 
   return createElement(I18nContext.Provider, { value }, children);

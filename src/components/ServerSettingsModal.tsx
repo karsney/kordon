@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Crown, ImagePlus, KeyRound, RefreshCw, Shield } from "lucide-react";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslationKey } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
 import { UserAvatar } from "./UserAvatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
@@ -33,14 +33,14 @@ export function ServerSettingsModal({
   const [nameInput, setNameInput] = useState(room.name);
   const [pinInput, setPinInput] = useState("");
   const [rotateStep, setRotateStep] = useState<0 | 1>(0);
-  const [savedNote, setSavedNote] = useState("");
+  const [savedNoteKey, setSavedNoteKey] = useState<TranslationKey | null>(null);
 
   useEffect(() => {
     if (open) {
       setNameInput(room.name);
       setPinInput("");
       setRotateStep(0);
-      setSavedNote("");
+      setSavedNoteKey(null);
     }
   }, [open, room.name]);
 
@@ -81,7 +81,7 @@ export function ServerSettingsModal({
                 {room.iconUrl ? (
                   <img src={room.iconUrl} alt={room.name} className="h-full w-full object-cover" />
                 ) : (
-                  room.name.slice(0, 2).toUpperCase()
+                  room.name.slice(0, 2).toLocaleUpperCase(locale)
                 )}
               </div>
               <div className="min-w-0 flex-1">
@@ -103,7 +103,7 @@ export function ServerSettingsModal({
                 e.preventDefault();
                 if (!nameInput.trim()) return;
                 onUpdateName(nameInput.trim());
-                setSavedNote(t("modals.serverSettings.nameUpdated"));
+                setSavedNoteKey("modals.serverSettings.nameUpdated");
               }}
               className="space-y-2"
             >
@@ -137,7 +137,7 @@ export function ServerSettingsModal({
                 if (!pinValid) return;
                 onUpdatePin(pinInput);
                 setPinInput("");
-                setSavedNote(t("modals.serverSettings.pinUpdated"));
+                setSavedNoteKey("modals.serverSettings.pinUpdated");
               }}
               className="space-y-2.5 rounded-xl border border-[#282934] bg-[#121217] p-3.5"
             >
@@ -178,7 +178,7 @@ export function ServerSettingsModal({
                     type="button"
                     onClick={() => {
                       onUpdatePin(null);
-                      setSavedNote(t("modals.serverSettings.pinRemoved"));
+                      setSavedNoteKey("modals.serverSettings.pinRemoved");
                     }}
                     className="h-9 shrink-0 rounded-md bg-[#23242e] px-3 text-xs font-medium text-kordon-red hover:bg-kordon-red/15"
                   >
@@ -222,7 +222,7 @@ export function ServerSettingsModal({
                     onConfirm={() => {
                       onRotateInvite();
                       setRotateStep(0);
-                      setSavedNote(t("modals.serverSettings.inviteRotated"));
+                      setSavedNoteKey("modals.serverSettings.inviteRotated");
                     }}
                   />
                 </div>
@@ -271,7 +271,9 @@ export function ServerSettingsModal({
           </TabsContent>
         </Tabs>
 
-        <div className="mt-3 h-4 shrink-0 text-xs font-medium text-kordon-green">{savedNote}</div>
+        <div className="mt-3 h-4 shrink-0 text-xs font-medium text-kordon-green">
+          {savedNoteKey ? t(savedNoteKey) : ""}
+        </div>
       </DialogContent>
     </Dialog>
   );

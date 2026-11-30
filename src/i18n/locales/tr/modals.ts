@@ -129,8 +129,10 @@ export const modals: TranslationDict["modals"] = {
     notificationsMentions: "Yalnızca etiketler",
     notificationsOff: "Kapalı",
     mutedSuffix: ", bildirimler kapalı",
-    unreadMentionsSuffix: ", {count} okunmamış etiket",
-    tooltipWithUnread: "{room} — {count} okunmamış etiket",
+    unreadMentionsSuffixOne: ", {count} okunmamış etiket",
+    unreadMentionsSuffixOther: ", {count} okunmamış etiket",
+    tooltipWithUnreadOne: "{room} — {count} okunmamış etiket",
+    tooltipWithUnreadOther: "{room} — {count} okunmamış etiket",
   },
   deleteChannel: {
     title: "Kanalı sil",

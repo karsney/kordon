@@ -54,11 +54,18 @@ export function EmojiPickerPopover({
   const [, refreshUsage] = useState(0);
   const controlled = open !== undefined;
   const actualOpen = controlled ? open : uncontrolledOpen;
-  const search = query.trim().toLocaleLowerCase(locale);
+  const trimmedQuery = query.trim();
+  const search = trimmedQuery.toLocaleLowerCase(locale);
+  const asciiSearch = trimmedQuery.toLowerCase();
   const searchKeywords = t("chat.emoji.searchKeywords").split("|");
-  const emojis = search ? ALL_EMOJIS.filter((emoji, index) =>
-    emoji.includes(search) || (searchKeywords[index] ?? "").includes(search)
-  ) : ALL_EMOJIS;
+  const emojis = search ? ALL_EMOJIS.filter((emoji, index) => {
+    const keywords = searchKeywords[index] ?? "";
+    return (
+      emoji.includes(search) ||
+      keywords.includes(search) ||
+      (asciiSearch !== search && keywords.includes(asciiSearch))
+    );
+  }) : ALL_EMOJIS;
 
   useEffect(() => {
     if (!actualOpen) setQuery("");

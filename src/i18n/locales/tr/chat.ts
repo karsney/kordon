@@ -55,7 +55,8 @@ export const chat: TranslationDict["chat"] = {
     edited: "(düzenlendi)",
   },
   reactions: {
-    countTitle: "{count} tepki",
+    countTitleOne: "{count} tepki",
+    countTitleOther: "{count} tepki",
   },
   emoji: {
     addAria: "Emoji Ekle",

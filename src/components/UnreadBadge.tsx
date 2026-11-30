@@ -21,11 +21,13 @@ export function UnreadBadge({
   decorative = false,
   className,
 }: UnreadBadgeProps) {
-  const { t } = useI18n();
+  const { plural } = useI18n();
   if (!Number.isFinite(count) || count <= 0) return null;
   const visible = count > 99 ? "99+" : String(count);
   const description =
-    variant === "mention" ? t("common.unread.mention") : t("common.unread.message");
+    variant === "mention"
+      ? plural(count, "common.unread.mentionOne", "common.unread.mentionOther")
+      : plural(count, "common.unread.messageOne", "common.unread.messageOther");
 
   return (
     <span
@@ -36,7 +38,7 @@ export function UnreadBadge({
           : "bg-[#3f4147] text-[#dbdee1]",
         className
       )}
-      title={decorative ? undefined : `${count} ${description}`}
+      title={decorative ? undefined : description}
       aria-hidden={decorative || undefined}
     >
       <span aria-hidden="true">{visible}</span>

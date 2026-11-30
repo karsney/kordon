@@ -459,6 +459,7 @@ export function ChannelSidebar({
               <button
                 type="button"
                 onClick={onToggleMute}
+                aria-label={t("voice.sidebar.toggleMicTooltip")}
                 className={`rounded-md p-1.5 transition-colors ${
                   you?.muted
                     ? "bg-kordon-red/15 text-kordon-red"
@@ -480,6 +481,7 @@ export function ChannelSidebar({
               <button
                 type="button"
                 onClick={onToggleDeafen}
+                aria-label={t("voice.sidebar.deafenTooltip")}
                 className={`rounded-md p-1.5 transition-colors ${
                   you?.deafened
                     ? "bg-kordon-red/15 text-kordon-red"
@@ -501,6 +503,7 @@ export function ChannelSidebar({
               <button
                 type="button"
                 onClick={onOpenSettings}
+                aria-label={t("voice.sidebar.userSettingsTooltip")}
                 className="rounded-md p-1.5 text-[#b5bac1] transition-colors hover:bg-[#232428] hover:text-[#f2f3f5]"
               >
                 <Settings className="h-4 w-4" />

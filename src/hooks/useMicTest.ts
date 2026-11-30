@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { APP_CONFIG } from "../config/appConfig";
-import { t } from "../i18n";
+import { useI18n } from "../i18n";
 import type { AppSettings } from "../types/protocol";
 import {
   AutoVadTracker,
@@ -11,12 +11,13 @@ import {
 } from "../lib/rnnoiseEngine";
 
 export function useMicTest() {
+  const { t } = useI18n();
   const [testing, setTesting] = useState(false);
   const [levelPct, setLevelPct] = useState(0);
   const [autoThresholdPct, setAutoThresholdPct] = useState<number>(
     APP_CONFIG.defaultSettings.vadThreshold
   );
-  const [error, setError] = useState("");
+  const [errorState, setErrorState] = useState<{ reason?: string } | null>(null);
 
   const genRef = useRef(0);
   const streamRef = useRef<MediaStream | null>(null);
@@ -90,7 +91,7 @@ export function useMicTest() {
       autoVadSensitivityRef.current = draft.autoVadSensitivity;
       vadThresholdRef.current = draft.vadThreshold;
       autoVadRef.current.reset();
-      setError("");
+      setErrorState(null);
 
       try {
         // Loopback disables browser AEC/NS/AGC so RNNoise + gate match live calls cleanly
@@ -204,17 +205,21 @@ export function useMicTest() {
       } catch (err) {
         if (myGen !== genRef.current) return;
         stopTest();
-        setError(
-          t("errors.micOpenFailed", {
-            reason: err instanceof Error ? err.message : t("errors.noPermission"),
-          })
-        );
+        setErrorState({
+          reason: err instanceof Error ? err.message : undefined,
+        });
       }
     },
     [stopTest]
   );
 
   useEffect(() => () => stopTest(), [stopTest]);
+
+  const error = errorState
+    ? t("errors.micOpenFailed", {
+        reason: errorState.reason ?? t("errors.noPermission"),
+      })
+    : "";
 
   return {
     testing,

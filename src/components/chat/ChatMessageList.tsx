@@ -95,7 +95,7 @@ export function ChatMessageList({
   connected, compact = false, onReply, onEditMessage, onDeleteMessage, onReactMessage,
   onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl,
 }: ChatMessageListProps) {
-  const { locale, t } = useI18n();
+  const { dateLocale, t } = useI18n();
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
@@ -127,7 +127,7 @@ export function ChatMessageList({
   }, [channelMessages.length, channel.id]);
 
   const formatTime = (ts: number) =>
-    new Date(ts).toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+    new Date(ts).toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit" });
 
   return (
     <>

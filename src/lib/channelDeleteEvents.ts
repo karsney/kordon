@@ -1,5 +1,8 @@
+import type { ServerErrorInput } from "../i18n/serverErrors";
+
 export interface ChannelDeleteErrorDetail {
   message: string;
+  serverError?: ServerErrorInput;
   /** Requested channel id echoed by the server, when available. */
   channelId?: string;
   /** Client-generated correlation id echoed by the server, when available. */

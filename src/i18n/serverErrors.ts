@@ -1,4 +1,4 @@
-import { t } from "./runtime";
+import { plural, t } from "./runtime";
 import type { TranslationKey } from "./types";
 
 const SERVER_ERROR_KEYS = {
@@ -55,9 +55,19 @@ export function resolveServerError(
   if (PIN_ATTEMPT_CODES.has(code)) {
     const remaining = extractRemainingCount(input);
     if (remaining !== undefined) {
-      return remaining > 0
-        ? translateFn("errors.server.PIN_WRONG_WITH_REMAINING", { remaining })
-        : translateFn("errors.server.PIN_WRONG");
+      if (remaining <= 0) return translateFn("errors.server.PIN_WRONG");
+      return translateFn === t
+        ? plural(
+            remaining,
+            "errors.server.PIN_WRONG_WITH_REMAINING_ONE",
+            "errors.server.PIN_WRONG_WITH_REMAINING_OTHER"
+          )
+        : translateFn(
+            remaining === 1
+              ? "errors.server.PIN_WRONG_WITH_REMAINING_ONE"
+              : "errors.server.PIN_WRONG_WITH_REMAINING_OTHER",
+            { count: remaining }
+          );
     }
     if (code === "PIN_REQUIRED" && input.message && /^PIN kodu hatal/i.test(input.message)) {
       return translateFn("errors.server.PIN_WRONG");

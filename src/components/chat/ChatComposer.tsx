@@ -34,7 +34,7 @@ export function ChatComposer({
   roomId, serverUrl, channel, peers, members = [], connected, compact = false,
   replyTo, replyNickname, typingNames, onCancelReply, onSend, onTyping, onError,
 }: ChatComposerProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const [text, setText] = useState("");
   const [pendingImage, setPendingImage] = useState<string | null>(null);
   const [pendingAttachment, setPendingAttachment] = useState<ChatAttachment | null>(null);
@@ -57,8 +57,8 @@ export function ChatComposer({
 
   const mentionMatch = useMemo(() => {
     const m = /(?:^|\s)@([^\s@]*)$/.exec(text);
-    return m ? m[1].toLowerCase() : null;
-  }, [text]);
+    return m ? m[1].toLocaleLowerCase(locale) : null;
+  }, [text, locale]);
 
   const mentionCandidates = useMemo(() => {
     if (mentionMatch === null) return [];
@@ -70,7 +70,7 @@ export function ChatComposer({
     const seen = new Set<string>();
     for (const p of peers) {
       seen.add(p.clientId);
-      if (p.nickname.toLowerCase().includes(mentionMatch)) {
+      if (p.nickname.toLocaleLowerCase(locale).includes(mentionMatch)) {
         list.push({
           id: p.clientId,
           label: p.nickname,
@@ -82,7 +82,7 @@ export function ChatComposer({
     for (const mb of members) {
       if (seen.has(mb.clientId)) continue;
       seen.add(mb.clientId);
-      if (mb.nickname.toLowerCase().includes(mentionMatch)) {
+      if (mb.nickname.toLocaleLowerCase(locale).includes(mentionMatch)) {
         list.push({
           id: mb.clientId,
           label: mb.nickname,
@@ -93,7 +93,7 @@ export function ChatComposer({
       }
     }
     return list.slice(0, 6);
-  }, [mentionMatch, peers, members]);
+  }, [mentionMatch, peers, members, locale]);
 
   const handlePickedFile = async (file: File) => {
     if (file.type.startsWith("image/")) {

@@ -36,7 +36,7 @@ export function StreamTile({
   onChangeSource,
   onHide,
 }: StreamTileProps) {
-  const { t } = useI18n();
+  const { plural, t } = useI18n();
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const cursorRef = useRef<SVGSVGElement | null>(null);
@@ -241,25 +241,25 @@ export function StreamTile({
       <div
         onClick={(e) => e.stopPropagation()}
         onMouseMove={revealControls}
-        className={`absolute inset-x-0 top-0 flex cursor-default items-center justify-between bg-gradient-to-b from-black/85 to-transparent px-4 py-3 transition-opacity duration-200 ${
+        className={`absolute inset-x-0 top-0 flex cursor-default items-center justify-between gap-3 bg-gradient-to-b from-black/85 to-transparent px-4 py-3 transition-opacity duration-200 ${
           controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
         }`}
       >
-        <div className="flex items-center gap-2">
-          <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="shrink-0 rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
             {isLocal ? t("voice.stage.previewBadge") : t("voice.stage.liveBadge")}
           </span>
-          <span className="text-sm font-semibold text-white">{peerName}</span>
-          {label && <span className="text-xs text-[#b5bac1]">{label}</span>}
-          {dims && <span className="text-xs tabular-nums text-[#80848e]">{dims}</span>}
+          <span className="max-w-[120px] shrink-0 truncate text-sm font-semibold text-white">{peerName}</span>
+          {label && <span className="shrink-0 text-xs text-[#b5bac1]">{label}</span>}
+          {dims && <span className="shrink-0 text-xs tabular-nums text-[#80848e]">{dims}</span>}
           {isLocal && typeof viewerCount === "number" && (
-            <span className="text-xs text-[#b5bac1]">
-              • {viewerCount > 0 ? t("voice.stage.viewerCount", { count: viewerCount }) : t("voice.stage.waitingViewers")}
+            <span className="truncate text-xs text-[#b5bac1]">
+              • {viewerCount > 0 ? plural(viewerCount, "voice.stage.viewerCountOne", "voice.stage.viewerCountOther") : t("voice.stage.waitingViewers")}
             </span>
           )}
         </div>
 
-        <div className="flex items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-2.5">
           {!isLocal && (
             <div className="flex w-24 items-center gap-2">
               <Volume2 className="h-4 w-4 shrink-0 text-white" />
@@ -280,9 +280,9 @@ export function StreamTile({
             <button
               type="button"
               onClick={onChangeSource}
-              className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
+              className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
             >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
               {t("voice.tile.changeSourceQuality")}
             </button>
           )}
@@ -290,7 +290,7 @@ export function StreamTile({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="flex h-8 w-8 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/80"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/80"
             aria-label={isFullscreen ? t("voice.tile.exitFullscreen") : t("voice.tile.fullscreen")}
             title={isFullscreen ? t("voice.tile.exitFullscreenHotkey") : t("voice.tile.fullscreenHotkey")}
           >
@@ -304,9 +304,9 @@ export function StreamTile({
           <button
             type="button"
             onClick={onHide}
-            className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
           >
-            <EyeOff className="h-3.5 w-3.5" />
+            <EyeOff className="h-3.5 w-3.5 shrink-0" />
             {isLocal ? t("voice.tile.hidePreview") : t("voice.tile.stopWatching")}
           </button>
         </div>
@@ -335,7 +335,7 @@ export function StreamTile({
           <button
             type="button"
             onClick={toggleFullscreen}
-            className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-[#2b2d31]"
+            className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-[#2b2d31]"
             aria-label={t("voice.tile.exitFullscreen")}
           >
             <Minimize2 className="h-4 w-4 shrink-0" />
@@ -344,7 +344,7 @@ export function StreamTile({
           <button
             type="button"
             onClick={onHide}
-            className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-kordon-red"
+            className="flex h-8 shrink-0 items-center gap-2 whitespace-nowrap rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-kordon-red"
             aria-label={isLocal ? t("voice.tile.closePreview") : t("voice.tile.stopWatching")}
           >
             <EyeOff className="h-4 w-4 shrink-0" />

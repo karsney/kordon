@@ -38,16 +38,15 @@ struct TrayMenuItems {
 struct TrayMenuState(Mutex<Option<TrayMenuItems>>);
 
 #[tauri::command]
-fn set_tray_language(lang: String, state: State<'_, TrayMenuState>) {
-    let (show_label, quit_label) = if lang == "tr" {
-        ("Kordon'u Göster", "Çıkış")
-    } else {
-        ("Show Kordon", "Quit")
-    };
+fn set_tray_labels(show_label: String, quit_label: String, state: State<'_, TrayMenuState>) {
     if let Ok(guard) = state.0.lock() {
         if let Some(items) = guard.as_ref() {
-            let _ = items.show.set_text(show_label);
-            let _ = items.quit.set_text(quit_label);
+            if !show_label.is_empty() {
+                let _ = items.show.set_text(show_label);
+            }
+            if !quit_label.is_empty() {
+                let _ = items.quit.set_text(quit_label);
+            }
         }
     }
 }
@@ -95,7 +94,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             set_hotkeys,
-            set_tray_language,
+            set_tray_labels,
             capture_hotkey,
             list_capture_sources,
             start_native_capture,

@@ -143,6 +143,7 @@ export function PendingAttachmentBar({
       <button
         type="button"
         onClick={onClear}
+        aria-label={t("common.actions.close")}
         className="rounded-md p-1 text-[#b5bac1] hover:bg-[#313338] hover:text-white"
       >
         <X className="h-4 w-4" />

@@ -1,5 +1,5 @@
 import { APP_CONFIG } from "../config/appConfig";
-import type { TranslationKey } from "../i18n";
+import { useI18n, type TranslationKey } from "../i18n";
 import type { PresenceStatus } from "../types/protocol";
 
 export const PRESENCE_META: Record<
@@ -63,8 +63,9 @@ export function UserAvatar({
   disconnected = false,
   className = "",
 }: UserAvatarProps) {
+  const { locale } = useI18n();
   const bg = avatarColor || APP_CONFIG.avatars.colors[0];
-  const initial = nickname.trim()[0]?.toUpperCase() || "K";
+  const initial = nickname.trim()[0]?.toLocaleUpperCase(locale) || "K";
   const dotClass = disconnected
     ? "bg-[#80848e]"
     : PRESENCE_META[presenceStatus]?.dotClass || PRESENCE_META.online.dotClass;

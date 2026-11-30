@@ -89,7 +89,7 @@ export function VoiceStageView({
   onOpenSettings,
   onToggleSideChat,
 }: VoiceStageViewProps) {
-  const { t } = useI18n();
+  const { plural, t } = useI18n();
   const [gridMode, setGridMode] = useState<"single" | "multi">("multi");
   const [focusedTileId, setFocusedTileId] = useState<string | null>(null);
   const canModerate = Boolean(you && (you.isOwner || you.role === "admin"));
@@ -363,7 +363,7 @@ export function VoiceStageView({
                   <div className="mt-1.5 flex items-center gap-2">
                     <span className="text-[11px] text-[#80848e]">
                       {localViewerCount > 0
-                        ? t("voice.stage.viewerCount", { count: localViewerCount })
+                        ? plural(localViewerCount, "voice.stage.viewerCountOne", "voice.stage.viewerCountOther")
                         : t("voice.stage.waitingViewers")}
                     </span>
                     {!localPreviewVisible && (

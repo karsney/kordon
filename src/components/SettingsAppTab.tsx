@@ -1,25 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
 import { RefreshCw } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
-import { useI18n, type LanguagePreference } from "../i18n";
+import { SUPPORTED_LOCALES, useI18n, type LanguagePreference } from "../i18n";
+import type { UpdateCheckStatus } from "../hooks/useAppUpdate";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Switch } from "./ui/switch";
 
 interface SettingsAppTabProps {
   isTauriEnv: boolean;
   autostart: boolean;
-  updateMsg: string;
+  updateStatus: UpdateCheckStatus | null;
   onAutostartChange: (v: boolean) => void;
-  onCheckUpdates: () => Promise<string>;
-  onSetUpdateMsg: (msg: string) => void;
+  onCheckUpdates: () => Promise<UpdateCheckStatus>;
+  onSetUpdateStatus: (status: UpdateCheckStatus | null) => void;
 }
 
 /** App version, language selection, update check, and Windows startup preferences. */
 export function SettingsAppTab({
-  isTauriEnv, autostart, updateMsg, onAutostartChange,
-  onCheckUpdates, onSetUpdateMsg,
+  isTauriEnv, autostart, updateStatus, onAutostartChange,
+  onCheckUpdates, onSetUpdateStatus,
 }: SettingsAppTabProps) {
   const { preference, setLanguage, t } = useI18n();
+  const updateMsg = updateStatus
+    ? "version" in updateStatus
+      ? t(updateStatus.key, { version: updateStatus.version })
+      : t(updateStatus.key)
+    : "";
 
   return (
     <div className="flex flex-col gap-5">
@@ -35,8 +41,8 @@ export function SettingsAppTab({
         <button
           type="button"
           onClick={async () => {
-            onSetUpdateMsg(t("settings.app.checkingUpdates"));
-            onSetUpdateMsg(await onCheckUpdates());
+            onSetUpdateStatus({ key: "settings.app.checkingUpdates" });
+            onSetUpdateStatus(await onCheckUpdates());
           }}
           className="flex items-center gap-2 rounded-md bg-[#2b2d31] px-4 py-2 text-xs font-semibold text-[#f2f3f5] hover:bg-[#313338]"
         >
@@ -59,8 +65,11 @@ export function SettingsAppTab({
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="auto">{t("settings.app.languageAuto")}</SelectItem>
-            <SelectItem value="en">{t("settings.app.languageEn")}</SelectItem>
-            <SelectItem value="tr">{t("settings.app.languageTr")}</SelectItem>
+            {SUPPORTED_LOCALES.map((entry) => (
+              <SelectItem key={entry.code} value={entry.code}>
+                {entry.nativeLabel}
+              </SelectItem>
+            ))}
           </SelectContent>
         </Select>
       </div>

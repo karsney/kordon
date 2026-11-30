@@ -15,7 +15,7 @@ export function ChatReactionsBar({
   peers,
   onToggleReaction,
 }: ChatReactionsBarProps) {
-  const { t } = useI18n();
+  const { plural } = useI18n();
   if (!reactions) return null;
   const entries = Object.entries(reactions).filter(([, ids]) => ids.length > 0);
   if (entries.length === 0) return null;
@@ -36,7 +36,7 @@ export function ChatReactionsBar({
             data-reaction-pill={reactedByMe ? "selected" : "idle"}
             aria-pressed={reactedByMe}
             onClick={() => onToggleReaction(emoji)}
-            title={names || t("chat.reactions.countTitle", { count: clientIds.length })}
+            title={names || plural(clientIds.length, "chat.reactions.countTitleOne", "chat.reactions.countTitleOther")}
             className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 transition-colors ${
               reactedByMe
                 ? "border-kordon-red/40 bg-kordon-red/10 text-[#f2f3f5] hover:bg-kordon-red/20"

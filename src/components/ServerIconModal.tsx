@@ -23,7 +23,7 @@ export function ServerIconModal({
   onSaveIcon,
   onError,
 }: ServerIconModalProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
 
@@ -41,7 +41,7 @@ export function ServerIconModal({
     }
   };
 
-  const initials = roomName.trim().slice(0, 2).toUpperCase() || "KR";
+  const initials = roomName.trim().slice(0, 2).toLocaleUpperCase(locale) || "KR";
 
   return (
     <>

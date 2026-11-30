@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Cloud, LogIn, Plus } from "lucide-react";
-import { useI18n } from "../i18n";
+import { SUPPORTED_LOCALES, useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { parseInviteInput } from "../lib/inviteCode";
 import type { UserProfile } from "../types/protocol";
@@ -40,21 +40,22 @@ export function WelcomeScreen({
       aria-label={t("settings.app.languageLabel")}
       className="absolute top-4 right-4 inline-flex items-center rounded-lg border border-[#2c2e33] bg-[#18191c] p-0.5 text-xs font-semibold shadow-sm"
     >
-      {(["en", "tr"] as const).map((code) => {
-        const active = locale === code;
+      {SUPPORTED_LOCALES.map((entry) => {
+        const active = locale === entry.code;
         return (
           <button
-            key={code}
+            key={entry.code}
             type="button"
-            onClick={() => setLanguage(code)}
+            onClick={() => setLanguage(entry.code)}
             aria-pressed={active}
+            title={entry.nativeLabel}
             className={`rounded-md px-2.5 py-1 uppercase transition-colors ${
               active
                 ? "bg-kordon-red text-white"
                 : "text-[#80848e] hover:text-[#f2f3f5]"
             }`}
           >
-            {code.toUpperCase()}
+            {entry.shortCode}
           </button>
         );
       })}
@@ -78,7 +79,7 @@ export function WelcomeScreen({
               className="flex h-16 w-16 items-center justify-center rounded-full text-2xl font-bold text-white shadow-lg"
               style={{ backgroundColor: avatarColor }}
             >
-              {(nickname.trim()[0] || "K").toUpperCase()}
+              {(nickname.trim()[0] || "K").toLocaleUpperCase(locale)}
             </div>
             <h1 className="text-xl font-bold text-[#f2f3f5]">
               {t("common.welcome.createProfileTitle")}

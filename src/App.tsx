@@ -6,7 +6,7 @@ import type { HotkeyBinding } from "./types/protocol";
 import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { loadLayoutWidths, saveLayoutWidths, type LayoutWidths } from "./lib/storage";
 import { useKordonSession } from "./hooks/useKordonSession";
-import { useAppUpdate } from "./hooks/useAppUpdate";
+import { useAppUpdate, type UpdateCheckStatus } from "./hooks/useAppUpdate";
 import { useChannelDeleteFlow } from "./hooks/useChannelDeleteFlow";
 import { useChannelPinPrompt } from "./hooks/useChannelPinPrompt";
 import { useChannelMutes } from "./hooks/useChannelMutes";
@@ -71,7 +71,7 @@ export default function App() {
     }
   };
 
-  const handleCheckUpdates = (): Promise<string> => appUpdate.checkNow();
+  const handleCheckUpdates = (): Promise<UpdateCheckStatus> => appUpdate.checkNow();
 
   const handleOpenExternalUrl = (url: string) => {
     if (isTauriEnv) {
@@ -462,6 +462,7 @@ export default function App() {
               type="button"
               onClick={() => session.setErrorBanner(null)}
               className="rounded p-0.5 text-[#80848e] hover:text-white"
+              aria-label={translate(locale, "common.actions.close")}
             >
               <X className="h-4 w-4" />
             </button>

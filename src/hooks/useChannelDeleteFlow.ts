@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { resolveReactiveText, useI18n, type ReactiveText } from "../i18n";
 import type { ChannelInfo, ClientToServerMessage } from "../types/protocol";
 import { subscribeChannelDeleteError } from "../lib/channelDeleteEvents";
 
@@ -13,8 +14,9 @@ export function useChannelDeleteFlow(
   channels: ChannelInfo[] | undefined,
   send: (message: ClientToServerMessage) => void
 ) {
+  const { t } = useI18n();
   const [targetId, setTargetId] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [errorState, setErrorState] = useState<ReactiveText | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const sendingRef = useRef(false);
   const targetRef = useRef<string | null>(null);
@@ -33,7 +35,7 @@ export function useChannelDeleteFlow(
         if (!sendingRef.current) return;
         if (detail.channelId && detail.channelId !== targetRef.current) return;
         if (detail.requestId && detail.requestId !== requestRef.current) return;
-        setError(detail.message);
+        setErrorState(detail.serverError ? { serverError: detail.serverError } : detail.message);
         reset();
       }),
     []
@@ -42,7 +44,7 @@ export function useChannelDeleteFlow(
   useEffect(() => {
     if (targetId && channels && !channels.some((c) => c.id === targetId)) {
       setTargetId(null);
-      setError(null);
+      setErrorState(null);
       reset();
     }
   }, [channels, targetId]);
@@ -51,16 +53,16 @@ export function useChannelDeleteFlow(
 
   return {
     target,
-    error,
+    error: resolveReactiveText(errorState, t),
     submitting,
     requestDelete: (channelId: string) => {
-      setError(null);
+      setErrorState(null);
       reset();
       setTargetId(channelId);
     },
     cancel: () => {
       setTargetId(null);
-      setError(null);
+      setErrorState(null);
       reset();
     },
     confirm: (pin?: string) => {
@@ -68,7 +70,7 @@ export function useChannelDeleteFlow(
       const requestId = `channel-delete-${Date.now().toString(36)}-${(requestSeq += 1).toString(36)}`;
       sendingRef.current = true;
       requestRef.current = requestId;
-      setError(null);
+      setErrorState(null);
       setSubmitting(true);
       send({
         type: "channel-delete",

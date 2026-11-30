@@ -4,6 +4,7 @@ import { X, Keyboard, Mic } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { AppSettings, HotkeyBinding, UserProfile } from "../types/protocol";
 import { useMicTest } from "../hooks/useMicTest";
+import type { UpdateCheckStatus } from "../hooks/useAppUpdate";
 import { ProfileSettingsTab } from "./ProfileSettingsTab";
 import { NotificationSettingsTab } from "./NotificationSettingsTab";
 import { SettingsAppTab } from "./SettingsAppTab";
@@ -17,7 +18,7 @@ interface SettingsModalProps {
   onSaveProfile: (nickname: string, avatarColor: string, avatarUrl?: string) => void;
   onSaveSettings: (next: AppSettings) => void;
   onCaptureHotkey: () => Promise<HotkeyBinding | null>;
-  onCheckUpdates: () => Promise<string>;
+  onCheckUpdates: () => Promise<UpdateCheckStatus>;
   onClose: () => void;
 }
 
@@ -40,7 +41,7 @@ export function SettingsModal({
   const [capturingField, setCapturingField] = useState<
     "ptt" | "mute" | "deafen" | null
   >(null);
-  const [updateMsg, setUpdateMsg] = useState("");
+  const [updateStatus, setUpdateStatus] = useState<UpdateCheckStatus | null>(null);
   const [autostart, setAutostart] = useState(false);
 
   useEffect(() => {
@@ -192,7 +193,7 @@ export function SettingsModal({
   );
 
   return (
-    <div className="fixed inset-0 top-9 z-40 flex bg-[#1a1b22]">
+    <div className={`fixed inset-x-0 bottom-0 z-40 flex bg-[#1a1b22] ${isTauriEnv ? "top-9" : "top-0"}`}>
       <div className="flex w-60 shrink-0 flex-col border-r border-[#282934] bg-[#121217] px-4 py-8">
         <div className="mb-2 px-3 text-[11px] font-bold uppercase tracking-wider text-[#80848e]">
           {t("settings.title")}
@@ -210,7 +211,7 @@ export function SettingsModal({
         <button
           type="button"
           onClick={onClose}
-          className="fixed top-14 right-8 flex flex-col items-center gap-1 text-[#80848e] hover:text-[#f2f3f5]"
+          className={`fixed right-8 flex flex-col items-center gap-1 text-[#80848e] hover:text-[#f2f3f5] ${isTauriEnv ? "top-14" : "top-6"}`}
         >
           <span className="flex h-9 w-9 items-center justify-center rounded-full border border-[#4e5058]">
             <X className="h-4 w-4" />
@@ -427,10 +428,10 @@ export function SettingsModal({
             <SettingsAppTab
               isTauriEnv={isTauriEnv}
               autostart={autostart}
-              updateMsg={updateMsg}
+              updateStatus={updateStatus}
               onAutostartChange={setAutostart}
               onCheckUpdates={onCheckUpdates}
-              onSetUpdateMsg={setUpdateMsg}
+              onSetUpdateStatus={setUpdateStatus}
             />
           )}
         </div>

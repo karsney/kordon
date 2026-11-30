@@ -88,7 +88,7 @@ export function ServerRail({
   onJoinByCode,
   onOpenServerGuide,
 }: ServerRailProps) {
-  const { t } = useI18n();
+  const { locale, plural, t } = useI18n();
   const [open, setOpen] = useState(false);
   const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
   const [roomName, setRoomName] = useState("");
@@ -108,9 +108,9 @@ export function ServerRail({
   const initials = (name: string) => {
     const parts = name.trim().split(/\s+/);
     if (parts.length >= 2) {
-      return (parts[0][0] + parts[1][0]).toUpperCase();
+      return (parts[0][0] + parts[1][0]).toLocaleUpperCase(locale);
     }
-    return name.slice(0, 2).toUpperCase() || "KR";
+    return name.slice(0, 2).toLocaleUpperCase(locale) || "KR";
   };
 
   return (
@@ -208,7 +208,7 @@ export function ServerRail({
                         aria-current={active ? "true" : undefined}
                         aria-busy={pending || undefined}
                         aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
-                        aria-label={`${room.name}${notificationsOff ? t("modals.addServer.mutedSuffix") : ""}${mentionCount > 0 ? t("modals.addServer.unreadMentionsSuffix", { count: mentionCount }) : ""}`}
+                        aria-label={`${room.name}${notificationsOff ? t("modals.addServer.mutedSuffix") : ""}${mentionCount > 0 ? plural(mentionCount, "modals.addServer.unreadMentionsSuffixOne", "modals.addServer.unreadMentionsSuffixOther") : ""}`}
                         className={`flex h-12 w-12 items-center justify-center overflow-hidden text-sm font-bold transition-[background-color,border-radius,color] duration-150 ${
                           dragging ? "opacity-0" : ""
                         } ${
@@ -257,7 +257,7 @@ export function ServerRail({
               </TooltipTrigger>
               {!menuOpen && !draggingRoomId && <TooltipContent side="right">
                 {mentionCount > 0
-                  ? t("modals.addServer.tooltipWithUnread", { room: room.name, count: mentionCount })
+                  ? plural(mentionCount, "modals.addServer.tooltipWithUnreadOne", "modals.addServer.tooltipWithUnreadOther", { room: room.name })
                   : room.name}
               </TooltipContent>}
             </Tooltip>

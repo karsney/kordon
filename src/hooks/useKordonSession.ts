@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_CONFIG } from "../config/appConfig";
-import { isChannelPinErrorCode, resolveKickedMessage, resolveServerError, t } from "../i18n";
+import {
+  isChannelPinErrorCode, normalizeReactiveError, resolveLocale, resolveReactiveText,
+  resolveServerError, translate, type ReactiveText, type TranslationKey, type TranslationParams,
+} from "../i18n";
 import type {
   AppSettings, ClientToServerMessage, GameActivity, PeerState, PresenceStatus,
   SavedRoomRef, ServerToClientMessage, StreamConfig, UserProfile,
@@ -50,9 +53,9 @@ export function useKordonSession() {
   const [activeView, setActiveView] = useState<{ kind: "text" | "voice"; channelId: string }>({ kind: "text", channelId: "txt-genel" });
   const [status, setStatus] = useState<SignalingStatus>("disconnected");
   const [pingMs, setPingMs] = useState<number | null>(null);
-  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [errorBannerState, setErrorBannerState] = useState<ReactiveText | null>(null);
   const [pinPrompt, setPinPrompt] = useState<PinPromptState | null>(null);
-  const [channelPinError, setChannelPinError] = useState<string | null>(null);
+  const [channelPinErrorState, setChannelPinErrorState] = useState<ReactiveText | null>(null);
   const lastHelloRef = useRef<PinPromptState | null>(null);
   const [speakingIds, setSpeakingIds] = useState<Record<string, boolean>>({});
   const [remoteStreams, setRemoteStreams] = useState<RemoteStreamEntry[]>([]);
@@ -105,6 +108,9 @@ export function useKordonSession() {
   const youRef = useRef<PeerState | null>(null); youRef.current = you;
   const profileRef = useRef(profile); profileRef.current = profile;
   const settingsRef = useRef(settings); settingsRef.current = settings;
+  const setErrorBanner = useCallback((msg: ReactiveText | null) => {
+    setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
+  }, []);
   const activeViewRef = useRef(activeView); activeViewRef.current = activeView;
   const windowHiddenRef = useRef(windowHidden); windowHiddenRef.current = windowHidden;
   const localStreamingRef = useRef(localStreaming); localStreamingRef.current = localStreaming;
@@ -156,7 +162,7 @@ export function useKordonSession() {
   }, [clearWatches]);
 
   /** Kick/oturum geçersizleşmesi: medya, izleme ve otomatik reconnect kapanır. */
-  const applyKickedSession = useCallback(async (reason: string) => {
+  const applyKickedSession = useCallback(async (reason: ReactiveText) => {
     clearAllTyping();
     resetLocalVoiceUi();
     await rtcRef.current?.leaveVoiceChannel();
@@ -166,7 +172,7 @@ export function useKordonSession() {
     setErrorBanner(reason);
     // Kullanıcı davet koduyla bilinçli olarak yeniden katılabilir.
     signalingRef.current?.disconnect();
-  }, [clearAllTyping, resetLocalVoiceUi, clearUnreadRoom]);
+  }, [clearAllTyping, resetLocalVoiceUi, clearUnreadRoom, setErrorBanner]);
 
   const applyVoiceFlags = useCallback((muted: boolean, deafened: boolean) => {    rtcRef.current?.setVoiceFlags(muted, deafened);
     signalingRef.current?.send({ type: "voice-state", muted, deafened });
@@ -219,7 +225,7 @@ export function useKordonSession() {
         const attempt = lastHelloRef.current;
         restorePreviousRoomRef.current = false;
         setPinPrompt(null);
-        setChannelPinError(null);
+        setChannelPinErrorState(null);
         const isSameRoomReconnect = Boolean(
           roomRef.current && roomRef.current.roomId === msg.snapshot.roomId
         );
@@ -290,7 +296,7 @@ export function useKordonSession() {
         setRoom((prev) => (prev ? { ...prev, channels: msg.channels } : prev));
         break;
       case "channel-unlocked": {
-        setChannelPinError(null);
+        setChannelPinErrorState(null);
         setRoom((prev) => (prev ? { ...prev, messages: mergeChannelMessages(prev.messages, msg.messages) } : prev));
         const pending = pendingUnlockRef.current;
         if (pending && pending.channelId === msg.channelId) {
@@ -364,14 +370,13 @@ export function useKordonSession() {
         await rtcRef.current?.handleSignal(msg.fromPeerId, msg.payload);
         break;
       case "kicked":
-        await applyKickedSession(resolveKickedMessage(msg));
+        await applyKickedSession({ kicked: msg });
         break;
       case "error": {
-        const message = resolveServerError(msg);
-        if (msg.code.startsWith("CHANNEL_DELETE_")) { emitChannelDeleteError({ message, channelId: msg.channelId, requestId: msg.requestId }); break; }
-        if (isChannelPinErrorCode(msg.code, Boolean(pendingUnlockRef.current))) { setChannelPinError(message); break; }
-        if (msg.code === "KICKED") { await applyKickedSession(message); break; }
-        setErrorBanner(message);
+        if (msg.code.startsWith("CHANNEL_DELETE_")) { emitChannelDeleteError({ message: resolveServerError(msg), serverError: msg, channelId: msg.channelId, requestId: msg.requestId }); break; }
+        if (isChannelPinErrorCode(msg.code, Boolean(pendingUnlockRef.current))) { setChannelPinErrorState({ serverError: msg }); break; }
+        if (msg.code === "KICKED") { await applyKickedSession({ serverError: msg }); break; }
+        setErrorBanner({ serverError: msg });
         if (msg.code === "PIN_REQUIRED" && lastHelloRef.current) { setPinPrompt(lastHelloRef.current); signalingRef.current?.disconnect(); break; }
         if (restorePreviousRoomRef.current) {
           restorePreviousRoomRef.current = false; signalingRef.current?.disconnect();
@@ -395,7 +400,7 @@ export function useKordonSession() {
   const connectToRoom = useCallback(
     (hello: RoomHello, overrideServerUrl?: string, roomNameHint?: string) => {
       const srv = overrideServerUrl || settingsRef.current.serverUrl;
-      if (!srv) { setErrorBanner(t("errors.noServerUrl")); return; }
+      if (!srv) { setErrorBanner({ key: "errors.noServerUrl" }); return; }
       lastHelloRef.current = { hello, serverUrl: srv, roomName: roomNameHint };
       pendingUnlockRef.current = null;
       setPingMs(null);
@@ -429,6 +434,9 @@ export function useKordonSession() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const sessionLocale = resolveLocale(settings.language ?? "auto");
+  const translateSession = (key: TranslationKey, params?: TranslationParams) => translate(sessionLocale, key, params);
+
   return {
     profile, savedRooms, activeRoomId, settings, streamConfig, peerVolumes,
     pendingRoomId: status === "connecting" ? lastHelloRef.current?.hello.roomId : undefined,
@@ -438,9 +446,9 @@ export function useKordonSession() {
       room?.peers.find((peer) => peer.clientId === clientId)?.nickname
     ),
     unreadByChannel, serverMentionCounts, markChannelRead,
-    errorBanner, setErrorBanner, pinPrompt, speakingIds, remoteStreams,
-    channelPinError,
-    clearChannelPinError: () => { pendingUnlockRef.current = null; setChannelPinError(null); },
+    errorBanner: resolveReactiveText(errorBannerState, translateSession), setErrorBanner, pinPrompt, speakingIds, remoteStreams,
+    channelPinError: resolveReactiveText(channelPinErrorState, translateSession),
+    clearChannelPinError: () => { pendingUnlockRef.current = null; setChannelPinErrorState(null); },
     submitPinPrompt: (pin: string) => {
       if (!pinPrompt) return;
       setErrorBanner(null); void connectToRoom({ ...pinPrompt.hello, pin: pin.trim() }, pinPrompt.serverUrl, pinPrompt.roomName);
@@ -466,7 +474,7 @@ export function useKordonSession() {
     },
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);
-      if (!profile || !parsed) { setErrorBanner(t("errors.invalidInvite")); return; }
+      if (!profile || !parsed) { setErrorBanner({ key: "errors.invalidInvite" }); return; }
       restorePreviousRoomRef.current = true;
       connectWithProfile(profile, { action: "join", inviteCode: parsed.inviteCode, pin: pin?.trim() || undefined }, parsed.serverUrl);
     },
@@ -500,7 +508,7 @@ export function useKordonSession() {
       if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId });
     },
     unlockChannel: (channelId: string, kind: "text" | "voice", pin: string, options?: { selectView?: boolean }) => {
-      setChannelPinError(null);
+      setChannelPinErrorState(null);
       pendingUnlockRef.current = { channelId, kind, selectView: options?.selectView !== false };
       signalingRef.current?.send({ type: "channel-unlock", channelId, pin: pin.trim() });
     },

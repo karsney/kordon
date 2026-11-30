@@ -53,7 +53,8 @@ export const chat = {
     edited: "(edited)",
   },
   reactions: {
-    countTitle: "{count} reactions",
+    countTitleOne: "{count} reaction",
+    countTitleOther: "{count} reactions",
   },
   emoji: {
     addAria: "Add Emoji",

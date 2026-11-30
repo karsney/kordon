@@ -70,8 +70,6 @@ export const settings: TranslationDict["settings"] = {
     languageLabel: "Dil",
     languageDesc: "Arayüz dilini seç",
     languageAuto: "Otomatik (Sistem)",
-    languageEn: "English",
-    languageTr: "Türkçe",
     autostartLabel: "Windows ile başlat",
     autostartDesc: "Bilgisayar açıldığında arka planda tepside başlat",
   },

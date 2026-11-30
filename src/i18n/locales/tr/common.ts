@@ -46,6 +46,8 @@ export const common: TranslationDict["common"] = {
     maximize: "Ekranı Kapla",
     close: "Kapat",
   },
+  trayShow: "Kordon'u Göster",
+  trayQuit: "Çıkış",
   update: {
     ready: "Kordon v{version} hazır",
     downloading: "İndiriliyor %{pct}",
@@ -60,6 +62,10 @@ export const common: TranslationDict["common"] = {
   unread: {
     mention: "okunmamış etiket",
     message: "okunmamış mesaj",
+    mentionOne: "{count} okunmamış etiket",
+    mentionOther: "{count} okunmamış etiket",
+    messageOne: "{count} okunmamış mesaj",
+    messageOther: "{count} okunmamış mesaj",
   },
   welcome: {
     createProfileTitle: "Profilini Oluştur",

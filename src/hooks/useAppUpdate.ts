@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { check as checkAppUpdate, type Update } from "@tauri-apps/plugin-updater";
 import { relaunch } from "@tauri-apps/plugin-process";
 import { APP_CONFIG } from "../config/appConfig";
-import { t } from "../i18n";
 import {
   createUpdateUiState,
   onBannerDismissed,
@@ -17,10 +16,15 @@ export interface AvailableUpdate {
   install: InstallUpdate;
 }
 
+export type UpdateCheckStatus =
+  | { key: "settings.app.checkingUpdates" }
+  | { key: "common.update.desktopOnly" | "common.update.upToDate" | "common.update.checkFailed" }
+  | { key: "common.update.installingVersion"; version: string };
+
 export interface AppUpdateController {
   update: AvailableUpdate | null;
   dismiss: () => void;
-  checkNow: () => Promise<string>;
+  checkNow: () => Promise<UpdateCheckStatus>;
 }
 
 /**
@@ -88,21 +92,21 @@ export function useAppUpdate(enabled: boolean): AppUpdateController {
     setState((prev) => onBannerDismissed(prev));
   }, []);
 
-  const checkNow = useCallback(async (): Promise<string> => {
-    if (!enabled) return t("common.update.desktopOnly");
+  const checkNow = useCallback(async (): Promise<UpdateCheckStatus> => {
+    if (!enabled) return { key: "common.update.desktopOnly" };
     try {
       const update = await checkAppUpdate();
       if (!update) {
         setState((prev) => onCheckResult(prev, null));
-        return t("common.update.upToDate");
+        return { key: "common.update.upToDate" };
       }
       setState((prev) => onCheckResult(prev, toCandidate(update)));
       await update.downloadAndInstall();
       setState((prev) => onInstallSucceeded(prev));
       await relaunch();
-      return t("common.update.installingVersion", { version: update.version });
+      return { key: "common.update.installingVersion", version: update.version };
     } catch {
-      return t("common.update.checkFailed");
+      return { key: "common.update.checkFailed" };
     }
   }, [enabled, toCandidate]);
 

@@ -1,4 +1,5 @@
 import { APP_CONFIG } from "../config/appConfig";
+import { isSupportedLocale } from "../i18n/registry";
 import type {
   AppSettings,
   SavedRoomRef,
@@ -109,7 +110,7 @@ export function saveActiveRoomId(roomId: string | null): void {
 export function loadSettings(): AppSettings {
   const saved = readJson<Partial<AppSettings>>(KEYS.SETTINGS, {});
   const merged = { ...DEFAULT_SETTINGS, ...saved };
-  if (merged.language !== "auto" && merged.language !== "en" && merged.language !== "tr") {
+  if (merged.language !== "auto" && !isSupportedLocale(merged.language)) {
     merged.language = "auto";
   }
   if (!merged.serverUrl && APP_CONFIG.server.defaultUrl) {

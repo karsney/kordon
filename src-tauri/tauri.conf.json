@@ -39,7 +39,7 @@
     ],
     "windows": {
       "nsis": {
-        "languages": ["Turkish", "English"],
+        "languages": ["English", "Turkish"],
         "installMode": "currentUser",
         "displayLanguageSelector": false,
         "installerHooks": "./windows/hooks.nsh"
