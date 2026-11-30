@@ -86,5 +86,14 @@ export const common: TranslationDict["common"] = {
     inviteCodePlaceholder: "KRD-4F8A",
     serverPinLabel: "Sunucu PIN",
     serverPinPlaceholder: "İsteğe bağlı",
+    restoreBackup: "Yedekten geri yükle",
+  },
+  serverUnreachable: {
+    title: "Sunucuya Ulaşılamıyor",
+    description:
+      "Bu sunucuya şu an ulaşılamıyor. Sunucu kapalı olabilir veya sahibi tarafından kapatılmış olabilir.",
+    descriptionWithName:
+      "{name} sunucusuna şu an ulaşılamıyor. Sunucu kapalı olabilir veya sahibi tarafından kapatılmış olabilir.",
+    leaveServer: "Sunucudan Ayrıl",
   },
 };

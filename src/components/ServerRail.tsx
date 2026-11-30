@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { BellOff, Plus } from "lucide-react";
+import { BellOff, Cloud, Plus } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
 import { parseInviteInput } from "../lib/inviteCode";
@@ -90,6 +90,7 @@ export function ServerRail({
 }: ServerRailProps) {
   const { locale, plural, t } = useI18n();
   const [open, setOpen] = useState(false);
+  const [addTab, setAddTab] = useState<"create" | "join">("create");
   const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
   const [roomName, setRoomName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
@@ -279,13 +280,23 @@ export function ServerRail({
         </Tooltip>
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setAddTab("create");
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>{t("modals.addServer.addServer")}</DialogTitle>
           </DialogHeader>
 
-          <Tabs defaultValue="create" className="w-full">
+          <Tabs
+            value={addTab}
+            onValueChange={(value) => setAddTab(value as "create" | "join")}
+            className="w-full"
+          >
             <TabsList className="mb-4 grid w-full grid-cols-2">
               <TabsTrigger value="create">{t("common.actions.create")}</TabsTrigger>
               <TabsTrigger value="join">{t("common.welcome.joinWithInviteTitle")}</TabsTrigger>
@@ -397,6 +408,22 @@ export function ServerRail({
               </form>
             </TabsContent>
           </Tabs>
+
+          {(hasServerUrl || addTab === "join") && (
+            <div className="mt-4 border-t border-[#2c2e33] pt-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenServerGuide();
+                }}
+                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
+              >
+                <Cloud className="h-3.5 w-3.5 text-kordon-red" />
+                {t("common.welcome.setupServerTitle")}
+              </button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </nav>

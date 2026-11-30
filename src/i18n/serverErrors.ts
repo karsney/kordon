@@ -21,6 +21,9 @@ const SERVER_ERROR_KEYS = {
   FILE_TOO_LARGE: "errors.server.FILE_TOO_LARGE",
   FILE_EMPTY: "errors.server.FILE_EMPTY",
   ATTACHMENT_NOT_FOUND: "errors.server.ATTACHMENT_NOT_FOUND",
+  FORBIDDEN: "errors.server.FORBIDDEN",
+  INVALID_TARGET: "errors.server.INVALID_TARGET",
+  MEMBER_NOT_FOUND: "errors.server.MEMBER_NOT_FOUND",
 } as const satisfies Record<string, TranslationKey>;
 
 export interface ServerErrorInput {

@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
-import { AlertTriangle, X } from "lucide-react";
 import type { HotkeyBinding } from "./types/protocol";
 import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { loadLayoutWidths, saveLayoutWidths, type LayoutWidths } from "./lib/storage";
@@ -25,6 +24,8 @@ import { SettingsModal } from "./components/SettingsModal";
 import { ServerSetupGuideModal } from "./components/ServerSetupGuideModal";
 import { MemberListSidebar } from "./components/MemberListSidebar";
 import { PinPromptDialog, ChannelPinPromptDialog } from "./components/ChannelDialogs";
+import { ServerUnreachableState } from "./components/ServerUnreachableState";
+import { ErrorToastBanner } from "./components/ErrorToastBanner";
 
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -140,6 +141,7 @@ export default function App() {
             onCreateRoom={session.createRoom}
             onJoinByCode={session.joinByCode}
             onOpenServerGuide={() => setServerGuideOpen(true)}
+            onRestoreBackup={session.restoreBackup}
           />
         ) : (
           <>
@@ -162,7 +164,13 @@ export default function App() {
               onOpenServerGuide={() => setServerGuideOpen(true)}
             />
 
-            {session.room && session.profile ? (
+            {session.serverUnreachable ? (
+              <ServerUnreachableState
+                serverName={session.unreachableServerName}
+                onRetry={session.retryConnection}
+                onLeaveServer={session.leaveUnreachableServer}
+              />
+            ) : session.room && session.profile ? (
               <>
                 <ChannelSidebar
                   room={session.room}
@@ -218,6 +226,7 @@ export default function App() {
                   onSetMemberRole={(targetClientId, role) =>
                     session.sendSignalMessage({ type: "member-set-role", targetClientId, role })
                   }
+                  onTransferOwnership={session.transferOwnership}
                   onRequestChannelUnlock={(ch) => channelPin.open(ch)}
                   onMovePeer={(targetPeerId, targetChannelId) =>
                     session.sendSignalMessage({ type: "move-peer", targetPeerId, targetChannelId })
@@ -445,29 +454,11 @@ export default function App() {
           onDismiss={appUpdate.dismiss}
         />
 
-        {session.errorBanner && (
-          <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-lg border border-kordon-red bg-[#232428] px-4 py-2.5 text-sm text-[#f2f3f5] shadow-2xl">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-kordon-red" />
-            <span>{session.errorBanner}</span>
-            {session.errorBanner.includes(translate(locale, "errors.microphonePrefix")) && (
-              <button
-                type="button"
-                onClick={() => void session.retryMicrophone()}
-                className="rounded-md bg-kordon-red px-2.5 py-1 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
-              >
-                {translate(locale, "common.actions.retry")}
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => session.setErrorBanner(null)}
-              className="rounded p-0.5 text-[#80848e] hover:text-white"
-              aria-label={translate(locale, "common.actions.close")}
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        )}
+        <ErrorToastBanner
+          message={session.errorBanner}
+          onRetryMicrophone={() => void session.retryMicrophone()}
+          onDismiss={() => session.setErrorBanner(null)}
+        />
       </div>
 
       <ScreenShareModal
@@ -486,6 +477,10 @@ export default function App() {
           onSaveSettings={session.updateAppSettings}
           onCaptureHotkey={handleCaptureHotkey}
           onCheckUpdates={handleCheckUpdates}
+          onRestoreBackup={(backup) => {
+            session.restoreBackup(backup);
+            setSettingsOpen(false);
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

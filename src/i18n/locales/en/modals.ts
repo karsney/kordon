@@ -63,6 +63,12 @@ export const modals = {
     offline: "Offline",
     removeAdmin: "Remove Admin",
     makeAdmin: "Make Admin",
+    transferOwnership: "Transfer Ownership",
+    transferConfirmTitle: "Transfer Server Ownership",
+    transferConfirmDescription:
+      "{nickname} will become the server owner and receive all owner permissions. You will remain as an Admin.",
+    transferConfirmAction: "Transfer Ownership",
+    ownershipTransferred: "Server ownership transferred.",
   },
   channel: {
     createTextTitle: "Create Text Channel",

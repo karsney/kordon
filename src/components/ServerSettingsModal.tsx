@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { ImagePlus, KeyRound, RefreshCw } from "lucide-react";
+import { Crown, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
 import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { UserAvatar } from "./UserAvatar";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 import { ConfirmActions } from "./ui/confirm-actions";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
@@ -19,6 +19,7 @@ interface ServerSettingsModalProps {
   onUpdatePin: (pin: string | null) => void;
   onRotateInvite: () => void;
   onSetMemberRole: (targetClientId: string, role: "admin" | "member") => void;
+  onTransferOwnership: (targetClientId: string) => void;
 }
 
 const TAB_BODY = "mt-4 min-h-0 flex-1 space-y-4 overflow-y-auto pr-1";
@@ -28,13 +29,14 @@ const PIN_INPUT_CLASS =
 /** Unified server settings modal for name, icon, PIN lock, guarded invite rotation, and member roles. */
 export function ServerSettingsModal({
   open, room, you, onClose, onUpdateName, onOpenIconModal,
-  onUpdatePin, onRotateInvite, onSetMemberRole,
+  onUpdatePin, onRotateInvite, onSetMemberRole, onTransferOwnership,
 }: ServerSettingsModalProps) {
   const { locale, t } = useI18n();
   const [nameInput, setNameInput] = useState(room.name);
   const [pinInput, setPinInput] = useState("");
   const [rotateStep, setRotateStep] = useState<0 | 1>(0);
   const [savedNoteKey, setSavedNoteKey] = useState<TranslationKey | null>(null);
+  const [transferTarget, setTransferTarget] = useState<{ clientId: string; nickname: string } | null>(null);
 
   useEffect(() => {
     if (open) {
@@ -42,6 +44,7 @@ export function ServerSettingsModal({
       setPinInput("");
       setRotateStep(0);
       setSavedNoteKey(null);
+      setTransferTarget(null);
     }
   }, [open, room.name]);
 
@@ -252,19 +255,28 @@ export function ServerSettingsModal({
                 </div>
 
                 {isOwner && m.role !== "owner" && (
-                  <button
-                    type="button"
-                    onClick={() => onSetMemberRole(m.clientId, m.role === "admin" ? "member" : "admin")}
-                    className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                      m.role === "admin"
-                        ? "bg-kordon-red/20 text-[#f4f4f6] hover:bg-kordon-red/35"
-                        : "bg-[#23242e] text-[#b2b5be] hover:bg-[#2f313e] hover:text-white"
-                    }`}
-                  >
-                    {m.role === "admin"
-                      ? t("modals.serverSettings.removeAdmin")
-                      : t("modals.serverSettings.makeAdmin")}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => onSetMemberRole(m.clientId, m.role === "admin" ? "member" : "admin")}
+                      className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
+                        m.role === "admin"
+                          ? "bg-kordon-red/20 text-[#f4f4f6] hover:bg-kordon-red/35"
+                          : "bg-[#23242e] text-[#b2b5be] hover:bg-[#2f313e] hover:text-white"
+                      }`}
+                    >
+                      {m.role === "admin"
+                        ? t("modals.serverSettings.removeAdmin")
+                        : t("modals.serverSettings.makeAdmin")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTransferTarget({ clientId: m.clientId, nickname: m.nickname })}
+                      className="shrink-0 rounded-md border border-[#32343f] bg-[#1a1b22] px-2.5 py-1 text-xs font-medium text-[#b2b5be] transition-colors hover:border-kordon-red/60 hover:text-white"
+                    >
+                      {t("modals.serverSettings.transferOwnership")}
+                    </button>
+                  </div>
                 )}
               </div>
             ))}
@@ -275,6 +287,44 @@ export function ServerSettingsModal({
           {savedNoteKey ? t(savedNoteKey) : ""}
         </div>
       </DialogContent>
+
+      <Dialog open={transferTarget !== null} onOpenChange={(v) => { if (!v) setTransferTarget(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-[16px]">
+              <Crown className="h-[18px] w-[18px] shrink-0 text-[#f0b232]" />
+              {t("modals.serverSettings.transferConfirmTitle")}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-relaxed">
+              {transferTarget
+                ? t("modals.serverSettings.transferConfirmDescription", { nickname: transferTarget.nickname })
+                : ""}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setTransferTarget(null)}
+              autoFocus
+              className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white"
+            >
+              {t("common.actions.cancel")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!transferTarget) return;
+                onTransferOwnership(transferTarget.clientId);
+                setTransferTarget(null);
+                onClose();
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
+            >
+              {t("modals.serverSettings.transferConfirmAction")}
+            </button>
+          </div>
+        </DialogContent>
+      </Dialog>
     </Dialog>
   );
 }

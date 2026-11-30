@@ -65,6 +65,12 @@ export const modals: TranslationDict["modals"] = {
     offline: "Çevrimdışı",
     removeAdmin: "Yöneticiliği al",
     makeAdmin: "Yönetici yap",
+    transferOwnership: "Sahipliği Devret",
+    transferConfirmTitle: "Sunucu Sahipliğini Devret",
+    transferConfirmDescription:
+      "{nickname} sunucu sahibi olacak ve tüm sahip yetkilerini alacak. Sen ise Yönetici olarak kalacaksın.",
+    transferConfirmAction: "Sahipliği Devret",
+    ownershipTransferred: "Sunucu sahipliği devredildi.",
   },
   channel: {
     createTextTitle: "Metin kanalı oluştur",

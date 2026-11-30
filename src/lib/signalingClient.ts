@@ -14,6 +14,7 @@ interface ConnectOptions {
   hello: Extract<ClientToServerMessage, { type: "hello" }>;
   onMessage: (msg: ServerToClientMessage) => void;
   onStatus: (status: SignalingStatus) => void;
+  onConnectAttemptFailed?: () => void;
 }
 
 export class SignalingClient {
@@ -57,7 +58,10 @@ export class SignalingClient {
       ws = new WebSocket(serverUrl);
     } catch {
       onStatus("disconnected");
-      this.scheduleReconnect();
+      if (!this.manualClose) {
+        this.options?.onConnectAttemptFailed?.();
+        this.scheduleReconnect();
+      }
       return;
     }
 
@@ -101,11 +105,15 @@ export class SignalingClient {
 
     ws.onclose = () => {
       if (this.ws !== ws) return;
+      const wasRoomReady = this.roomReady;
       this.stopLiveness();
       this.ws = null;
       this.roomReady = false;
       onStatus("disconnected");
       if (!this.manualClose) {
+        if (!wasRoomReady) {
+          this.options?.onConnectAttemptFailed?.();
+        }
         this.scheduleReconnect();
       }
     };

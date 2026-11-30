@@ -1,4 +1,5 @@
-import type { ChatMessage, ClientToServerMessage, PeerState, RoomMember, RoomSnapshot, StreamConfig, UserProfile } from "../types/protocol";
+import type { ChatMessage, ClientToServerMessage, PeerState, RoomMember, RoomSnapshot, SavedRoomRef, StreamConfig, UserProfile } from "../types/protocol";
+import { upsertSavedRoom } from "./storage";
 
 export function mergeChannelMessages(prev: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const seen = new Set(prev.map((m) => m.id));
@@ -25,9 +26,46 @@ export function streamInfoOf(cfg: StreamConfig) {
 export function upsertMember(members: RoomMember[] | undefined, peer: PeerState): RoomMember[] {
   const entry: RoomMember = {
     clientId: peer.clientId, nickname: peer.nickname, avatarColor: peer.avatarColor,
-    avatarUrl: peer.avatarUrl, isOwner: peer.isOwner, lastSeenAt: Date.now(),
+    avatarUrl: peer.avatarUrl, isOwner: peer.isOwner, role: peer.role, lastSeenAt: Date.now(),
   };
   return [entry, ...(members || []).filter((m) => m.clientId !== peer.clientId)].slice(0, 50);
+}
+
+export function applyOwnershipTransfer(
+  prev: RoomSnapshot | null,
+  ownerId: string,
+  previousOwnerId: string
+): RoomSnapshot | null {
+  if (!prev) return prev;
+  return {
+    ...prev,
+    ownerId,
+    peers: prev.peers.map((p) => {
+      if (p.clientId === ownerId) return { ...p, isOwner: true, role: "owner" };
+      if (p.clientId === previousOwnerId) return { ...p, isOwner: false, role: "admin" };
+      return p;
+    }),
+    members: prev.members?.map((m) => {
+      if (m.clientId === ownerId) return { ...m, isOwner: true, role: "owner" };
+      if (m.clientId === previousOwnerId) return { ...m, isOwner: false, role: "admin" };
+      return m;
+    }),
+  };
+}
+
+export function patchRoomAndSaved(
+  prev: RoomSnapshot | null,
+  serverUrl: string,
+  patch: Partial<Pick<RoomSnapshot, "name" | "iconUrl" | "hasPin" | "inviteCode">>,
+  onSaved: (rooms: SavedRoomRef[]) => void
+): RoomSnapshot | null {
+  if (!prev) return prev;
+  const next: RoomSnapshot = { ...prev, ...patch };
+  onSaved(upsertSavedRoom({
+    roomId: next.roomId, name: next.name, inviteCode: next.inviteCode,
+    serverUrl, iconUrl: next.iconUrl, lastJoinedAt: Date.now(),
+  }));
+  return next;
 }
 
 export function helloIdentity(p: UserProfile) {
@@ -35,4 +73,12 @@ export function helloIdentity(p: UserProfile) {
     clientId: p.clientId, nickname: p.nickname, avatarColor: p.avatarColor,
     avatarUrl: p.avatarUrl, presenceStatus: p.presenceStatus ?? "online",
   };
+}
+
+export function resumableWatcherIds(snapshot: RoomSnapshot, selfClientId: string, voiceChannelId: string | null): Set<string> {
+  return new Set(
+    snapshot.peers
+      .filter((p) => p.clientId !== selfClientId && p.channelId === voiceChannelId && (p.streaming || p.streamingPending))
+      .map((p) => p.clientId)
+  );
 }

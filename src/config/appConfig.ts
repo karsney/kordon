@@ -19,6 +19,7 @@ export const APP_CONFIG = {
     setupProbeTimeoutMs: 5000,
     reconnectBaseMs: 900,
     reconnectMaxMs: 8000,
+    unreachableAttemptLimit: 3,
     pingIntervalMs: 4000,
     keepaliveIntervalMs: 5000,
     pongTimeoutMs: 15000,

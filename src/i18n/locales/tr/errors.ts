@@ -43,5 +43,8 @@ export const errors: TranslationDict["errors"] = {
     FILE_TOO_LARGE: "Dosya boyutu 1.5 MB sınırını aşıyor.",
     FILE_EMPTY: "Boş dosya yüklenemez.",
     ATTACHMENT_NOT_FOUND: "Dosya eki bulunamadı.",
+    FORBIDDEN: "Bu işlem için yetkin yok.",
+    INVALID_TARGET: "Geçersiz hedef üye.",
+    MEMBER_NOT_FOUND: "Üye bu sunucuda bulunamadı.",
   },
 };

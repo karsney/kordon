@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { X, Keyboard, Mic } from "lucide-react";
 import { useI18n } from "../i18n";
+import type { ProfileBackup } from "../lib/profileBackup";
 import type { AppSettings, HotkeyBinding, UserProfile } from "../types/protocol";
 import { useMicTest } from "../hooks/useMicTest";
 import type { UpdateCheckStatus } from "../hooks/useAppUpdate";
@@ -19,6 +20,7 @@ interface SettingsModalProps {
   onSaveSettings: (next: AppSettings) => void;
   onCaptureHotkey: () => Promise<HotkeyBinding | null>;
   onCheckUpdates: () => Promise<UpdateCheckStatus>;
+  onRestoreBackup: (backup: ProfileBackup) => void;
   onClose: () => void;
 }
 
@@ -32,6 +34,7 @@ export function SettingsModal({
   onSaveSettings,
   onCaptureHotkey,
   onCheckUpdates,
+  onRestoreBackup,
   onClose,
 }: SettingsModalProps) {
   const { t } = useI18n();
@@ -226,6 +229,7 @@ export function SettingsModal({
               avatarColor={profile.avatarColor}
               avatarUrl={profile.avatarUrl}
               onChange={onSaveProfile}
+              onRestoreBackup={onRestoreBackup}
             />
           )}
 

@@ -270,6 +270,7 @@ export type ClientToServerMessage =
   | { type: "channel-delete"; channelId: string; pin?: string; requestId?: string }
   | { type: "room-update"; name?: string; iconUrl?: string | null; pin?: string | null }
   | { type: "member-set-role"; targetClientId: string; role: "admin" | "member" }
+  | { type: "transfer-ownership"; targetClientId: string }
   | { type: "move-peer"; targetPeerId: string; targetChannelId: string }
   | { type: "voice-disconnect"; targetPeerId: string }
   | { type: "rotate-invite" }
@@ -280,6 +281,7 @@ export type ClientToServerMessage =
 export type ServerToClientMessage =
   | { type: "room-snapshot"; snapshot: RoomSnapshot; you: PeerState }
   | { type: "room-updated"; name: string; iconUrl?: string; hasPin?: boolean }
+  | { type: "ownership-transferred"; ownerId: string; previousOwnerId: string }
   | { type: "peer-joined"; peer: PeerState }
   | { type: "peer-updated"; peer: PeerState }
   | { type: "peer-resumed"; peer: PeerState }

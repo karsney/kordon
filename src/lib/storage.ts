@@ -64,6 +64,10 @@ export function loadSavedRooms(): SavedRoomRef[] {
   return readJson<SavedRoomRef[]>(KEYS.ROOMS, []);
 }
 
+export function saveSavedRooms(rooms: SavedRoomRef[]): void {
+  writeJson(KEYS.ROOMS, rooms);
+}
+
 export function upsertSavedRoom(room: SavedRoomRef): SavedRoomRef[] {
   const rooms = loadSavedRooms();
   const index = rooms.findIndex((saved) => saved.roomId === room.roomId);

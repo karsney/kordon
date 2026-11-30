@@ -14,6 +14,7 @@
     "test:update-state": "node scripts/update-state-test.mjs",
     "test:unread": "node scripts/unread-state-test.mjs",
     "test:i18n": "node scripts/i18n-parity.test.mjs",
+    "test:backup": "node scripts/profile-backup.test.mjs",
     "verify": "node scripts/verify-all.mjs"
   },
   "dependencies": {

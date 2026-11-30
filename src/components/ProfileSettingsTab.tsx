@@ -1,16 +1,30 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Trash2, Upload } from "lucide-react";
+import { AlertTriangle, Download, Trash2, Upload } from "lucide-react";
 import { useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { validateAvatarFile } from "../lib/avatarCompressor";
+import {
+  exportProfileBackup,
+  parseProfileBackup,
+  type ProfileBackup,
+} from "../lib/profileBackup";
 import { UserAvatar } from "./UserAvatar";
 import { AvatarCropModal } from "./AvatarCropModal";
+import { ConfirmActions } from "./ui/confirm-actions";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
 
 interface ProfileSettingsTabProps {
   nickname: string;
   avatarColor: string;
   avatarUrl?: string;
   onChange: (nickname: string, avatarColor: string, avatarUrl?: string) => void;
+  onRestoreBackup: (backup: ProfileBackup) => void;
 }
 
 export function ProfileSettingsTab({
@@ -18,6 +32,7 @@ export function ProfileSettingsTab({
   avatarColor,
   avatarUrl,
   onChange,
+  onRestoreBackup,
 }: ProfileSettingsTabProps) {
   const { t } = useI18n();
   const [name, setName] = useState(nickname);
@@ -26,10 +41,19 @@ export function ProfileSettingsTab({
   const [photoError, setPhotoError] = useState<string | null>(null);
   const [nameSaved, setNameSaved] = useState(false);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const [backupStatus, setBackupStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
+  const [pendingBackup, setPendingBackup] = useState<ProfileBackup | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
+  const backupFileRef = useRef<HTMLInputElement | null>(null);
   const nicknameId = useId();
   const nextName = name.trim();
   const canSaveName = nextName.length >= 2 && nextName !== nickname;
+
+  useEffect(() => {
+    setName(nickname);
+    setColor(avatarColor);
+    setPhoto(avatarUrl);
+  }, [nickname, avatarColor, avatarUrl]);
 
   useEffect(() => {
     return () => {
@@ -171,6 +195,116 @@ export function ProfileSettingsTab({
         }}
         onError={(msg) => setPhotoError(msg)}
       />
+
+      <div className="flex flex-col gap-3 rounded-xl border border-[#2c2e33] bg-[#232428] p-5">
+        <div>
+          <h3 className="text-sm font-semibold text-[#f2f3f5]">
+            {t("settings.profile.backupTitle")}
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-[#a1a4af]">
+            {t("settings.profile.backupDesc")}
+          </p>
+        </div>
+
+        <input
+          ref={backupFileRef}
+          type="file"
+          accept=".kordon,.json"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = "";
+            if (!file) return;
+            setBackupStatus(null);
+            void file
+              .text()
+              .then((text) => {
+                const parsed = parseProfileBackup(text);
+                if (!parsed.ok) {
+                  setBackupStatus({
+                    kind: "error",
+                    text: t(`settings.profile.backupErrors.${parsed.error}`),
+                  });
+                  return;
+                }
+                setPendingBackup(parsed.backup);
+              })
+              .catch(() => {
+                setBackupStatus({
+                  kind: "error",
+                  text: t("settings.profile.backupErrors.READ_FAILED"),
+                });
+              });
+          }}
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              const exported = exportProfileBackup();
+              setBackupStatus({
+                kind: exported ? "ok" : "error",
+                text: exported
+                  ? t("settings.profile.exportSuccess")
+                  : t("settings.profile.exportFailed"),
+              });
+            }}
+            className="flex h-9 items-center gap-2 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]"
+          >
+            <Download className="h-3.5 w-3.5" />
+            {t("settings.profile.exportBackup")}
+          </button>
+          <button
+            type="button"
+            onClick={() => backupFileRef.current?.click()}
+            className="flex h-9 items-center gap-2 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]"
+          >
+            <Upload className="h-3.5 w-3.5" />
+            {t("settings.profile.importBackup")}
+          </button>
+        </div>
+
+        {backupStatus && (
+          <p
+            role={backupStatus.kind === "error" ? "alert" : "status"}
+            className={`text-xs ${backupStatus.kind === "error" ? "text-kordon-red" : "text-kordon-green"}`}
+          >
+            {backupStatus.text}
+          </p>
+        )}
+      </div>
+
+      <Dialog
+        open={pendingBackup !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingBackup(null);
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[#f0b232]" />
+              {t("settings.profile.importConfirmTitle")}
+            </DialogTitle>
+            <DialogDescription className="text-[13px] leading-relaxed">
+              {t("settings.profile.importConfirmDesc", {
+                name: pendingBackup?.profile.nickname ?? "",
+              })}
+            </DialogDescription>
+          </DialogHeader>
+          <ConfirmActions
+            onCancel={() => setPendingBackup(null)}
+            onConfirm={() => {
+              if (!pendingBackup) return;
+              const next = pendingBackup;
+              setPendingBackup(null);
+              onRestoreBackup(next);
+            }}
+            confirmLabel={t("settings.profile.importConfirmAction")}
+          />
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

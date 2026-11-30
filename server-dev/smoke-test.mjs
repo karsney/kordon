@@ -948,6 +948,130 @@ try {
     }
   }
 
+  // --- Sahiplik devri (transfer-ownership) ---
+  {
+    const transferDataFile = path.join(os.tmpdir(), `kordon-smoke-transfer-${Date.now()}.json`);
+    const transferServer = createKordonDevServer({ dataFile: transferDataFile });
+    await new Promise((res) => transferServer.listen(0, "127.0.0.1", res));
+    const transferAddr = transferServer.address();
+    const transferPort = typeof transferAddr === "object" && transferAddr ? transferAddr.port : 8787;
+    const transferUrl = `ws://127.0.0.1:${transferPort}/ws`;
+    try {
+      const ownerA = await connectClient(transferUrl);
+      ownerA.send({
+        type: "hello",
+        clientId: "transfer-owner",
+        nickname: "SahipA",
+        action: "create",
+        roomName: "Devir Odasi",
+      });
+      const snapOwner = await ownerA.nextOfType("room-snapshot");
+      const transferInvite = snapOwner.snapshot.inviteCode;
+
+      ownerA.send({ type: "channel-create", name: "sahip-ozel", kind: "text", minRole: "owner" });
+      await waitChannels(ownerA, (chs) => chs.some((c) => c.name === "sahip-ozel"));
+
+      const memberB = await connectClient(transferUrl);
+      memberB.send({
+        type: "hello",
+        clientId: "transfer-target",
+        nickname: "UyeB",
+        action: "join",
+        inviteCode: transferInvite,
+      });
+      const snapB = await memberB.nextOfType("room-snapshot");
+      assert.equal(snapB.snapshot.channels.some((c) => c.name === "sahip-ozel"), false);
+
+      const memberC = await connectClient(transferUrl);
+      memberC.send({
+        type: "hello",
+        clientId: "transfer-other",
+        nickname: "UyeC",
+        action: "join",
+        inviteCode: transferInvite,
+      });
+      await memberC.nextOfType("room-snapshot");
+
+      // Yetkisiz devir reddedilmeli.
+      memberB.send({ type: "transfer-ownership", targetClientId: "transfer-other" });
+      const forbiddenErr = await memberB.nextOfType("error");
+      assert.equal(forbiddenErr.code, "FORBIDDEN");
+
+      // Kendine devir ve olmayan uye reddedilmeli.
+      ownerA.send({ type: "transfer-ownership", targetClientId: "transfer-owner" });
+      const selfErr = await ownerA.nextOfType("error");
+      assert.equal(selfErr.code, "INVALID_TARGET");
+
+      ownerA.send({ type: "transfer-ownership", targetClientId: "unknown-client" });
+      const missingErr = await ownerA.nextOfType("error");
+      assert.equal(missingErr.code, "MEMBER_NOT_FOUND");
+
+      ownerA.drain();
+      memberB.drain();
+      memberC.drain();
+
+      // Gecerli sahiplik devri.
+      ownerA.send({ type: "transfer-ownership", targetClientId: "transfer-target" });
+
+      const transferredA = await ownerA.nextOfType("ownership-transferred");
+      const transferredB = await memberB.nextOfType("ownership-transferred");
+      const transferredC = await memberC.nextOfType("ownership-transferred");
+      assert.equal(transferredA.ownerId, "transfer-target");
+      assert.equal(transferredA.previousOwnerId, "transfer-owner");
+      assert.equal(transferredB.ownerId, "transfer-target");
+      assert.equal(transferredC.ownerId, "transfer-target");
+
+      const updatedTargetPeer = await nextPeer(
+        memberB,
+        (p) => p.clientId === "transfer-target" && p.role === "owner"
+      );
+      assert.equal(updatedTargetPeer.isOwner, true);
+      const updatedPrevOwnerPeer = await nextPeer(
+        ownerA,
+        (p) => p.clientId === "transfer-owner" && p.role === "admin"
+      );
+      assert.equal(updatedPrevOwnerPeer.isOwner, false);
+
+      const membersB = await memberB.nextOfType("members-updated");
+      const newOwnerMember = membersB.members.find((m) => m.clientId === "transfer-target");
+      const prevOwnerMember = membersB.members.find((m) => m.clientId === "transfer-owner");
+      assert.equal(newOwnerMember?.role, "owner");
+      assert.equal(newOwnerMember?.isOwner, true);
+      assert.equal(prevOwnerMember?.role, "admin");
+      assert.equal(prevOwnerMember?.isOwner, false);
+
+      await waitChannels(memberB, (chs) => chs.some((c) => c.name === "sahip-ozel"));
+      await waitChannels(ownerA, (chs) => !chs.some((c) => c.name === "sahip-ozel"));
+
+      // Eski sahip artik yonetici, yeniden devir istegi FORBIDDEN olmali.
+      ownerA.send({ type: "transfer-ownership", targetClientId: "transfer-other" });
+      const oldOwnerErr = await ownerA.nextOfType("error");
+      assert.equal(oldOwnerErr.code, "FORBIDDEN");
+
+      ownerA.close();
+      memberB.close();
+      memberC.close();
+
+      // Kalicilik kontrolu: yeniden baglanan yeni sahip owner kalmali.
+      const memberBRejoin = await connectClient(transferUrl);
+      memberBRejoin.send({
+        type: "hello",
+        clientId: "transfer-target",
+        nickname: "UyeB",
+        action: "join",
+        inviteCode: transferInvite,
+      });
+      const persistedSnap = await memberBRejoin.nextOfType("room-snapshot");
+      assert.equal(persistedSnap.snapshot.ownerId, "transfer-target");
+      assert.equal(persistedSnap.you.isOwner, true);
+      assert.equal(persistedSnap.you.role, "owner");
+      memberBRejoin.close();
+    } finally {
+      transferServer.close();
+      if (fs.existsSync(transferDataFile)) fs.unlinkSync(transferDataFile);
+    }
+  }
+
   console.log("ALL SMOKE TESTS PASSED");
 } finally {
   server.close();

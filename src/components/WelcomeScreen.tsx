@@ -1,8 +1,9 @@
-import { useState } from "react";
-import { Cloud, LogIn, Plus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Cloud, LogIn, Plus, Upload } from "lucide-react";
 import { SUPPORTED_LOCALES, useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { parseInviteInput } from "../lib/inviteCode";
+import { parseProfileBackup, type ProfileBackup } from "../lib/profileBackup";
 import type { UserProfile } from "../types/protocol";
 import { KordonLogo } from "./KordonLogo";
 
@@ -13,6 +14,7 @@ interface WelcomeScreenProps {
   onCreateRoom: (roomName: string) => void;
   onJoinByCode: (inviteCode: string, pin?: string) => void;
   onOpenServerGuide: () => void;
+  onRestoreBackup: (backup: ProfileBackup) => void;
 }
 
 export function WelcomeScreen({
@@ -22,6 +24,7 @@ export function WelcomeScreen({
   onCreateRoom,
   onJoinByCode,
   onOpenServerGuide,
+  onRestoreBackup,
 }: WelcomeScreenProps) {
   const { locale, setLanguage, t } = useI18n();
   const [nickname, setNickname] = useState(profile?.nickname || "");
@@ -32,7 +35,62 @@ export function WelcomeScreen({
   const [roomName, setRoomName] = useState("");
   const [inviteCode, setInviteCode] = useState("");
   const [pin, setPin] = useState("");
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const backupFileRef = useRef<HTMLInputElement | null>(null);
   const parsedInvite = parseInviteInput(inviteCode);
+
+  useEffect(() => {
+    if (profile) {
+      setNickname(profile.nickname);
+      setAvatarColor(profile.avatarColor);
+    }
+  }, [profile]);
+
+  const restoreBackupSection = (
+    <div className="mt-4 border-t border-[#2c2e33] pt-3 text-center">
+      <button
+        type="button"
+        onClick={() => backupFileRef.current?.click()}
+        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#80848e] transition-colors hover:text-[#f2f3f5]"
+      >
+        <Upload className="h-3.5 w-3.5" />
+        {t("common.welcome.restoreBackup")}
+      </button>
+      {restoreError && (
+        <p role="alert" className="mt-2 text-xs text-kordon-red">
+          {restoreError}
+        </p>
+      )}
+    </div>
+  );
+
+  const backupFileInput = (
+    <input
+      ref={backupFileRef}
+      type="file"
+      accept=".kordon,.json"
+      className="hidden"
+      onChange={(event) => {
+        const file = event.target.files?.[0];
+        event.target.value = "";
+        if (!file) return;
+        setRestoreError(null);
+        void file
+          .text()
+          .then((text) => {
+            const parsed = parseProfileBackup(text);
+            if (!parsed.ok) {
+              setRestoreError(t(`settings.profile.backupErrors.${parsed.error}`));
+              return;
+            }
+            onRestoreBackup(parsed.backup);
+          })
+          .catch(() => {
+            setRestoreError(t("settings.profile.backupErrors.READ_FAILED"));
+          });
+      }}
+    />
+  );
 
   const languageToggle = (
     <div
@@ -65,6 +123,7 @@ export function WelcomeScreen({
   if (!profile) {
     return (
       <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+        {backupFileInput}
         {languageToggle}
         <form
           onSubmit={(e) => {
@@ -123,6 +182,8 @@ export function WelcomeScreen({
           >
             {t("common.actions.continue")}
           </button>
+
+          {restoreBackupSection}
         </form>
       </div>
     );
@@ -130,6 +191,7 @@ export function WelcomeScreen({
 
   return (
     <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+      {backupFileInput}
       {languageToggle}
       <div className="w-full max-w-md rounded-xl border border-[#2c2e33] bg-[#232428] p-6 shadow-2xl">
         {mode === "choose" && (
@@ -195,6 +257,8 @@ export function WelcomeScreen({
                 {t("common.welcome.changeServerUrl")}
               </button>
             )}
+
+            {restoreBackupSection}
           </div>
         )}
 

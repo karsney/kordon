@@ -39,6 +39,7 @@ jobs:
           npm run test:i18n
           npm run test:unread
           npm run test:update-state
+          npm run test:backup
           node --test scripts/server-setup.test.mjs
           node --test scripts/prepare-github-release.test.mjs
           node server-dev/pin-test.mjs

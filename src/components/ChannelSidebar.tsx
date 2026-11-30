@@ -61,6 +61,7 @@ interface ChannelSidebarProps {
   onUpdateRoomIcon: (iconUrl: string | null) => void;
   onUpdateRoomPin: (pin: string | null) => void;
   onSetMemberRole: (targetClientId: string, role: "admin" | "member") => void;
+  onTransferOwnership: (targetClientId: string) => void;
   onRequestChannelUnlock: (channel: ChannelInfo) => void;
   onMovePeer: (targetPeerId: string, targetChannelId: string) => void;
   onRotateInvite: () => void;
@@ -78,7 +79,7 @@ export function ChannelSidebar({
   onSelectVoiceChannel, onLeaveVoice, onToggleMute, onToggleDeafen,
   onToggleNoiseSuppression, onOpenShareModal, onStopStream, onOpenSettings,
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
-  onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onRequestChannelUnlock, onMovePeer,
+  onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onTransferOwnership, onRequestChannelUnlock, onMovePeer,
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
   onToggleChannelMute, onError,
 }: ChannelSidebarProps) {
@@ -516,7 +517,7 @@ export function ChannelSidebar({
       <CreateChannelDialog kind={createKind} isOwner={isOwner} onClose={() => setCreateKind(null)} onCreate={onCreateChannel} />
       <RenameChannelDialog channel={renameTarget} isOwner={isOwner} onClose={() => setRenameTarget(null)} onUpdate={onUpdateChannel} />
       <ServerIconModal open={iconModalOpen} roomName={room.name} currentIconUrl={room.iconUrl} onClose={() => setIconModalOpen(false)} onSaveIcon={onUpdateRoomIcon} onError={onError} />
-      <ServerSettingsModal open={serverSettingsOpen} room={room} you={you} onClose={() => setServerSettingsOpen(false)} onUpdateName={onUpdateRoomName} onOpenIconModal={() => setIconModalOpen(true)} onUpdatePin={onUpdateRoomPin} onRotateInvite={onRotateInvite} onSetMemberRole={onSetMemberRole} />
+      <ServerSettingsModal open={serverSettingsOpen} room={room} you={you} onClose={() => setServerSettingsOpen(false)} onUpdateName={onUpdateRoomName} onOpenIconModal={() => setIconModalOpen(true)} onUpdatePin={onUpdateRoomPin} onRotateInvite={onRotateInvite} onSetMemberRole={onSetMemberRole} onTransferOwnership={onTransferOwnership} />
     </aside>
   );
 }

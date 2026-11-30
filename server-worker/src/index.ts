@@ -1456,6 +1456,77 @@ export class RoomHub extends DurableObject<Env> {
         break;
       }
 
+      case "transfer-ownership": {
+        if (room.ownerId !== peer.clientId) {
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              code: "FORBIDDEN",
+              message: "Bu işlem için sunucu sahibi olman gerekir.",
+            })
+          );
+          return;
+        }
+        const targetId = String(msg.targetClientId || "");
+        if (!targetId || targetId === peer.clientId) {
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              code: "INVALID_TARGET",
+              message: "Geçersiz hedef üye.",
+            })
+          );
+          return;
+        }
+        const hasMember = Boolean(room.members?.some((m) => m.clientId === targetId));
+        if (!hasMember) {
+          ws.send(
+            JSON.stringify({
+              type: "error",
+              code: "MEMBER_NOT_FOUND",
+              message: "Üye bu sunucuda bulunamadı.",
+            })
+          );
+          return;
+        }
+        const previousOwnerId = room.ownerId;
+        room.ownerId = targetId;
+        const admins = new Set((room.adminIds || []).filter((id) => id !== targetId));
+        admins.add(previousOwnerId);
+        room.adminIds = Array.from(admins);
+        room.members = (room.members || []).map((m) => {
+          if (m.clientId === targetId) return { ...m, isOwner: true, role: "owner" as const };
+          if (m.clientId === previousOwnerId) return { ...m, isOwner: false, role: "admin" as const };
+          return m;
+        });
+        const onlinePrev = this.findSocketByClientId(previousOwnerId);
+        if (onlinePrev) {
+          onlinePrev[1].isOwner = false;
+          onlinePrev[1].role = "admin";
+          this.broadcast({ type: "peer-updated", peer: onlinePrev[1] });
+        }
+        const onlineTarget = this.findSocketByClientId(targetId);
+        if (onlineTarget) {
+          onlineTarget[1].isOwner = true;
+          onlineTarget[1].role = "owner";
+          this.broadcast({ type: "peer-updated", peer: onlineTarget[1] });
+        }
+        const pendingTarget = this.pendingLeaves.get(targetId);
+        if (pendingTarget) {
+          pendingTarget.peer.isOwner = true;
+          pendingTarget.peer.role = "owner";
+        }
+        await this.saveRoom(room);
+        this.broadcast({
+          type: "ownership-transferred",
+          ownerId: room.ownerId,
+          previousOwnerId,
+        });
+        this.broadcast({ type: "members-updated", members: room.members });
+        this.broadcastChannels(room);
+        break;
+      }
+
       case "voice-disconnect": {
         const targetId = String(msg.targetPeerId || "");
         if (!canModeratePeer(room, peer.clientId, targetId)) return;

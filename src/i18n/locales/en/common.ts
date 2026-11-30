@@ -84,5 +84,14 @@ export const common = {
     inviteCodePlaceholder: "KRD-4F8A",
     serverPinLabel: "Server PIN",
     serverPinPlaceholder: "Optional",
+    restoreBackup: "Restore from backup",
+  },
+  serverUnreachable: {
+    title: "Server Unreachable",
+    description:
+      "This server cannot be reached right now. It may be offline or shut down by its owner.",
+    descriptionWithName:
+      "{name} cannot be reached right now. It may be offline or shut down by its owner.",
+    leaveServer: "Leave Server",
   },
 } as const;
