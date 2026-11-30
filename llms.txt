@@ -1,16 +1,34 @@
 # Kordon
 
-> Kordon is an MIT-licensed voice, text chat, and screen sharing app for friend groups. It ships as a Windows x64 desktop app with Ed25519/minisign-signed Tauri auto-updates (no Windows Authenticode certificate yet, so a SmartScreen warning on first install is expected; Linux and macOS are planned). A host deploys a Cloudflare Worker, and friends join with a short `KRD-XXXX` code on the default/same server or the full copied invite link carrying the server address for a self-hosted server.
+> Kordon is a lightweight, self-hosted Windows desktop app for voice chat, text channels, and 60 FPS screen sharing over WebRTC and Cloudflare Workers. It is built for small friend groups who want to run their own private server without user accounts or recurring hosting fees.
 
-## Install or host
+## Architecture summary
 
-- [Installation and troubleshooting](https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md): Guest, host, and developer paths. Use an actually published release for download instructions.
-- [Windows releases](https://github.com/karsney/kordon/releases): Windows x64 NSIS installers (without Windows Authenticode yet) and Ed25519/minisign-signed Tauri updater artifacts when a release has been published.
-- [English README](https://github.com/karsney/kordon/blob/main/README.en.md): Supported platform, product scope, and setup overview.
-- [Türkçe README](https://github.com/karsney/kordon/blob/main/README.md): Turkish setup instructions and screenshots.
+- **Desktop client (`src/`, `src-tauri/`):** Tauri v2, React, TypeScript, and WebRTC with native Windows screen and audio capture.
+- **Signaling and state (`server-worker/`):** Cloudflare Workers and Durable Objects managing rooms, text history, invites, and WebSocket signaling.
+- **NAT traversal:** Direct peer-to-peer WebRTC media with optional Cloudflare Calls TURN fallback.
 
-## Technical reference
+## Documentation and configuration
 
-- [Worker sources](https://github.com/karsney/kordon/tree/main/server-worker): Cloudflare Workers, Durable Objects, and shared protocol files for the deployable service.
-- [Desktop build configuration](https://github.com/karsney/kordon/blob/main/src-tauri/tauri.conf.json): Desktop packaging and Tauri updater configuration.
-- [MIT license](https://github.com/karsney/kordon/blob/main/LICENSE): License text.
+- [README (English)](https://github.com/karsney/kordon/blob/main/README.md): Project overview, screenshots, and quick start.
+- [README (Türkçe)](https://github.com/karsney/kordon/blob/main/README.tr.md): Turkish project overview and quick start.
+- [Self-hosting guide](https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md): Guest join steps, Cloudflare deployment, local development, and troubleshooting.
+- [Worker configuration](https://github.com/karsney/kordon/blob/main/server-worker/wrangler.toml): Durable Objects and static asset bindings for Cloudflare deployment.
+
+## Quick deploy and verify
+
+Deploy the signaling Worker to a Cloudflare account:
+
+```bash
+cd server-worker
+npm ci
+npx wrangler login
+npx wrangler deploy
+```
+
+Verify the repository locally:
+
+```bash
+npm install
+npm run verify
+```
