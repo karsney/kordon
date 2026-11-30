@@ -13,6 +13,29 @@ export class NativeCaptureBridge {
   private nativeCanvasCtx: CanvasRenderingContext2D | null = null;
   private writingFrame = false;
 
+  private enqueueVideoFrame(frame: VideoFrame): boolean {
+    if (!this.nativeWriter) {
+      frame.close();
+      return false;
+    }
+    this.writingFrame = true;
+    try {
+      void this.nativeWriter
+        .write(frame)
+        .catch(() => {})
+        .finally(() => {
+          frame.close();
+          this.writingFrame = false;
+          void invoke("ack_capture_frame").catch(() => {});
+        });
+      return true;
+    } catch {
+      frame.close();
+      this.writingFrame = false;
+      return false;
+    }
+  }
+
   getStream(): MediaStream | null {
     return this.stream;
   }
@@ -52,8 +75,8 @@ export class NativeCaptureBridge {
         }
 
         if ("contentHint" in videoTrack) {
-          // Avoid "motion" (aggressive downscaling) and "detail" on 60 FPS (15 FPS cap)
-          videoTrack.contentHint = config.fps >= 60 ? "" : "detail";
+          // Prioritize smooth frame pacing over static-text throttling
+          videoTrack.contentHint = "motion";
         }
         createdTracks.push(videoTrack);
 
@@ -71,6 +94,7 @@ export class NativeCaptureBridge {
         const channel = new Channel<ArrayBuffer>();
 
         channel.onmessage = (buffer) => {
+          let asyncAckHandled = false;
           try {
             if (buffer.byteLength <= 12) return;
             const view = new DataView(buffer);
@@ -85,11 +109,7 @@ export class NativeCaptureBridge {
               typeof VideoFrame !== "undefined" &&
               payload.byteLength === (width * height * 3) / 2
             ) {
-              if (this.writingFrame) {
-                void invoke("ack_capture_frame").catch(() => {});
-                return;
-              }
-              this.writingFrame = true;
+              if (this.writingFrame) return;
               const frame = new VideoFrame(payload, {
                 format: "I420",
                 codedWidth: width,
@@ -100,38 +120,20 @@ export class NativeCaptureBridge {
                   fullRange: false,
                 },
               });
-              void this.nativeWriter
-                .write(frame)
-                .catch(() => {})
-                .finally(() => {
-                  frame.close();
-                  this.writingFrame = false;
-                  void invoke("ack_capture_frame").catch(() => {});
-                });
+              asyncAckHandled = this.enqueueVideoFrame(frame);
               return;
             }
 
             if (fmt === 0 && payload.byteLength === width * height * 4) {
               if (this.nativeWriter && typeof VideoFrame !== "undefined") {
-                if (this.writingFrame) {
-                  void invoke("ack_capture_frame").catch(() => {});
-                  return;
-                }
-                this.writingFrame = true;
+                if (this.writingFrame) return;
                 const frame = new VideoFrame(payload, {
                   format: "RGBA",
                   codedWidth: width,
                   codedHeight: height,
                   timestamp: Math.round(performance.now() * 1000),
                 });
-                void this.nativeWriter
-                  .write(frame)
-                  .catch(() => {})
-                  .finally(() => {
-                    frame.close();
-                    this.writingFrame = false;
-                    void invoke("ack_capture_frame").catch(() => {});
-                  });
+                asyncAckHandled = this.enqueueVideoFrame(frame);
                 return;
               }
               if (this.nativeCanvas && this.nativeCanvasCtx) {
@@ -152,8 +154,11 @@ export class NativeCaptureBridge {
             }
           } catch {
             // Drop malformed frame without breaking capture channel
+          } finally {
+            if (!asyncAckHandled) {
+              void invoke("ack_capture_frame").catch(() => {});
+            }
           }
-          void invoke("ack_capture_frame").catch(() => {});
         };
 
         await invoke("start_native_capture", {
@@ -228,6 +233,9 @@ export class NativeCaptureBridge {
       if (!videoTrack) {
         for (const t of displayMedia.getTracks()) t.stop();
         return null;
+      }
+      if ("contentHint" in videoTrack) {
+        videoTrack.contentHint = "motion";
       }
       videoTrack.onended = () => {
         void this.stop();

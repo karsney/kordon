@@ -16,6 +16,15 @@ use tauri::ipc::{Channel, Response};
 use tauri::State;
 use xcap::{Monitor, Window};
 
+pub(crate) const MAX_IN_FLIGHT: u64 = 3;
+const STALE_ACK_TIMEOUT_MS: u64 = 120;
+static CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Returns whether native screen/window capture is currently active and not stopped.
+pub fn is_capture_active() -> bool {
+    CAPTURE_ACTIVE.load(Ordering::Acquire)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureSource {
@@ -34,6 +43,8 @@ pub struct CaptureControl {
     paused: Mutex<bool>,
     wake: Condvar,
     pending_acks: AtomicU64,
+    last_send_ms: AtomicU64,
+    created_at: Instant,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
@@ -44,11 +55,19 @@ impl CaptureControl {
             paused: Mutex::new(true),
             wake: Condvar::new(),
             pending_acks: AtomicU64::new(0),
+            last_send_ms: AtomicU64::new(0),
+            created_at: Instant::now(),
             thread: Mutex::new(None),
         }
     }
 
+    pub(crate) fn reset_pending_acks(&self) {
+        self.pending_acks.store(0, Ordering::Release);
+        self.last_send_ms.store(0, Ordering::Release);
+    }
+
     fn set_paused(&self, paused: bool) {
+        self.reset_pending_acks();
         if let Ok(mut g) = self.paused.lock() {
             *g = paused;
             self.wake.notify_all();
@@ -57,6 +76,7 @@ impl CaptureControl {
 
     fn stop_and_join(&self) {
         self.running.store(false, Ordering::SeqCst);
+        self.reset_pending_acks();
         self.set_paused(false);
         if let Ok(mut guard) = self.thread.lock() {
             if let Some(handle) = guard.take() {
@@ -82,12 +102,24 @@ impl CaptureControl {
         self.paused.lock().map(|g| *g).unwrap_or(false)
     }
 
-    pub(crate) fn pending_acks(&self) -> u64 {
-        self.pending_acks.load(Ordering::Relaxed)
+    /// Checks in-flight frame budget; resets stale acks after 120ms so capture never locks at 0 FPS.
+    pub(crate) fn can_send_frame(&self) -> bool {
+        if self.pending_acks.load(Ordering::Acquire) < MAX_IN_FLIGHT {
+            return true;
+        }
+        let last_ms = self.last_send_ms.load(Ordering::Acquire);
+        let now_ms = self.created_at.elapsed().as_millis() as u64;
+        if last_ms == 0 || now_ms.saturating_sub(last_ms) > STALE_ACK_TIMEOUT_MS {
+            self.reset_pending_acks();
+            return true;
+        }
+        false
     }
 
     pub(crate) fn increment_pending_acks(&self) {
-        self.pending_acks.fetch_add(1, Ordering::Relaxed);
+        let now_ms = (self.created_at.elapsed().as_millis() as u64).max(1);
+        self.last_send_ms.store(now_ms, Ordering::Release);
+        self.pending_acks.fetch_add(1, Ordering::AcqRel);
     }
 
     pub(crate) fn wait_while_paused(&self) {
@@ -216,6 +248,26 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
     .map_err(|e| format!("Failed to read capture sources: {e}"))?
 }
 
+pub(crate) fn compute_target_dims(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
+    if max_w > 0 && max_h > 0 {
+        // Match orientation so portrait displays (e.g. 1080x1920) keep native 1080x1920 at 1080p
+        let (bound_w, bound_h) = if src_h > src_w && max_w > max_h {
+            (max_h, max_w)
+        } else {
+            (max_w, max_h)
+        };
+        if src_w > bound_w || src_h > bound_h {
+            let scale_w = bound_w as f32 / src_w as f32;
+            let scale_h = bound_h as f32 / src_h as f32;
+            let scale = scale_w.min(scale_h);
+            let dst_w = ((src_w as f32 * scale).round() as u32).max(2) & !1;
+            let dst_h = ((src_h as f32 * scale).round() as u32).max(2) & !1;
+            return (dst_w, dst_h);
+        }
+    }
+    (src_w, src_h)
+}
+
 pub(crate) fn downscale_rgba_into<'a>(
     src_w: u32,
     src_h: u32,
@@ -233,34 +285,22 @@ pub(crate) fn downscale_rgba_into<'a>(
         return None;
     }
 
-    if max_w > 0 && max_h > 0 {
-        // Match orientation so portrait displays (e.g. 1080x1920) keep native 1080x1920 at 1080p
-        let (bound_w, bound_h) = if src_h > src_w && max_w > max_h {
-            (max_h, max_w)
-        } else {
-            (max_w, max_h)
-        };
-        if src_w > bound_w || src_h > bound_h {
-            let scale_w = bound_w as f32 / src_w as f32;
-            let scale_h = bound_h as f32 / src_h as f32;
-            let scale = scale_w.min(scale_h);
-            let dst_w = ((src_w as f32 * scale).round() as u32).max(2) & !1;
-            let dst_h = ((src_h as f32 * scale).round() as u32).max(2) & !1;
-            let dst_len = (dst_w as usize) * (dst_h as usize) * 4;
-            scratch.resize(dst_len, 0);
+    let (dst_w, dst_h) = compute_target_dims(src_w, src_h, max_w, max_h);
+    if dst_w != src_w || dst_h != src_h {
+        let dst_len = (dst_w as usize) * (dst_h as usize) * 4;
+        scratch.resize(dst_len, 0);
 
-            if let (Ok(src_img), Ok(mut dst_img)) = (
-                ImageRef::new(src_w, src_h, &raw[..expected_len], PixelType::U8x4),
-                Image::from_slice_u8(dst_w, dst_h, scratch.as_mut_slice(), PixelType::U8x4),
-            ) {
-                let opts = ResizeOptions::new()
-                    .resize_alg(ResizeAlg::Convolution(FirFilterType::Bilinear));
-                if resizer.resize(&src_img, &mut dst_img, Some(&opts)).is_ok() {
-                    return Some((dst_w, dst_h, scratch.as_slice()));
-                }
+        if let (Ok(src_img), Ok(mut dst_img)) = (
+            ImageRef::new(src_w, src_h, &raw[..expected_len], PixelType::U8x4),
+            Image::from_slice_u8(dst_w, dst_h, scratch.as_mut_slice(), PixelType::U8x4),
+        ) {
+            let opts = ResizeOptions::new()
+                .resize_alg(ResizeAlg::Convolution(FirFilterType::Bilinear));
+            if resizer.resize(&src_img, &mut dst_img, Some(&opts)).is_ok() {
+                return Some((dst_w, dst_h, scratch.as_slice()));
             }
-            return None;
         }
+        return None;
     }
 
     Some((src_w, src_h, &raw[..expected_len]))
@@ -308,28 +348,28 @@ pub(crate) fn encode_rgba_to_i420_packet(
         let u_row = &mut u_plane[row_pair * uv_w..(row_pair + 1) * uv_w];
         let v_row = &mut v_plane[row_pair * uv_w..(row_pair + 1) * uv_w];
 
-        for col_pair in 0..uv_w {
-            let x0 = col_pair * 2;
-            let x1 = x0 + 1;
-            let p00 = x0 * 4;
-            let p01 = x1 * 4;
+        for (((c0, c1), (y0, y1)), (u_dst, v_dst)) in r0
+            .chunks_exact(8)
+            .zip(r1.chunks_exact(8))
+            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2)))
+            .zip(u_row.iter_mut().zip(v_row.iter_mut()))
+        {
+            let (r00, g00, b00) = (c0[0] as i32, c0[1] as i32, c0[2] as i32);
+            let (r01, g01, b01) = (c0[4] as i32, c0[5] as i32, c0[6] as i32);
+            let (r10, g10, b10) = (c1[0] as i32, c1[1] as i32, c1[2] as i32);
+            let (r11, g11, b11) = (c1[4] as i32, c1[5] as i32, c1[6] as i32);
 
-            let (r00, g00, b00) = (r0[p00] as i32, r0[p00 + 1] as i32, r0[p00 + 2] as i32);
-            let (r01, g01, b01) = (r0[p01] as i32, r0[p01 + 1] as i32, r0[p01 + 2] as i32);
-            let (r10, g10, b10) = (r1[p00] as i32, r1[p00 + 1] as i32, r1[p00 + 2] as i32);
-            let (r11, g11, b11) = (r1[p01] as i32, r1[p01 + 1] as i32, r1[p01 + 2] as i32);
+            y0[0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
+            y0[1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
+            y1[0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
+            y1[1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
 
-            y_row0[x0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
-            y_row0[x1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
-            y_row1[x0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
-            y_row1[x1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
+            let r_sum = r00 + r01 + r10 + r11;
+            let g_sum = g00 + g01 + g10 + g11;
+            let b_sum = b00 + b01 + b10 + b11;
 
-            let r_avg = (r00 + r01 + r10 + r11 + 2) >> 2;
-            let g_avg = (g00 + g01 + g10 + g11 + 2) >> 2;
-            let b_avg = (b00 + b01 + b10 + b11 + 2) >> 2;
-
-            u_row[col_pair] = (((-38 * r_avg - 74 * g_avg + 112 * b_avg + 128) >> 8) + 128) as u8;
-            v_row[col_pair] = (((112 * r_avg - 94 * g_avg - 18 * b_avg + 128) >> 8) + 128) as u8;
+            *u_dst = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
+            *v_dst = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
         }
     }
 
@@ -347,6 +387,7 @@ pub fn start_native_capture(
     state: State<'_, SharedCapture>,
 ) -> Result<(), String> {
     stop_native_capture_inner(&state);
+    CAPTURE_ACTIVE.store(true, Ordering::Release);
 
     let control = Arc::new(CaptureControl::new());
     let thread_ctrl = control.clone();
@@ -395,7 +436,7 @@ pub fn start_native_capture(
                 }
             }
 
-            if thread_ctrl.pending_acks() >= 2 {
+            if !thread_ctrl.can_send_frame() {
                 std::thread::sleep(Duration::from_millis(4));
                 continue;
             }
@@ -449,6 +490,7 @@ pub fn start_native_capture(
                 std::thread::sleep(frame_interval - elapsed);
             }
         }
+        CAPTURE_ACTIVE.store(false, Ordering::Release);
     });
 
     if let Ok(mut guard) = control.thread.lock() {
@@ -474,16 +516,22 @@ pub fn set_capture_paused(paused: bool, state: State<'_, SharedCapture>) {
 pub fn ack_capture_frame(state: State<'_, SharedCapture>) {
     if let Ok(guard) = state.lock() {
         if let Some(ctrl) = guard.as_ref() {
-            let _ = ctrl
-                .pending_acks
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |v| {
-                    Some(v.saturating_sub(1))
-                });
+            if let Ok(prev) =
+                ctrl.pending_acks
+                    .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
+                        Some(v.saturating_sub(1))
+                    })
+            {
+                if prev <= 1 {
+                    ctrl.last_send_ms.store(0, Ordering::Release);
+                }
+            }
         }
     }
 }
 
 pub fn stop_native_capture_inner(state: &SharedCapture) {
+    CAPTURE_ACTIVE.store(false, Ordering::Release);
     let prev = state.lock().ok().and_then(|mut g| g.take());
     if let Some(ctrl) = prev {
         ctrl.stop_and_join();

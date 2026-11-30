@@ -6,7 +6,7 @@ mod game_activity;
 mod hdr_tonemap;
 mod hotkeys;
 #[cfg(target_os = "windows")]
-mod webview_setup;
+pub mod webview_setup;
 #[cfg(target_os = "windows")]
 mod wgc_capture;
 
@@ -76,6 +76,8 @@ fn show_main_window(app: &tauri::AppHandle) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    #[cfg(target_os = "windows")]
+    webview_setup::init_webview2_launch_args();
     let shared_hotkeys = create_shared_hotkeys();
     let shared_capture = create_shared_capture();
     let shared_audio_capture = create_shared_audio_capture();
@@ -160,7 +162,9 @@ pub fn run() {
                 webview_setup::configure_main_webview(&window);
                 if std::env::args().any(|a| a == "--minimized") {
                     let _ = window.hide();
-                    webview_setup::set_memory_target_low(&window, true);
+                    if !capture::is_capture_active() {
+                        webview_setup::set_memory_target_low(&window, true);
+                    }
                 }
             }
             Ok(())
@@ -175,8 +179,12 @@ pub fn run() {
                     let _ = window.emit("kordon://visibility", VisibilityPayload { visible: false });
                     #[cfg(target_os = "windows")]
                     if let Some(win) = window.app_handle().get_webview_window(window.label()) {
-                        webview_setup::set_memory_target_low(&win, true);
-                        webview_setup::trim_all_app_memory();
+                        if capture::is_capture_active() {
+                            webview_setup::set_memory_target_low(&win, false);
+                        } else {
+                            webview_setup::set_memory_target_low(&win, true);
+                            webview_setup::trim_all_app_memory();
+                        }
                     }
                 }
                 WindowEvent::Resized(_) => {
@@ -186,8 +194,12 @@ pub fn run() {
                         let _ = window.emit("kordon://visibility", VisibilityPayload { visible: false });
                         #[cfg(target_os = "windows")]
                         if let Some(win) = window.app_handle().get_webview_window(window.label()) {
-                            webview_setup::set_memory_target_low(&win, true);
-                            webview_setup::trim_all_app_memory();
+                            if capture::is_capture_active() {
+                                webview_setup::set_memory_target_low(&win, false);
+                            } else {
+                                webview_setup::set_memory_target_low(&win, true);
+                                webview_setup::trim_all_app_memory();
+                            }
                         }
                     } else if !minimized && prev {
                         #[cfg(target_os = "windows")]

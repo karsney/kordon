@@ -21,6 +21,16 @@ use windows_sys::Win32::System::Threading::{
 
 pub static WEBVIEW_BROWSER_PID: AtomicU32 = AtomicU32::new(0);
 
+pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-domain-reliability --renderer-process-limit=1 --disk-cache-size=10485760 --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-features=msEdgeSidebarV2,Translate,OptimizationHints,CalculateNativeWinOcclusion";
+
+/// Configures Chromium/WebView2 launch flags before WebView2 environment creation so
+/// background throttling and window occlusion do not throttle active WebRTC streams.
+pub fn init_webview2_launch_args() {
+    if std::env::var_os("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").is_none() {
+        std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", WEBVIEW2_BROWSER_ARGS);
+    }
+}
+
 /// Configures the native WebView2 instance on Windows to behave strictly like a native desktop app:
 /// disables browser context menus, browser shortcut keys, zoom, and status bar,
 /// and persistently allows microphone access.

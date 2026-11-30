@@ -20,8 +20,14 @@ export function preferMediaQualitySdp(
   maxBitrateMbps: number | null
 ): string {
   const maxKbps = maxBitrateMbps !== null ? Math.round(maxBitrateMbps * 1000) : null;
-  const startKbps = maxKbps !== null ? Math.min(maxKbps, 2000) : null;
-  const minKbps = startKbps !== null ? Math.min(startKbps, 800) : null;
+  const startKbps =
+    maxKbps !== null
+      ? Math.min(maxKbps, Math.max(2500, Math.round(maxKbps * 0.65)))
+      : null;
+  const minKbps =
+    maxKbps !== null && startKbps !== null
+      ? Math.min(startKbps, Math.max(1000, Math.round(maxKbps * 0.25)))
+      : null;
   const videoFmtpParams =
     maxKbps !== null
       ? `x-google-min-bitrate=${minKbps};x-google-start-bitrate=${startKbps};x-google-max-bitrate=${maxKbps}`
@@ -138,8 +144,7 @@ export async function applySenderBitrate(
 ): Promise<void> {
   try {
     const params = sender.getParameters();
-    // ADR-019: QualityScaler'ın 60 FPS'te 1080p'yi tekrar tekrar düşürmesini engelle.
-    params.degradationPreference = "maintain-resolution";
+    params.degradationPreference = "balanced";
     if (!params.encodings || params.encodings.length === 0) {
       params.encodings = [{}];
     }

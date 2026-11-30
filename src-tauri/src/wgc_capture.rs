@@ -1,4 +1,5 @@
-use std::sync::{atomic::Ordering, Arc};
+use std::sync::{atomic::Ordering, Arc, Condvar, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use fast_image_resize::Resizer;
@@ -17,7 +18,113 @@ use windows_capture::settings::{
 use windows_capture::window::Window as WgcWindow;
 
 use crate::capture::{downscale_rgba_into, encode_rgba_to_i420_packet, CaptureControl};
-use crate::hdr_tonemap::tonemap_rgba16f_to_rgba8;
+use crate::hdr_tonemap::tonemap_rgba16f_to_rgba8_scaled;
+
+struct CapturedRawFrame {
+    width: u32,
+    height: u32,
+    data: Vec<u8>,
+}
+
+struct MailboxState {
+    latest: Option<CapturedRawFrame>,
+    recycle: Option<Vec<u8>>,
+    closed: bool,
+}
+
+pub(crate) struct FrameMailbox {
+    state: Mutex<MailboxState>,
+    notify: Condvar,
+}
+
+impl FrameMailbox {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(MailboxState {
+                latest: None,
+                recycle: None,
+                closed: false,
+            }),
+            notify: Condvar::new(),
+        })
+    }
+
+    fn take_recycle(&self) -> Vec<u8> {
+        self.state
+            .lock()
+            .ok()
+            .and_then(|mut s| s.recycle.take())
+            .unwrap_or_default()
+    }
+
+    fn recycle_buffer(&self, mut buf: Vec<u8>) {
+        if let Ok(mut s) = self.state.lock() {
+            if !s.closed && s.recycle.is_none() {
+                buf.clear();
+                s.recycle = Some(buf);
+            }
+        }
+    }
+
+    fn push_latest(&self, frame: CapturedRawFrame) {
+        if let Ok(mut s) = self.state.lock() {
+            if s.closed {
+                return;
+            }
+            if let Some(prev) = s.latest.replace(frame) {
+                if s.recycle.is_none() {
+                    let mut old = prev.data;
+                    old.clear();
+                    s.recycle = Some(old);
+                }
+            }
+            self.notify.notify_one();
+        }
+    }
+
+    fn try_pop_latest(&self) -> Option<CapturedRawFrame> {
+        self.state.lock().ok().and_then(|mut s| s.latest.take())
+    }
+
+    fn pop_wait(&self) -> Option<CapturedRawFrame> {
+        let guard = self.state.lock().ok()?;
+        let mut s = self
+            .notify
+            .wait_while(guard, |st| st.latest.is_none() && !st.closed)
+            .ok()?;
+        if s.closed {
+            return None;
+        }
+        s.latest.take()
+    }
+
+    fn close(&self) {
+        if let Ok(mut s) = self.state.lock() {
+            s.closed = true;
+            s.latest = None;
+            s.recycle = None;
+            self.notify.notify_all();
+        }
+    }
+
+    fn is_closed(&self) -> bool {
+        self.state.lock().map(|s| s.closed).unwrap_or(true)
+    }
+}
+
+struct EncoderGuard {
+    mailbox: Arc<FrameMailbox>,
+    handle: Option<JoinHandle<()>>,
+}
+
+impl Drop for EncoderGuard {
+    fn drop(&mut self) {
+        self.mailbox.close();
+        if let Some(h) = self.handle.take() {
+            let _ = h.join();
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct WgcFlags {
@@ -29,29 +136,29 @@ pub struct WgcFlags {
     pub on_frame: Channel<Response>,
 }
 
+#[derive(Clone)]
+struct WgcHandlerFlags {
+    control: Arc<CaptureControl>,
+    frame_interval: Duration,
+    hdr_enabled: bool,
+    mailbox: Arc<FrameMailbox>,
+}
+
 struct WgcHandler {
-    flags: WgcFlags,
+    flags: WgcHandlerFlags,
     next_due: Option<Instant>,
-    resizer: Resizer,
     scratch: Vec<u8>,
-    tonemap_scratch: Vec<u8>,
-    resize_scratch: Vec<u8>,
-    packet_buf: Vec<u8>,
 }
 
 impl GraphicsCaptureApiHandler for WgcHandler {
-    type Flags = WgcFlags;
+    type Flags = WgcHandlerFlags;
     type Error = String;
 
     fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
         Ok(Self {
             flags: ctx.flags,
             next_due: None,
-            resizer: Resizer::new(),
             scratch: Vec::new(),
-            tonemap_scratch: Vec::new(),
-            resize_scratch: Vec::new(),
-            packet_buf: Vec::new(),
         })
     }
 
@@ -60,7 +167,10 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         frame: &mut Frame,
         capture_control: InternalCaptureControl,
     ) -> Result<(), Self::Error> {
-        if !self.flags.control.is_running() || self.flags.control.is_paused() {
+        if !self.flags.control.is_running()
+            || self.flags.control.is_paused()
+            || self.flags.mailbox.is_closed()
+        {
             capture_control.stop();
             return Ok(());
         }
@@ -80,9 +190,6 @@ impl GraphicsCaptureApiHandler for WgcHandler {
             }
             None => now + self.flags.frame_interval,
         };
-        if self.flags.control.pending_acks() >= 2 {
-            return Ok(());
-        }
 
         let buf = frame
             .buffer()
@@ -93,47 +200,82 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         if raw_slice.is_empty() {
             return Ok(());
         }
+        let mut raw_buf = self.flags.mailbox.take_recycle();
+        raw_buf.clear();
+        raw_buf.extend_from_slice(raw_slice);
 
-        let rgba_input: &[u8] = if let Some(white_scale) = self.flags.hdr_white_scale {
-            if !tonemap_rgba16f_to_rgba8(raw_slice, white_scale, &mut self.tonemap_scratch) {
-                return Ok(());
-            }
-            &self.tonemap_scratch
-        } else {
-            raw_slice
-        };
-
-        let Some((w, h, rgba_slice)) = downscale_rgba_into(
-            src_w,
-            src_h,
-            rgba_input,
-            self.flags.max_width,
-            self.flags.max_height,
-            &mut self.resizer,
-            &mut self.resize_scratch,
-        ) else {
-            return Ok(());
-        };
-
-        if !encode_rgba_to_i420_packet(w, h, rgba_slice, &mut self.packet_buf) {
-            return Ok(());
-        }
-
-        // Lock frame cadence to target interval without OS scheduling drift
         self.next_due = Some(next_due);
-        self.flags.control.increment_pending_acks();
-        if self
-            .flags
-            .on_frame
-            .send(Response::new(self.packet_buf.clone()))
-            .is_err()
-        {
-            self.flags.control.stop_running();
-            capture_control.stop();
-            return Ok(());
-        }
+        self.flags.mailbox.push_latest(CapturedRawFrame {
+            width: src_w,
+            height: src_h,
+            data: raw_buf,
+        });
 
         Ok(())
+    }
+}
+
+fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
+    let mut resizer = Resizer::new();
+    let mut tonemap_scratch = Vec::new();
+    let mut resize_scratch = Vec::new();
+    let mut packet_buf = Vec::new();
+
+    while let Some(mut frame) = mailbox.pop_wait() {
+        while !flags.control.can_send_frame() {
+            if !flags.control.is_running() || flags.control.is_paused() || mailbox.is_closed() {
+                mailbox.recycle_buffer(frame.data);
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+            if let Some(newer) = mailbox.try_pop_latest() {
+                mailbox.recycle_buffer(frame.data);
+                frame = newer;
+            }
+        }
+
+        if !flags.control.is_running() || flags.control.is_paused() {
+            mailbox.recycle_buffer(frame.data);
+            continue;
+        }
+
+        let encoded = if let Some(white_scale) = flags.hdr_white_scale {
+            if let Some((w, h)) = tonemap_rgba16f_to_rgba8_scaled(
+                frame.width,
+                frame.height,
+                &frame.data,
+                flags.max_width,
+                flags.max_height,
+                white_scale,
+                &mut tonemap_scratch,
+            ) {
+                encode_rgba_to_i420_packet(w, h, &tonemap_scratch, &mut packet_buf)
+            } else {
+                false
+            }
+        } else if let Some((w, h, rgba_slice)) = downscale_rgba_into(
+            frame.width,
+            frame.height,
+            &frame.data,
+            flags.max_width,
+            flags.max_height,
+            &mut resizer,
+            &mut resize_scratch,
+        ) {
+            encode_rgba_to_i420_packet(w, h, rgba_slice, &mut packet_buf)
+        } else {
+            false
+        };
+
+        mailbox.recycle_buffer(frame.data);
+
+        if encoded {
+            flags.control.increment_pending_acks();
+            if flags.on_frame.send(Response::new(packet_buf.clone())).is_err() {
+                flags.control.stop_running();
+                break;
+            }
+        }
     }
 }
 
@@ -164,12 +306,12 @@ fn find_wgc_window(source_id: u32) -> Result<WgcWindow, String> {
 fn start_with_border<T>(
     item: T,
     border: DrawBorderSettings,
-    flags: WgcFlags,
+    flags: WgcHandlerFlags,
 ) -> Result<WgcSessionControl<WgcHandler, String>, GraphicsCaptureApiError<String>>
 where
     T: TryInto<GraphicsCaptureItemType> + Clone + Send + 'static,
 {
-    let color_format = if flags.hdr_white_scale.is_some() {
+    let color_format = if flags.hdr_enabled {
         ColorFormat::Rgba16F
     } else {
         ColorFormat::Rgba8
@@ -190,7 +332,7 @@ where
 fn launch_wgc_session(
     source_id: u32,
     source_kind: &str,
-    flags: WgcFlags,
+    flags: WgcHandlerFlags,
 ) -> Result<WgcSessionControl<WgcHandler, String>, String> {
     if source_kind == "monitor" {
         let mon = find_wgc_monitor(source_id)?;
@@ -215,15 +357,32 @@ fn launch_wgc_session(
     }
 }
 
-/// Runs event-driven Windows Graphics Capture while unpaused; returns `Ok(true)` if handled cleanly
-/// (paused or stopped), or `Err(...)` if WGC is unsupported/failed so caller can fall back to xcap.
+/// Runs event-driven Windows Graphics Capture while unpaused; decouples `on_frame_arrived`
+/// from CPU encoding/IPC via a single-slot latest-frame mailbox and dedicated encoder thread.
 pub fn run_wgc_until_paused_or_stopped(
     source_id: u32,
     source_kind: &str,
     flags: WgcFlags,
 ) -> Result<(), String> {
     let ctrl = flags.control.clone();
-    let session = launch_wgc_session(source_id, source_kind, flags)?;
+    let mailbox = FrameMailbox::new();
+    let encoder_mailbox = mailbox.clone();
+    let handler_flags = WgcHandlerFlags {
+        control: flags.control.clone(),
+        frame_interval: flags.frame_interval,
+        hdr_enabled: flags.hdr_white_scale.is_some(),
+        mailbox: mailbox.clone(),
+    };
+    let encoder_handle = std::thread::Builder::new()
+        .name("kordon-wgc-encoder".to_string())
+        .spawn(move || run_encoder_loop(encoder_mailbox, flags))
+        .map_err(|e| format!("Failed to spawn WGC encoder thread: {e}"))?;
+    let _encoder_guard = EncoderGuard {
+        mailbox,
+        handle: Some(encoder_handle),
+    };
+
+    let session = launch_wgc_session(source_id, source_kind, handler_flags)?;
 
     // Wait cleanly on Condvar while session runs; stops immediately on pause/stop or window close.
     while ctrl.is_running() && !ctrl.is_paused() && !session.is_finished() {
@@ -232,9 +391,7 @@ pub fn run_wgc_until_paused_or_stopped(
 
     let _ = session.stop();
 
-    // Verify no stale paused/running flags keep pending_acks stuck after session closes
     if ctrl.running_state().load(Ordering::Relaxed) && !ctrl.is_paused() {
-        // Window may have been closed/recreated; caller decides fallback or retry
         return Err("WGC session closed unexpectedly".to_string());
     }
     Ok(())

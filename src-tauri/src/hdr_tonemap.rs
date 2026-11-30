@@ -2,6 +2,9 @@ use std::sync::OnceLock;
 
 /// Precomputed IEEE-754 binary16 (f16) bits -> f32 lookup table (65,536 entries).
 static F16_LUT: OnceLock<Vec<f32>> = OnceLock::new();
+/// Precomputed linear [0, 1] -> sRGB u8 lookup table (8,192 entries, <= 1 LSB error).
+const SRGB_LUT_LEN: usize = 8192;
+static SRGB_LUT: OnceLock<Vec<u8>> = OnceLock::new();
 
 fn f16_bits_to_f32(bits: u16) -> f32 {
     let sign = ((bits >> 15) & 1) as u32;
@@ -33,15 +36,28 @@ fn f16_lut() -> &'static [f32] {
     F16_LUT.get_or_init(|| (0..=65535u16).map(f16_bits_to_f32).collect())
 }
 
+fn srgb_lut() -> &'static [u8] {
+    SRGB_LUT.get_or_init(|| {
+        let max_idx = (SRGB_LUT_LEN - 1) as f32;
+        (0..SRGB_LUT_LEN)
+            .map(|i| {
+                let c = i as f32 / max_idx;
+                let srgb = if c <= 0.0031308 {
+                    c * 12.92
+                } else {
+                    1.055 * c.powf(1.0 / 2.4) - 0.055
+                };
+                (srgb * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+            })
+            .collect()
+    })
+}
+
 #[inline]
-fn linear_to_srgb_u8(linear: f32) -> u8 {
+fn linear_to_srgb_u8(linear: f32, srgb: &[u8]) -> u8 {
     let c = linear.clamp(0.0, 1.0);
-    let srgb = if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    };
-    (srgb * 255.0 + 0.5).clamp(0.0, 255.0) as u8
+    let idx = (c * (SRGB_LUT_LEN - 1) as f32 + 0.5) as usize;
+    srgb[idx]
 }
 
 /// Narkowicz ACES filmic curve compressing HDR headroom cleanly without clipping highlights.
@@ -49,6 +65,48 @@ fn linear_to_srgb_u8(linear: f32) -> u8 {
 fn aces_filmic(x: f32) -> f32 {
     let v = x.max(0.0);
     ((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)).clamp(0.0, 1.0)
+}
+
+#[inline]
+fn read_linear_rgb(src: &[u8], off: usize, lut: &[f32], inv_scale: f32) -> (f32, f32, f32) {
+    let r = lut[u16::from_le_bytes([src[off], src[off + 1]]) as usize] * inv_scale;
+    let g = lut[u16::from_le_bytes([src[off + 2], src[off + 3]]) as usize] * inv_scale;
+    let b = lut[u16::from_le_bytes([src[off + 4], src[off + 5]]) as usize] * inv_scale;
+    (
+        if r.is_finite() && r > 0.0 { r } else { 0.0 },
+        if g.is_finite() && g > 0.0 { g } else { 0.0 },
+        if b.is_finite() && b > 0.0 { b } else { 0.0 },
+    )
+}
+
+#[inline]
+fn tonemap_pixel(r: f32, g: f32, b: f32, exposure: f32, srgb: &[u8]) -> [u8; 4] {
+    let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    let (ro, go, bo) = if lum > 1e-5 {
+        let mapped_lum = aces_filmic(lum * exposure);
+        let scale = mapped_lum / lum;
+        let mut rs = r * scale;
+        let mut gs = g * scale;
+        let mut bs = b * scale;
+        // Desaturate gently if any primary exceeds 1.0 rather than clipping hues
+        let max_c = rs.max(gs).max(bs);
+        if max_c > 1.0 {
+            let mix = ((max_c - 1.0) / max_c).clamp(0.0, 0.85);
+            rs = (rs / max_c) * (1.0 - mix) + mapped_lum * mix;
+            gs = (gs / max_c) * (1.0 - mix) + mapped_lum * mix;
+            bs = (bs / max_c) * (1.0 - mix) + mapped_lum * mix;
+        }
+        (rs, gs, bs)
+    } else {
+        (0.0, 0.0, 0.0)
+    };
+
+    [
+        linear_to_srgb_u8(ro, srgb),
+        linear_to_srgb_u8(go, srgb),
+        linear_to_srgb_u8(bo, srgb),
+        255,
+    ]
 }
 
 fn sample_peak_luminance(src: &[u8], lut: &[f32], inv_scale: f32) -> f32 {
@@ -89,6 +147,7 @@ pub fn tonemap_rgba16f_to_rgba8(src: &[u8], white_scale: f32, out: &mut Vec<u8>)
         return false;
     }
     let lut = f16_lut();
+    let srgb = srgb_lut();
     let inv_scale = 1.0 / white_scale.max(0.8);
     let avg_hi = sample_peak_luminance(src, lut, inv_scale);
     let exposure = 0.85 / (1.0 + 0.22 * (avg_hi - 1.6).clamp(0.0, 4.0));
@@ -96,42 +155,90 @@ pub fn tonemap_rgba16f_to_rgba8(src: &[u8], white_scale: f32, out: &mut Vec<u8>)
     let pixel_count = src.len() / 8;
     out.resize(pixel_count * 4, 255);
 
-    for (i, chunk) in src.chunks_exact(8).enumerate() {
-        let r_raw = lut[u16::from_le_bytes([chunk[0], chunk[1]]) as usize] * inv_scale;
-        let g_raw = lut[u16::from_le_bytes([chunk[2], chunk[3]]) as usize] * inv_scale;
-        let b_raw = lut[u16::from_le_bytes([chunk[4], chunk[5]]) as usize] * inv_scale;
-
-        let r = if r_raw.is_finite() && r_raw > 0.0 { r_raw } else { 0.0 };
-        let g = if g_raw.is_finite() && g_raw > 0.0 { g_raw } else { 0.0 };
-        let b = if b_raw.is_finite() && b_raw > 0.0 { b_raw } else { 0.0 };
-
-        let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        let (ro, go, bo) = if lum > 1e-5 {
-            let mapped_lum = aces_filmic(lum * exposure);
-            let scale = mapped_lum / lum;
-            let mut rs = r * scale;
-            let mut gs = g * scale;
-            let mut bs = b * scale;
-            // Desaturate gently if any primary exceeds 1.0 rather than clipping hues
-            let max_c = rs.max(gs).max(bs);
-            if max_c > 1.0 {
-                let mix = ((max_c - 1.0) / max_c).clamp(0.0, 0.85);
-                rs = (rs / max_c) * (1.0 - mix) + mapped_lum * mix;
-                gs = (gs / max_c) * (1.0 - mix) + mapped_lum * mix;
-                bs = (bs / max_c) * (1.0 - mix) + mapped_lum * mix;
-            }
-            (rs, gs, bs)
-        } else {
-            (0.0, 0.0, 0.0)
-        };
-
-        let dst = &mut out[i * 4..i * 4 + 4];
-        dst[0] = linear_to_srgb_u8(ro);
-        dst[1] = linear_to_srgb_u8(go);
-        dst[2] = linear_to_srgb_u8(bo);
-        dst[3] = 255;
+    for (chunk, dst) in src.chunks_exact(8).zip(out.chunks_exact_mut(4)) {
+        let (r, g, b) = read_linear_rgb(chunk, 0, lut, inv_scale);
+        dst.copy_from_slice(&tonemap_pixel(r, g, b, exposure, srgb));
     }
     true
+}
+
+/// Downscales `Rgba16F` in linear space directly to the target `(dst_w, dst_h)` dimensions
+/// before tonemapping so full-resolution HDR buffers are never tonemapped and resized twice.
+pub fn tonemap_rgba16f_to_rgba8_scaled(
+    src_w: u32,
+    src_h: u32,
+    src: &[u8],
+    max_w: u32,
+    max_h: u32,
+    white_scale: f32,
+    out: &mut Vec<u8>,
+) -> Option<(u32, u32)> {
+    if src_w < 2 || src_h < 2 {
+        return None;
+    }
+    let expected_len = (src_w as usize) * (src_h as usize) * 8;
+    if src.len() < expected_len {
+        return None;
+    }
+    let src_slice = &src[..expected_len];
+    let (dst_w, dst_h) = crate::capture::compute_target_dims(src_w, src_h, max_w, max_h);
+    if dst_w == src_w && dst_h == src_h {
+        if tonemap_rgba16f_to_rgba8(src_slice, white_scale, out) {
+            return Some((dst_w, dst_h));
+        }
+        return None;
+    }
+
+    let lut = f16_lut();
+    let srgb = srgb_lut();
+    let inv_scale = 1.0 / white_scale.max(0.8);
+    let avg_hi = sample_peak_luminance(src_slice, lut, inv_scale);
+    let exposure = 0.85 / (1.0 + 0.22 * (avg_hi - 1.6).clamp(0.0, 4.0));
+
+    let src_w_usize = src_w as usize;
+    let src_h_usize = src_h as usize;
+    let dst_w_usize = dst_w as usize;
+    let dst_h_usize = dst_h as usize;
+    let src_stride = src_w_usize * 8;
+    let scale_x = src_w as f32 / dst_w as f32;
+    let scale_y = src_h as f32 / dst_h as f32;
+    let max_sx = (src_w_usize - 1) as f32;
+    let max_sy = (src_h_usize - 1) as f32;
+
+    let x_taps: Vec<(usize, usize, f32)> = (0..dst_w_usize)
+        .map(|dx| {
+            let sx = ((dx as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx);
+            let x0 = sx as usize;
+            let x1 = (x0 + 1).min(src_w_usize - 1);
+            (x0 * 8, x1 * 8, sx - x0 as f32)
+        })
+        .collect();
+
+    out.resize(dst_w_usize * dst_h_usize * 4, 255);
+    for (dy, dst_row) in out.chunks_exact_mut(dst_w_usize * 4).enumerate() {
+        let sy = ((dy as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy);
+        let y0 = sy as usize;
+        let y1 = (y0 + 1).min(src_h_usize - 1);
+        let wy = sy - y0 as f32;
+        let wy0 = 1.0 - wy;
+        let row0 = &src_slice[y0 * src_stride..(y0 + 1) * src_stride];
+        let row1 = &src_slice[y1 * src_stride..(y1 + 1) * src_stride];
+
+        for (&(x0_off, x1_off, wx), dst_px) in x_taps.iter().zip(dst_row.chunks_exact_mut(4)) {
+            let wx0 = 1.0 - wx;
+            let (r00, g00, b00) = read_linear_rgb(row0, x0_off, lut, inv_scale);
+            let (r01, g01, b01) = read_linear_rgb(row0, x1_off, lut, inv_scale);
+            let (r10, g10, b10) = read_linear_rgb(row1, x0_off, lut, inv_scale);
+            let (r11, g11, b11) = read_linear_rgb(row1, x1_off, lut, inv_scale);
+
+            let r = (r00 * wx0 + r01 * wx) * wy0 + (r10 * wx0 + r11 * wx) * wy;
+            let g = (g00 * wx0 + g01 * wx) * wy0 + (g10 * wx0 + g11 * wx) * wy;
+            let b = (b00 * wx0 + b01 * wx) * wy0 + (b10 * wx0 + b11 * wx) * wy;
+            dst_px.copy_from_slice(&tonemap_pixel(r, g, b, exposure, srgb));
+        }
+    }
+
+    Some((dst_w, dst_h))
 }
 
 #[cfg(target_os = "windows")]
@@ -254,4 +361,66 @@ pub fn detect_hdr_for_source(source_id: u32, source_kind: &str) -> Option<f32> {
 #[cfg(not(target_os = "windows"))]
 pub fn detect_hdr_for_source(_source_id: u32, _source_kind: &str) -> Option<f32> {
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn f32_to_f16_bits(val: f32) -> u16 {
+        let b = val.to_bits();
+        let sign = ((b >> 16) & 0x8000) as u16;
+        let exp = ((b >> 23) & 0xff) as i32 - 127 + 15;
+        let mant = (b & 0x007f_ffff) >> 13;
+        if exp <= 0 {
+            sign
+        } else if exp >= 31 {
+            sign | 0x7c00
+        } else {
+            sign | ((exp as u16) << 10) | (mant as u16)
+        }
+    }
+
+    fn make_rgba16f(pixels: &[(f32, f32, f32)]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(pixels.len() * 8);
+        let one = f32_to_f16_bits(1.0).to_le_bytes();
+        for &(r, g, b) in pixels {
+            out.extend_from_slice(&f32_to_f16_bits(r).to_le_bytes());
+            out.extend_from_slice(&f32_to_f16_bits(g).to_le_bytes());
+            out.extend_from_slice(&f32_to_f16_bits(b).to_le_bytes());
+            out.extend_from_slice(&one);
+        }
+        out
+    }
+
+    #[test]
+    fn srgb_lut_matches_powf_within_one_lsb() {
+        let srgb = srgb_lut();
+        for step in 0..=1000 {
+            let c = step as f32 / 1000.0;
+            let exact = if c <= 0.0031308 {
+                c * 12.92
+            } else {
+                1.055 * c.powf(1.0 / 2.4) - 0.055
+            };
+            let exact_u8 = (exact * 255.0 + 0.5).clamp(0.0, 255.0) as u8;
+            let lut_u8 = linear_to_srgb_u8(c, srgb);
+            assert!(
+                lut_u8.abs_diff(exact_u8) <= 1,
+                "c={c}: lut={lut_u8} exact={exact_u8}"
+            );
+        }
+    }
+
+    #[test]
+    fn scaled_tonemap_downscales_and_matches_uniform_color() {
+        let src = make_rgba16f(&[(2.0, 1.0, 0.5); 16]);
+        let mut full = Vec::new();
+        assert!(tonemap_rgba16f_to_rgba8(&src, 2.0, &mut full));
+        let mut scaled = Vec::new();
+        let dims = tonemap_rgba16f_to_rgba8_scaled(4, 4, &src, 2, 2, 2.0, &mut scaled);
+        assert_eq!(dims, Some((2, 2)));
+        assert_eq!(scaled.len(), 2 * 2 * 4);
+        assert_eq!(&scaled[0..4], &full[0..4]);
+    }
 }
