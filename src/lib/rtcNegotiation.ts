@@ -6,11 +6,14 @@ export interface NegotiableSession {
   pc: RTCPeerConnection;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  pendingNegotiation?: boolean;
   pendingIce: RTCIceCandidateInit[];
   expectedScreenStreamId: string | null;
   voiceStreamId: string | null;
   /** Son yerel teklifin gönderildiği an; yanıtsız kalan teklifi yakalamak için. */
   localOfferAt?: number;
+  /** Ertelenen pazarlığı stable duruma dönünce tetikler. */
+  runNegotiation?: () => void;
 }
 
 export type SignalResult = "ok" | "ignored" | "stale" | "sdp-failed";
@@ -251,6 +254,14 @@ export async function handleSessionSignal(
       } catch {
         // Kullanılamayan kuyruk adayı: yok say, kalanları işlemeye devam et.
       }
+    }
+    if (
+      pc.signalingState === "stable" &&
+      session.pendingNegotiation &&
+      !session.makingOffer
+    ) {
+      session.pendingNegotiation = false;
+      session.runNegotiation?.();
     }
     return "ok";
   }

@@ -14,6 +14,7 @@ import {
 } from "./rtcTracks";
 
 export interface PeerSession extends NegotiableSession {
+  pendingNegotiation: boolean;
   voiceSender: RTCRtpSender | null;
   screenVideoSender: RTCRtpSender | null;
   screenAudioSender: RTCRtpSender | null;
@@ -68,7 +69,7 @@ export function createPeerSession(
   });
 
   const session: PeerSession = {
-    peerId, pc, makingOffer: false, ignoreOffer: false, pendingIce: [],
+    peerId, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
     expectedScreenStreamId: null, voiceStreamId: null,
     voiceSender: null, screenVideoSender: null, screenAudioSender: null,
     audioNodes: null, remoteVideoStream: null,
@@ -91,13 +92,22 @@ export function createPeerSession(
     }, OFFER_ANSWER_TIMEOUT_MS);
   };
 
-  pc.onnegotiationneeded = async () => {
-    if (pc.signalingState !== "stable") return;
+  const runNegotiation = async () => {
+    if (pc.signalingState === "closed") return;
+    if (session.makingOffer || pc.signalingState !== "stable") {
+      session.pendingNegotiation = true;
+      return;
+    }
+    session.pendingNegotiation = false;
     try {
       session.makingOffer = true;
       const offer = await pc.createOffer();
       if (offer.sdp) {
         offer.sdp = preferMediaQualitySdp(offer.sdp, deps.screenConfig()?.bitrateMbps ?? null);
+      }
+      if (pc.signalingState !== "stable") {
+        session.pendingNegotiation = true;
+        return;
       }
       await pc.setLocalDescription(offer);
       if (pc.localDescription) {
@@ -113,6 +123,22 @@ export function createPeerSession(
       // Geçici pazarlık hatası; sonraki gerçek değişiklikte yeniden denenir.
     } finally {
       session.makingOffer = false;
+      if (session.pendingNegotiation && pc.signalingState === "stable") {
+        session.pendingNegotiation = false;
+        queueMicrotask(() => { void runNegotiation(); });
+      }
+    }
+  };
+  session.runNegotiation = () => { void runNegotiation(); };
+
+  pc.onnegotiationneeded = () => {
+    void runNegotiation();
+  };
+
+  pc.onsignalingstatechange = () => {
+    if (pc.signalingState === "stable" && session.pendingNegotiation && !session.makingOffer) {
+      session.pendingNegotiation = false;
+      void runNegotiation();
     }
   };
 
@@ -197,7 +223,7 @@ export function createPeerSession(
     }
 
     if (track.kind !== "audio") return;
-    if (isScreenAudioTrack(track, stream, session.expectedScreenStreamId, session.voiceStreamId)) {
+    if (isScreenAudioTrack(track, stream, session.expectedScreenStreamId)) {
       const attach = () => {
         const next = attachInboundVideoTracks(session.remoteVideoStream, [track]);
         session.remoteVideoStream = next.stream;
@@ -215,9 +241,12 @@ export function createPeerSession(
     }
 
     // Sesli sohbet izi: yeniden pazarlık sonrası yeni bir akış kimliğiyle
-    // gelebilir; ses düğümlerini her zaman tazele.
+    // gelebilir; eski ses düğümlerini temizce kapatıp yenisini kur.
     session.voiceStreamId = stream.id;
-    if (session.audioNodes) destroyPeerAudioNodes(session.audioNodes);
+    if (session.audioNodes) {
+      destroyPeerAudioNodes(session.audioNodes);
+      session.audioNodes = null;
+    }
     session.audioNodes = createPeerAudioNodes(
       stream,
       deps.peerVolume(peerId),
@@ -324,10 +353,13 @@ export function closePeerSession(session: PeerSession): void {
   session.iceRecoveryTimer = clearTimer(session.iceRecoveryTimer);
   session.offerTimer = clearTimer(session.offerTimer);
   session.pc.onnegotiationneeded = null;
+  session.pc.onsignalingstatechange = null;
   session.pc.onicecandidate = null;
   session.pc.onconnectionstatechange = null;
   session.pc.oniceconnectionstatechange = null;
   session.pc.ontrack = null;
+  session.pendingNegotiation = false;
+  session.runNegotiation = undefined;
   session.pendingIce = [];
   if (session.remoteVideoStream) {
     for (const track of session.remoteVideoStream.getTracks()) track.onended = null;

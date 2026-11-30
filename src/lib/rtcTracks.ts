@@ -1,30 +1,22 @@
 /**
  * Uzak eşin medya izlerini sınıflandırma ve yerel video kopyası yardımcıları.
  *
- * Kordon tek bir PeerConnection içinde üç akış taşır: mikrofon sesi (sesli sohbet),
- * ekran videosu ve ekran sesi. `ontrack` olayı m-line sırasına bağlıdır; bu yüzden
- * "hatırlanan ses akışı kimliği"ne dayalı tamamlayıcı mantık, yeniden pazarlık
- * (renegotiation) veya eş PeerConnection değişimi sonrası yeni akış kimliğini
- * yanlışlıkla "ekran sesi" sayabiliyordu. Bu modül sınıflandırmayı gönderen
- * tarafın ilan ettiği ekran akış kimliğine ve akışın video içerip içermediğine
- * bağlar; böylece ses ve yayın birbirinden bağımsız değerlendirilir.
+ * Kordon tek bir PeerConnection içinde üç akış taşır: mikrofon sesi,
+ * ekran videosu ve ekran sesi. `ontrack` olayı m-line sırasına bağlıdır; bu
+ * yüzden yeniden pazarlık veya eş değişimi sonrası gelen yeni ses akışı
+ * kimliği hiçbir zaman ekran sesi sayılmamalıdır. Sınıflandırma yalnızca
+ * gönderen tarafın ilan ettiği ekran akış kimliğine ve akışın video izi
+ * taşımasına bağlanır.
  */
 
 export function isScreenAudioTrack(
   track: MediaStreamTrack,
   stream: MediaStream,
-  expectedScreenStreamId: string | null,
-  knownVoiceStreamId: string | null
+  expectedScreenStreamId: string | null
 ): boolean {
   if (track.kind !== "audio") return false;
-  // Ekran akışı her zaman bir video iziyle birlikte gelir; mikrofon akışı gelmez.
   if (stream.getVideoTracks().length > 0) return true;
-  // Gönderen taraf ekran akışı kimliğini ilan ettiyse tek doğru ölçüt odur.
-  // (Yeniden pazarlıkta ses akışı yeni bir kimlik alabilir; bu, sesi ekran
-  // sesi saymak için bir neden değildir.)
-  if (expectedScreenStreamId !== null) return stream.id === expectedScreenStreamId;
-  // Eski oturumlarda (ekran kimliği henüz ilan edilmemişse) geriye dönük davranış.
-  return knownVoiceStreamId !== null && stream.id !== knownVoiceStreamId;
+  return expectedScreenStreamId !== null && stream.id === expectedScreenStreamId;
 }
 
 /** Yeniden izlemeye dönüldüğünde, zaten akan alıcı video izlerini toplar. */

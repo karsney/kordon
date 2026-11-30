@@ -1,0 +1,346 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+const audioStats = { created: 0, closed: 0, paused: 0 };
+
+class FakeAudioEl {
+  muted = false;
+  autoplay = false;
+  srcObject = null;
+  play() {
+    return Promise.resolve();
+  }
+  pause() {
+    audioStats.paused += 1;
+  }
+  setSinkId() {
+    return Promise.resolve();
+  }
+}
+
+class FakeAudioContext {
+  constructor() {
+    audioStats.created += 1;
+  }
+  resume() {
+    return Promise.resolve();
+  }
+  createMediaStreamSource() {
+    return { connect() {} };
+  }
+  createGain() {
+    return { gain: { value: 1 }, connect() {} };
+  }
+  createAnalyser() {
+    return { fftSize: 128, frequencyBinCount: 64, getByteTimeDomainData() {}, connect() {} };
+  }
+  createMediaStreamDestination() {
+    return { stream: { id: "dest-stream" } };
+  }
+  close() {
+    audioStats.closed += 1;
+    return Promise.resolve();
+  }
+}
+
+class FakeMediaStream {
+  constructor(tracks = [], id = `stream-${Math.random().toString(36).slice(2, 8)}`) {
+    this.id = id;
+    this._tracks = [...tracks];
+  }
+  getTracks() {
+    return [...this._tracks];
+  }
+  getVideoTracks() {
+    return this._tracks.filter((t) => t.kind === "video");
+  }
+  getAudioTracks() {
+    return this._tracks.filter((t) => t.kind === "audio");
+  }
+  addTrack(track) {
+    if (!this._tracks.includes(track)) this._tracks.push(track);
+  }
+  removeTrack(track) {
+    this._tracks = this._tracks.filter((t) => t !== track);
+  }
+}
+
+class FakeRTCPeerConnection {
+  static nextOfferSdp = "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n";
+  signalingState = "stable";
+  connectionState = "new";
+  iceConnectionState = "new";
+  localDescription = null;
+  remoteDescription = null;
+  onnegotiationneeded = null;
+  onsignalingstatechange = null;
+  onicecandidate = null;
+  onconnectionstatechange = null;
+  oniceconnectionstatechange = null;
+  ontrack = null;
+  offersCreated = 0;
+
+  async createOffer() {
+    this.offersCreated += 1;
+    return { type: "offer", sdp: FakeRTCPeerConnection.nextOfferSdp };
+  }
+  async createAnswer() {
+    return { type: "answer", sdp: FakeRTCPeerConnection.nextOfferSdp };
+  }
+  async setLocalDescription(desc) {
+    this.localDescription = desc;
+    this.signalingState = desc.type === "offer" ? "have-local-offer" : "stable";
+  }
+  async setRemoteDescription(desc) {
+    this.remoteDescription = desc;
+    this.signalingState = desc.type === "offer" ? "have-remote-offer" : "stable";
+  }
+  async addIceCandidate() {}
+  getTransceivers() {
+    return [];
+  }
+  getReceivers() {
+    return [];
+  }
+  addTrack() {
+    return { getParameters: () => ({}), setParameters: async () => {} };
+  }
+  close() {
+    this.signalingState = "closed";
+  }
+}
+
+globalThis.window = globalThis;
+globalThis.localStorage = {
+  getItem: () => null,
+  setItem: () => {},
+  removeItem: () => {},
+  clear: () => {},
+};
+globalThis.Audio = FakeAudioEl;
+globalThis.AudioContext = FakeAudioContext;
+globalThis.MediaStream = FakeMediaStream;
+globalThis.RTCPeerConnection = FakeRTCPeerConnection;
+globalThis.RTCRtpSender = { getCapabilities: () => null };
+globalThis.RTCSessionDescription = class {
+  constructor(init) {
+    Object.assign(this, init);
+  }
+};
+globalThis.RTCIceCandidate = class {
+  constructor(init) {
+    Object.assign(this, init);
+  }
+};
+
+const { outputFiles } = await build({
+  stdin: {
+    contents: [
+      'export { isScreenAudioTrack } from "./src/lib/rtcTracks.ts";',
+      'export { createPeerSession, closePeerSession } from "./src/lib/rtcPeerSession.ts";',
+      'export { handleSessionSignal } from "./src/lib/rtcNegotiation.ts";',
+      'export { handlePeerJoined, handlePeerResumed } from "./src/lib/sessionPeerHandlers.ts";',
+      'export { DEFAULT_SETTINGS } from "./src/lib/storage.ts";',
+    ].join("\n"),
+    resolveDir: rootDir,
+  },
+  bundle: true,
+  format: "esm",
+  write: false,
+  logLevel: "silent",
+  define: {
+    "import.meta.env": "{}",
+  },
+});
+
+const {
+  isScreenAudioTrack,
+  createPeerSession,
+  closePeerSession,
+  handleSessionSignal,
+  handlePeerJoined,
+  handlePeerResumed,
+  DEFAULT_SETTINGS,
+} = await import(
+  "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
+);
+
+function makeTrack(kind, id = `${kind}-1`) {
+  return { kind, id, onunmute: null, onended: null };
+}
+
+test("isScreenAudioTrack routes reconnected voice streams and screen audio accurately", () => {
+  const audioTrack = makeTrack("audio", "a1");
+  const videoTrack = makeTrack("video", "v1");
+
+  // 1. Reconnecting peer with expectedScreenStreamId === null and a new stream.id must remain voice audio.
+  const reconnectedVoiceStream = new FakeMediaStream([audioTrack], "voice-stream-new");
+  assert.equal(isScreenAudioTrack(audioTrack, reconnectedVoiceStream, null), false);
+
+  // 2. Active screen share where stream.id matches expectedScreenStreamId is screen audio.
+  const matchedScreenStream = new FakeMediaStream([audioTrack], "screen-stream-42");
+  assert.equal(isScreenAudioTrack(audioTrack, matchedScreenStream, "screen-stream-42"), true);
+
+  // 3. During active screen share, a mic stream with a different stream.id is voice audio.
+  const micDuringScreenStream = new FakeMediaStream([audioTrack], "voice-stream-99");
+  assert.equal(isScreenAudioTrack(audioTrack, micDuringScreenStream, "screen-stream-42"), false);
+
+  // 4. Stream carrying a video track is always treated as screen audio.
+  const combinedScreenStream = new FakeMediaStream([videoTrack, audioTrack], "any-stream-id");
+  assert.equal(isScreenAudioTrack(audioTrack, combinedScreenStream, null), true);
+
+  // Video track itself is never classified as screen audio.
+  assert.equal(isScreenAudioTrack(videoTrack, combinedScreenStream, "any-stream-id"), false);
+});
+
+test("ontrack updates voiceStreamId and disposes prior audioNodes on stream change", () => {
+  audioStats.created = 0;
+  audioStats.closed = 0;
+  audioStats.paused = 0;
+
+  const session = createPeerSession("peer-b", {
+    localClientId: () => "peer-a",
+    iceServers: () => [],
+    screenConfig: () => null,
+    localScreenStreamId: () => null,
+    settings: () => DEFAULT_SETTINGS,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    micTrack: () => null,
+    micStream: () => null,
+    sendSignal: () => {},
+    emitRemoteStreams: () => {},
+    onRecover: () => {},
+    onConnectionIssue: () => {},
+  });
+
+  try {
+    const t1 = makeTrack("audio", "mic-1");
+    const s1 = new FakeMediaStream([t1], "voice-old");
+    session.pc.ontrack({ track: t1, streams: [s1] });
+    assert.equal(session.voiceStreamId, "voice-old");
+    assert.ok(session.audioNodes);
+    assert.equal(audioStats.created, 1);
+    assert.equal(audioStats.closed, 0);
+
+    // Remote peer reconnects with a brand new voice MediaStream.id while not screen sharing.
+    session.expectedScreenStreamId = null;
+    const t2 = makeTrack("audio", "mic-2");
+    const s2 = new FakeMediaStream([t2], "voice-new");
+    session.pc.ontrack({ track: t2, streams: [s2] });
+    assert.equal(session.voiceStreamId, "voice-new");
+    assert.equal(session.remoteVideoStream, null);
+    assert.equal(audioStats.created, 2);
+    assert.equal(audioStats.closed, 1);
+    assert.equal(audioStats.paused, 2);
+  } finally {
+    closePeerSession(session);
+  }
+});
+
+test("dropped onnegotiationneeded sets pendingNegotiation and flushes when stable", async () => {
+  const sentSignals = [];
+  const session = createPeerSession("peer-b", {
+    localClientId: () => "peer-a",
+    iceServers: () => [],
+    screenConfig: () => null,
+    localScreenStreamId: () => null,
+    settings: () => DEFAULT_SETTINGS,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    micTrack: () => null,
+    micStream: () => null,
+    sendSignal: (_peerId, payload) => sentSignals.push(payload),
+    emitRemoteStreams: () => {},
+    onRecover: () => {},
+    onConnectionIssue: () => {},
+  });
+
+  try {
+    // Signaling is non-stable when negotiationneeded triggers: must queue instead of dropping.
+    session.pc.signalingState = "have-local-offer";
+    session.pc.onnegotiationneeded();
+    assert.equal(session.pendingNegotiation, true);
+    assert.equal(sentSignals.length, 0);
+
+    // Returning to stable via remote answer flushes pendingNegotiation and sends a fresh offer.
+    const result = await handleSessionSignal(
+      "peer-a",
+      session,
+      { kind: "answer", sdp: { type: "answer", sdp: FakeRTCPeerConnection.nextOfferSdp } },
+      () => null,
+      () => null,
+      () => {},
+      () => {}
+    );
+    assert.equal(result, "ok");
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(session.pendingNegotiation, false);
+    assert.equal(sentSignals.filter((s) => s.kind === "offer").length, 1);
+  } finally {
+    closePeerSession(session);
+  }
+});
+
+test("handlePeerJoined resets stale PeerSession for sameMemberInChannel while peer-resumed only reconciles", () => {
+  const calls = { reset: 0, reconcile: 0, sync: 0 };
+  const peer = {
+    clientId: "peer-b",
+    nickname: "PeerB",
+    avatarColor: "#23a55a",
+    channelId: "voice-1",
+    muted: false,
+    deafened: false,
+    streaming: false,
+    isOwner: false,
+    role: "member",
+  };
+  const me = { ...peer, clientId: "peer-a", nickname: "PeerA" };
+  let room = {
+    roomId: "room-1",
+    name: "Kordon",
+    inviteCode: "KRD-1234",
+    ownerId: "peer-a",
+    channels: [{ id: "voice-1", name: "Genel", kind: "voice", order: 0 }],
+    messages: [],
+    members: [],
+    peers: [{ ...peer }],
+    hasPin: false,
+  };
+  const ctx = {
+    rtc: () => ({
+      resetPeer: () => { calls.reset += 1; },
+      reconcilePeer: async () => { calls.reconcile += 1; },
+      syncPeers: async () => { calls.sync += 1; },
+    }),
+    you: () => me,
+    peer: () => null,
+    watched: () => [],
+    setRoom: (updater) => { room = updater(room) ?? room; },
+    setActiveView: () => {},
+    setFailedPeerIds: () => {},
+    requestWatch: () => {},
+    dropWatch: () => {},
+    resetLocalVoiceUi: () => {},
+    clearPeerTyping: () => {},
+  };
+
+  handlePeerJoined(ctx, peer);
+  assert.equal(calls.reset, 1);
+  assert.equal(calls.reconcile, 0);
+  assert.equal(calls.sync, 1);
+
+  calls.reset = 0;
+  calls.reconcile = 0;
+  calls.sync = 0;
+  handlePeerResumed(ctx, peer);
+  assert.equal(calls.reset, 0);
+  assert.equal(calls.reconcile, 1);
+  assert.equal(calls.sync, 1);
+});

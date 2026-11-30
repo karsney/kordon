@@ -221,6 +221,7 @@ export class RtcEngine implements MediaTransport {
     this.recoveries.delete(peerId);
     this.resets.clear(peerId);
     this.destroyPeer(peerId);
+    this.emitRemoteStreams();
   }
 
   private startUiMeterTimerIfNeeded(): void {

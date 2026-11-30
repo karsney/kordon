@@ -36,18 +36,19 @@ export function handlePeerJoined(ctx: PeerMessageContext, peer: PeerState): void
     const nextPeers = [...prev.peers.filter((p) => p.clientId !== peer.clientId), peer];
     const myChannel = ctx.you()?.channelId;
     if (myChannel && peer.channelId === myChannel) {
-      // Aynı üyenin kısa dönüşünde sunucu `peer-joined` göndermiş olsa bile
-      // üyelik zaten duruyor: çıkış/giriş sesi çalma. Sağlıklı medya yolunu
-      // yıkmadan yalnız gerekiyorsa tazele (kısa ses kesintisi oluşmasın).
+      // Karşı taraf sunucuya yeni soketle bağlanıp taze peer-joined yaydıysa
+      // eski PeerSession ölü bağlantıda asılı kalabilir; giriş sesi çalmadan
+      // eski oturumu hemen sıfırla.
       const sameMemberInChannel = Boolean(
         oldPeer && oldPeer.channelId === myChannel
       );
       if (!sameMemberInChannel) {
         soundEngine.play("join");
-        ctx.rtc()?.resetPeer(peer.clientId);
-      } else {
-        void ctx.rtc()?.reconcilePeer(peer.clientId);
       }
+      ctx.rtc()?.resetPeer(peer.clientId);
+      void ctx.rtc()?.syncPeers(nextPeers.filter((p) => p.channelId === myChannel));
+    } else if (myChannel && oldPeer?.channelId === myChannel) {
+      ctx.rtc()?.resetPeer(peer.clientId);
       void ctx.rtc()?.syncPeers(nextPeers.filter((p) => p.channelId === myChannel));
     }
     return { ...prev, peers: nextPeers, members: upsertMember(prev.members, peer) };
