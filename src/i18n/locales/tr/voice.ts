@@ -42,6 +42,10 @@ export const voice: TranslationDict["voice"] = {
     closePreview: "Önizlemeyi kapat",
     stopWatching: "İzlemeyi bırak",
     fullscreenControlsAria: "Tam ekran kontrolleri",
+    liveQuality: "{resolution} · {fps} FPS",
+    liveResolution: "{height}p",
+    liveFps: "{fps} FPS",
+    liveBitrate: "{kbps} kbps",
   },
   sideChat: {
     closeAria: "Sohbeti Kapat",

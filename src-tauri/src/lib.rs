@@ -2,6 +2,7 @@ mod audio_capture;
 mod autostart;
 mod capture;
 mod cs2_gsi;
+mod frame_transport;
 mod game_activity;
 mod hdr_tonemap;
 mod hotkeys;
@@ -15,7 +16,7 @@ use audio_capture::{
     stop_audio_capture_inner, stop_native_audio_capture, SharedAudioCapture,
 };
 use capture::{
-    ack_capture_frame, create_shared_capture, list_capture_sources, set_capture_paused,
+    create_shared_capture, list_capture_sources, set_capture_paused,
     start_native_capture, stop_native_capture, stop_native_capture_inner, SharedCapture,
 };
 use hotkeys::{capture_hotkey, create_shared_hotkeys, start_poller, HotkeyBindings, SharedHotkeys};
@@ -101,7 +102,6 @@ pub fn run() {
             list_capture_sources,
             start_native_capture,
             set_capture_paused,
-            ack_capture_frame,
             stop_native_capture,
             start_native_audio_capture,
             set_audio_capture_paused,

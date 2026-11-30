@@ -3,7 +3,6 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use fast_image_resize::Resizer;
-use tauri::ipc::{Channel, Response};
 use windows_capture::capture::{
     CaptureControl as WgcSessionControl, Context, GraphicsCaptureApiError,
     GraphicsCaptureApiHandler,
@@ -18,11 +17,13 @@ use windows_capture::settings::{
 use windows_capture::window::Window as WgcWindow;
 
 use crate::capture::{downscale_rgba_into, encode_rgba_to_i420_packet, CaptureControl};
+use crate::frame_transport::FrameTransportServer;
 use crate::hdr_tonemap::tonemap_rgba16f_to_rgba8_scaled;
 
 struct CapturedRawFrame {
     width: u32,
     height: u32,
+    timestamp_us: u64,
     data: Vec<u8>,
 }
 
@@ -82,10 +83,6 @@ impl FrameMailbox {
         }
     }
 
-    fn try_pop_latest(&self) -> Option<CapturedRawFrame> {
-        self.state.lock().ok().and_then(|mut s| s.latest.take())
-    }
-
     fn pop_wait(&self) -> Option<CapturedRawFrame> {
         let guard = self.state.lock().ok()?;
         let mut s = self
@@ -133,7 +130,7 @@ pub struct WgcFlags {
     pub max_height: u32,
     pub frame_interval: Duration,
     pub hdr_white_scale: Option<f32>,
-    pub on_frame: Channel<Response>,
+    pub transport: Arc<FrameTransportServer>,
 }
 
 #[derive(Clone)]
@@ -182,7 +179,7 @@ impl GraphicsCaptureApiHandler for WgcHandler {
                     return Ok(());
                 }
                 let advanced = due + self.flags.frame_interval;
-                if advanced < now {
+                if now.saturating_duration_since(advanced) >= self.flags.frame_interval {
                     now + self.flags.frame_interval
                 } else {
                     advanced
@@ -191,6 +188,7 @@ impl GraphicsCaptureApiHandler for WgcHandler {
             None => now + self.flags.frame_interval,
         };
 
+        let timestamp_us = self.flags.control.elapsed_us();
         let buf = frame
             .buffer()
             .map_err(|e| format!("Failed to read WGC frame buffer: {e}"))?;
@@ -208,6 +206,7 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         self.flags.mailbox.push_latest(CapturedRawFrame {
             width: src_w,
             height: src_h,
+            timestamp_us,
             data: raw_buf,
         });
 
@@ -221,19 +220,7 @@ fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
     let mut resize_scratch = Vec::new();
     let mut packet_buf = Vec::new();
 
-    while let Some(mut frame) = mailbox.pop_wait() {
-        while !flags.control.can_send_frame() {
-            if !flags.control.is_running() || flags.control.is_paused() || mailbox.is_closed() {
-                mailbox.recycle_buffer(frame.data);
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(2));
-            if let Some(newer) = mailbox.try_pop_latest() {
-                mailbox.recycle_buffer(frame.data);
-                frame = newer;
-            }
-        }
-
+    while let Some(frame) = mailbox.pop_wait() {
         if !flags.control.is_running() || flags.control.is_paused() {
             mailbox.recycle_buffer(frame.data);
             continue;
@@ -249,7 +236,7 @@ fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
                 white_scale,
                 &mut tonemap_scratch,
             ) {
-                encode_rgba_to_i420_packet(w, h, &tonemap_scratch, &mut packet_buf)
+                encode_rgba_to_i420_packet(w, h, &tonemap_scratch, frame.timestamp_us, &mut packet_buf)
             } else {
                 false
             }
@@ -262,19 +249,16 @@ fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
             &mut resizer,
             &mut resize_scratch,
         ) {
-            encode_rgba_to_i420_packet(w, h, rgba_slice, &mut packet_buf)
+            encode_rgba_to_i420_packet(w, h, rgba_slice, frame.timestamp_us, &mut packet_buf)
         } else {
             false
         };
 
         mailbox.recycle_buffer(frame.data);
 
-        if encoded {
-            flags.control.increment_pending_acks();
-            if flags.on_frame.send(Response::new(packet_buf.clone())).is_err() {
-                flags.control.stop_running();
-                break;
-            }
+        if encoded && flags.transport.send_binary_frame(&packet_buf).is_err() {
+            flags.control.stop_running();
+            break;
         }
     }
 }

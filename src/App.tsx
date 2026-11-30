@@ -263,6 +263,7 @@ export default function App() {
                       localPreviewVisible={session.localPreviewVisible}
                       localViewerCount={session.localViewerCount}
                       remoteStreams={session.remoteStreams}
+                      streamStats={session.streamStats}
                       watchedPeerIds={session.watchedPeerIds}
                       showSideChat={showVoiceChat}
                       reconnecting={

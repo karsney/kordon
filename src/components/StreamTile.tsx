@@ -3,6 +3,7 @@ import { EyeOff, Maximize2, Minimize2, SlidersHorizontal, Volume2 } from "lucide
 import { useI18n } from "../i18n";
 import { loadStreamVolume, saveStreamVolume } from "../lib/storage";
 import { useStreamFullscreen } from "../hooks/useStreamFullscreen";
+import type { LiveStreamStats } from "../lib/rtcStats";
 import { Slider } from "./ui/slider";
 
 export interface StageTileItem {
@@ -12,6 +13,7 @@ export interface StageTileItem {
   stream: MediaStream;
   isLocal: boolean;
   viewerCount?: number;
+  liveStats?: LiveStreamStats;
   onHide: () => void;
 }
 
@@ -30,6 +32,7 @@ export function StreamTile({
   stream,
   isLocal,
   viewerCount,
+  liveStats,
   focused,
   isPrimaryForHotkey = false,
   onToggleFocus,
@@ -189,6 +192,18 @@ export function StreamTile({
     ? fullscreenControlsVisible ? "cursor-default" : "cursor-none"
     : "cursor-pointer";
 
+  const liveHeight = liveStats?.height ?? null;
+  const liveFps = liveStats?.fps ?? null;
+  const resolutionText = liveHeight ? t("voice.tile.liveResolution", { height: liveHeight }) : null;
+  const liveQualityText =
+    resolutionText && liveFps !== null
+      ? t("voice.tile.liveQuality", { resolution: resolutionText, fps: liveFps })
+      : resolutionText ?? (liveFps !== null ? t("voice.tile.liveFps", { fps: liveFps }) : null);
+  const liveBitrateTitle =
+    liveStats?.kbps !== null && liveStats?.kbps !== undefined
+      ? t("voice.tile.liveBitrate", { kbps: liveStats.kbps })
+      : undefined;
+
   return (
     <div
       ref={wrapRef}
@@ -250,8 +265,16 @@ export function StreamTile({
             {isLocal ? t("voice.stage.previewBadge") : t("voice.stage.liveBadge")}
           </span>
           <span className="max-w-[120px] shrink-0 truncate text-sm font-semibold text-white">{peerName}</span>
-          {label && <span className="shrink-0 text-xs text-[#b5bac1]">{label}</span>}
-          {dims && <span className="shrink-0 text-xs tabular-nums text-[#80848e]">{dims}</span>}
+          {liveQualityText ? (
+            <span className="shrink-0 text-xs tabular-nums text-[#b5bac1]" title={liveBitrateTitle}>
+              {liveQualityText}
+            </span>
+          ) : (
+            <>
+              {label && <span className="shrink-0 text-xs text-[#b5bac1]">{label}</span>}
+              {dims && <span className="shrink-0 text-xs tabular-nums text-[#80848e]">{dims}</span>}
+            </>
+          )}
           {isLocal && typeof viewerCount === "number" && (
             <span className="truncate text-xs text-[#b5bac1]">
               • {viewerCount > 0 ? plural(viewerCount, "voice.stage.viewerCountOne", "voice.stage.viewerCountOther") : t("voice.stage.waitingViewers")}

@@ -2,7 +2,7 @@ import type { MutableRefObject } from "react";
 import type { ReactiveText } from "../i18n";
 import type { MediaTransport } from "../types/mediaTransport";
 import type { AppSettings, ClientToServerMessage } from "../types/protocol";
-import { RtcEngine, type RemoteStreamEntry } from "./rtcEngine";
+import { RtcEngine, type RemoteStreamEntry, type StreamStatsSnapshot } from "./rtcEngine";
 import type { SignalingClient } from "./signalingClient";
 import { soundEngine } from "./soundEngine";
 
@@ -13,6 +13,7 @@ interface SessionRtcFactoryParams {
   setSpeakingIds: (ids: Record<string, boolean>) => void;
   setVoicePingMs: (ms: number | null) => void;
   setRemoteStreams: (streams: RemoteStreamEntry[]) => void;
+  setStreamStats: (stats: StreamStatsSnapshot) => void;
   setLocalViewerCount: (count: number) => void;
   setLocalStreaming: (streaming: boolean) => void;
   setLocalStream: (stream: MediaStream | null) => void;
@@ -29,6 +30,7 @@ export function createSessionRtcEngine(params: SessionRtcFactoryParams): RtcEngi
       onSpeakingChange: params.setSpeakingIds,
       onVoicePingChange: params.setVoicePingMs,
       onRemoteStreamsChange: params.setRemoteStreams,
+      onStreamStats: params.setStreamStats,
       onStreamViewerCountChange: params.setLocalViewerCount,
       onLocalStreamStopped: () => {
         params.setLocalStreaming(false);

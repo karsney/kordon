@@ -40,6 +40,10 @@ export const voice = {
     closePreview: "Close preview",
     stopWatching: "Stop watching",
     fullscreenControlsAria: "Fullscreen controls",
+    liveQuality: "{resolution} · {fps} FPS",
+    liveResolution: "{height}p",
+    liveFps: "{fps} FPS",
+    liveBitrate: "{kbps} kbps",
   },
   sideChat: {
     closeAria: "Close Chat",

@@ -1,32 +1,25 @@
 import { APP_CONFIG } from "../config/appConfig";
-import type {
-  AppSettings, IceServerConfig, PeerState, RtcSignalPayload, StreamConfig,
-} from "../types/protocol";
+import type { AppSettings, IceServerConfig, PeerState, RtcSignalPayload, StreamConfig } from "../types/protocol";
 import type { MediaTransport, RemoteStreamEntry } from "../types/mediaTransport";
 import { LocalMicPipeline } from "./localMicPipeline";
 import { NativeCaptureBridge } from "./nativeCaptureBridge";
-import {
-  applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive,
-} from "./peerAudioPlayback";
+import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive } from "./peerAudioPlayback";
 import { AdaptiveCongestionController } from "./rtcAdaptive";
-import {
-  applyVoiceSenderPriority, handleSessionSignal, type SignalResult,
-} from "./rtcNegotiation";
-import {
-  attachScreenSenders, closePeerSession, createPeerSession, detachScreenSenders,
-  reattachInboundVideo, type PeerRecoveryKind, type PeerSession,
-} from "./rtcPeerSession";
+import { applyVoiceSenderPriority, handleSessionSignal, type SignalResult } from "./rtcNegotiation";
+import { attachScreenSenders, closePeerSession, createPeerSession, detachScreenSenders, reattachInboundVideo, type PeerRecoveryKind, type PeerSession } from "./rtcPeerSession";
 import { BoundedRecovery, ResetBudget } from "./rtcRecovery";
 import { recoverPeer as runPeerRecovery } from "./rtcPeerRecovery";
 import { RtcIceConfig } from "./rtcIceConfig";
+import { StreamStatsTracker, type StreamStatsSnapshot } from "./rtcStats";
 
-export type { RemoteStreamEntry };
+export type { RemoteStreamEntry, StreamStatsSnapshot };
 
 interface EngineCallbacks {
   sendSignal: (targetPeerId: string, payload: RtcSignalPayload) => void;
   onSpeakingChange: (speakingIds: Record<string, boolean>) => void;
   onVoicePingChange?: (rttMs: number | null) => void;
   onRemoteStreamsChange: (streams: RemoteStreamEntry[]) => void;
+  onStreamStats?: (stats: StreamStatsSnapshot) => void;
   onStreamViewerCountChange: (count: number) => void;
   onLocalStreamStopped: () => void;
   onError: (msg: string) => void;
@@ -43,6 +36,7 @@ export class RtcEngine implements MediaTransport {
   private mic: LocalMicPipeline;
   private capture = new NativeCaptureBridge();
   private adaptive = new AdaptiveCongestionController();
+  private stats = new StreamStatsTracker();
   private screenConfig: StreamConfig | null = null;
   private activeViewers = new Set<string>();
   private watchedPeers = new Set<string>();
@@ -180,9 +174,11 @@ export class RtcEngine implements MediaTransport {
     this.resets.clear();
     this.mic.release();
     this.adaptive.reset();
+    this.stats.reset();
     this.callbacks.onSpeakingChange({});
     this.callbacks.onVoicePingChange?.(null);
     this.callbacks.onRemoteStreamsChange([]);
+    this.callbacks.onStreamStats?.({ local: null, remote: {} });
   }
 
   async syncPeers(
@@ -250,9 +246,17 @@ export class RtcEngine implements MediaTransport {
   }
 
   private async pollVoicePing(): Promise<void> {
-    if (this.peers.size === 0) return this.callbacks.onVoicePingChange?.(null);
+    if (this.peers.size === 0) {
+      this.callbacks.onVoicePingChange?.(null);
+      this.callbacks.onStreamStats?.({ local: null, remote: {} });
+      return;
+    }
     const bestRttMs = await this.adaptive.evaluateAll(this.peers, this.screenConfig);
     if (bestRttMs !== null) this.callbacks.onVoicePingChange?.(bestRttMs);
+    if (this.callbacks.onStreamStats) {
+      const snap = await this.stats.poll(this.peers, this.activeViewers, this.watchedPeers, Boolean(this.screenConfig));
+      if (snap) this.callbacks.onStreamStats(snap);
+    }
   }
 
   private stopUiMeterTimer(): void {
@@ -317,19 +321,13 @@ export class RtcEngine implements MediaTransport {
    * tazelenir. Karar/denetim mantığı `rtcPeerRecovery` içindedir.
    */
   private recoverPeer(peerId: string, kind: PeerRecoveryKind): void {
-    runPeerRecovery(
-      {
-        session: (id) => this.peers.get(id),
-        canReset: (id) => this.resets.canReset(id),
-        noteReset: (id) => this.resets.noteReset(id),
-        resetSession: (id) => {
-          void this.resetPeerSession(id);
-        },
-        markIssue: (id, failed) => this.markConnectionIssue(id, failed),
-      },
-      peerId,
-      kind
-    );
+    runPeerRecovery({
+      session: (id) => this.peers.get(id),
+      canReset: (id) => this.resets.canReset(id),
+      noteReset: (id) => this.resets.noteReset(id),
+      resetSession: (id) => { void this.resetPeerSession(id); },
+      markIssue: (id, failed) => this.markConnectionIssue(id, failed),
+    }, peerId, kind);
   }
 
   /**
@@ -486,6 +484,8 @@ export class RtcEngine implements MediaTransport {
 
     await this.capture.stop();
     this.screenConfig = null;
+    this.stats.reset();
+    this.callbacks.onStreamStats?.({ local: null, remote: {} });
   }
 
   async handleViewerWatchRequest(viewerId: string): Promise<void> {
@@ -510,27 +510,21 @@ export class RtcEngine implements MediaTransport {
   }
 
   markWatchingPeer(peerId: string, watching: boolean): void {
+    const session = this.peers.get(peerId);
     if (watching) {
       this.watchedPeers.add(peerId);
-      const session = this.peers.get(peerId);
       if (session) reattachInboundVideo(session);
-      this.emitRemoteStreams();
     } else {
       this.watchedPeers.delete(peerId);
-      const session = this.peers.get(peerId);
       if (session) session.remoteVideoStream = null;
-      this.emitRemoteStreams();
     }
+    this.emitRemoteStreams();
   }
 
   private emitRemoteStreams(): void {
     const entries: RemoteStreamEntry[] = [];
     for (const [peerId, session] of this.peers) {
-      if (
-        this.watchedPeers.has(peerId) &&
-        session.remoteVideoStream &&
-        session.remoteVideoStream.getVideoTracks().length > 0
-      ) {
+      if (this.watchedPeers.has(peerId) && session.remoteVideoStream?.getVideoTracks().length) {
         entries.push({ peerId, stream: session.remoteVideoStream });
       }
     }

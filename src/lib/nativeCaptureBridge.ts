@@ -1,9 +1,16 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { buildLocalCaptureStreamUrl } from "../config/appConfig";
 import { t } from "../i18n";
 import type { StreamConfig } from "../types/protocol";
 
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const PACKET_HEADER_BYTES = 20;
+
+interface CaptureEndpointInfo {
+  port: number;
+  token: string;
+}
 
 export class NativeCaptureBridge {
   private stream: MediaStream | null = null;
@@ -11,29 +18,167 @@ export class NativeCaptureBridge {
   private nativeAudioWriter: WritableStreamDefaultWriter<unknown> | null = null;
   private nativeCanvas: HTMLCanvasElement | null = null;
   private nativeCanvasCtx: CanvasRenderingContext2D | null = null;
-  private writingFrame = false;
+  private frameSocket: WebSocket | null = null;
+  private lastVideoTimestampUs = -1;
 
-  private enqueueVideoFrame(frame: VideoFrame): boolean {
+  private enqueueVideoFrame(frame: VideoFrame): void {
     if (!this.nativeWriter) {
       frame.close();
-      return false;
+      return;
     }
-    this.writingFrame = true;
     try {
       void this.nativeWriter
         .write(frame)
         .catch(() => {})
         .finally(() => {
           frame.close();
-          this.writingFrame = false;
-          void invoke("ack_capture_frame").catch(() => {});
         });
-      return true;
     } catch {
       frame.close();
-      this.writingFrame = false;
-      return false;
     }
+  }
+
+  private nextMonotonicTimestampUs(rawTimestampUs: number): number {
+    const next =
+      Number.isFinite(rawTimestampUs) && rawTimestampUs > this.lastVideoTimestampUs
+        ? rawTimestampUs
+        : this.lastVideoTimestampUs + 1;
+    this.lastVideoTimestampUs = next;
+    return next;
+  }
+
+  private closeFrameSocket(): void {
+    const ws = this.frameSocket;
+    if (!ws) return;
+    this.frameSocket = null;
+    ws.onopen = null;
+    ws.onmessage = null;
+    ws.onerror = null;
+    ws.onclose = null;
+    try {
+      if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+        ws.close();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private handleBinaryFrame(buffer: ArrayBuffer, frameDurationUs: number): void {
+    if (buffer.byteLength <= PACKET_HEADER_BYTES) return;
+    const view = new DataView(buffer);
+    const width = view.getUint32(0, true);
+    const height = view.getUint32(4, true);
+    const fmt = view.getUint32(8, true);
+    const rawTsUs = Number(view.getBigUint64(12, true));
+    const payload = new Uint8Array(buffer, PACKET_HEADER_BYTES);
+
+    if (
+      fmt === 1 &&
+      this.nativeWriter &&
+      typeof VideoFrame !== "undefined" &&
+      payload.byteLength === (width * height * 3) / 2
+    ) {
+      if (this.nativeWriter.desiredSize !== null && this.nativeWriter.desiredSize <= 0) {
+        return;
+      }
+      const frame = new VideoFrame(payload, {
+        format: "I420",
+        codedWidth: width,
+        codedHeight: height,
+        timestamp: this.nextMonotonicTimestampUs(rawTsUs),
+        duration: frameDurationUs,
+        colorSpace: {
+          matrix: "smpte170m",
+          fullRange: false,
+        },
+      });
+      this.enqueueVideoFrame(frame);
+      return;
+    }
+
+    if (fmt === 0 && payload.byteLength === width * height * 4) {
+      if (this.nativeWriter && typeof VideoFrame !== "undefined") {
+        if (this.nativeWriter.desiredSize !== null && this.nativeWriter.desiredSize <= 0) {
+          return;
+        }
+        const frame = new VideoFrame(payload, {
+          format: "RGBA",
+          codedWidth: width,
+          codedHeight: height,
+          timestamp: this.nextMonotonicTimestampUs(rawTsUs),
+          duration: frameDurationUs,
+        });
+        this.enqueueVideoFrame(frame);
+        return;
+      }
+      if (this.nativeCanvas && this.nativeCanvasCtx) {
+        if (
+          this.nativeCanvas.width !== width ||
+          this.nativeCanvas.height !== height
+        ) {
+          this.nativeCanvas.width = width;
+          this.nativeCanvas.height = height;
+        }
+        const imgData = new ImageData(
+          new Uint8ClampedArray(payload),
+          width,
+          height
+        );
+        this.nativeCanvasCtx.putImageData(imgData, 0, 0);
+      }
+    }
+  }
+
+  private async connectFrameSocket(
+    endpoint: CaptureEndpointInfo,
+    targetFps: number,
+    onUnexpectedClose: () => void
+  ): Promise<void> {
+    const frameDurationUs = Math.round(1_000_000 / Math.max(10, Math.min(60, targetFps || 30)));
+    const ws = new WebSocket(buildLocalCaptureStreamUrl(endpoint.port, endpoint.token));
+    ws.binaryType = "arraybuffer";
+    this.frameSocket = ws;
+    this.lastVideoTimestampUs = -1;
+
+    await new Promise<void>((resolve, reject) => {
+      let settled = false;
+      ws.onopen = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      ws.onerror = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("Local capture WebSocket connection failed"));
+          return;
+        }
+        if (this.frameSocket === ws) {
+          this.closeFrameSocket();
+          onUnexpectedClose();
+        }
+      };
+      ws.onclose = () => {
+        if (!settled) {
+          settled = true;
+          reject(new Error("Local capture WebSocket closed before open"));
+          return;
+        }
+        if (this.frameSocket === ws) {
+          this.closeFrameSocket();
+          onUnexpectedClose();
+        }
+      };
+      ws.onmessage = (event) => {
+        if (this.frameSocket !== ws || !(event.data instanceof ArrayBuffer)) return;
+        try {
+          this.handleBinaryFrame(event.data, frameDurationUs);
+        } catch {
+          // Drop malformed frame without breaking socket stream
+        }
+      };
+    });
   }
 
   getStream(): MediaStream | null {
@@ -91,83 +236,18 @@ export class NativeCaptureBridge {
         }
 
         this.stream = new MediaStream(createdTracks);
-        const channel = new Channel<ArrayBuffer>();
 
-        channel.onmessage = (buffer) => {
-          let asyncAckHandled = false;
-          try {
-            if (buffer.byteLength <= 12) return;
-            const view = new DataView(buffer);
-            const width = view.getUint32(0, true);
-            const height = view.getUint32(4, true);
-            const fmt = view.getUint32(8, true);
-            const payload = new Uint8Array(buffer, 12);
-
-            if (
-              fmt === 1 &&
-              this.nativeWriter &&
-              typeof VideoFrame !== "undefined" &&
-              payload.byteLength === (width * height * 3) / 2
-            ) {
-              if (this.writingFrame) return;
-              const frame = new VideoFrame(payload, {
-                format: "I420",
-                codedWidth: width,
-                codedHeight: height,
-                timestamp: Math.round(performance.now() * 1000),
-                colorSpace: {
-                  matrix: "smpte170m",
-                  fullRange: false,
-                },
-              });
-              asyncAckHandled = this.enqueueVideoFrame(frame);
-              return;
-            }
-
-            if (fmt === 0 && payload.byteLength === width * height * 4) {
-              if (this.nativeWriter && typeof VideoFrame !== "undefined") {
-                if (this.writingFrame) return;
-                const frame = new VideoFrame(payload, {
-                  format: "RGBA",
-                  codedWidth: width,
-                  codedHeight: height,
-                  timestamp: Math.round(performance.now() * 1000),
-                });
-                asyncAckHandled = this.enqueueVideoFrame(frame);
-                return;
-              }
-              if (this.nativeCanvas && this.nativeCanvasCtx) {
-                if (
-                  this.nativeCanvas.width !== width ||
-                  this.nativeCanvas.height !== height
-                ) {
-                  this.nativeCanvas.width = width;
-                  this.nativeCanvas.height = height;
-                }
-                const imgData = new ImageData(
-                  new Uint8ClampedArray(payload),
-                  width,
-                  height
-                );
-                this.nativeCanvasCtx.putImageData(imgData, 0, 0);
-              }
-            }
-          } catch {
-            // Drop malformed frame without breaking capture channel
-          } finally {
-            if (!asyncAckHandled) {
-              void invoke("ack_capture_frame").catch(() => {});
-            }
-          }
-        };
-
-        await invoke("start_native_capture", {
+        const endpoint = await invoke<CaptureEndpointInfo>("start_native_capture", {
           sourceId: config.sourceId,
           sourceKind: config.sourceKind,
           maxWidth: config.width,
           maxHeight: config.height,
           fps: config.fps,
-          onFrame: channel,
+        });
+
+        await this.connectFrameSocket(endpoint, config.fps, () => {
+          void this.stop();
+          onEnded();
         });
 
         if (this.nativeAudioWriter && typeof AudioData !== "undefined") {
@@ -265,7 +345,8 @@ export class NativeCaptureBridge {
   }
 
   async stop(): Promise<void> {
-    this.writingFrame = false;
+    this.closeFrameSocket();
+    this.lastVideoTimestampUs = -1;
     if (isTauriEnv) {
       await invoke("stop_native_capture").catch(() => {});
       await invoke("stop_native_audio_capture").catch(() => {});

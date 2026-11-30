@@ -15,7 +15,7 @@ import { applyOptimisticChatEdit, applyOwnershipTransfer, helloIdentity, mergeCh
 import { handlePeerJoined, handlePeerLeft, handlePeerResumed, handlePeerUpdated, type PeerMessageContext } from "../lib/sessionPeerHandlers";
 import { soundEngine } from "../lib/soundEngine";
 import { connectRoomSignaling, SignalingClient, type SignalingStatus } from "../lib/signalingClient";
-import { type RemoteStreamEntry } from "../lib/rtcEngine";
+import { type RemoteStreamEntry, type StreamStatsSnapshot } from "../lib/rtcEngine";
 import { createSessionRtcEngine } from "../lib/sessionRtcFactory";
 import { resyncVoiceSession } from "../lib/voiceResync";
 import type { MediaTransport } from "../types/mediaTransport";
@@ -63,6 +63,7 @@ export function useKordonSession() {
   const lastHelloRef = useRef<PinPromptState | null>(null);
   const [speakingIds, setSpeakingIds] = useState<Record<string, boolean>>({});
   const [remoteStreams, setRemoteStreams] = useState<RemoteStreamEntry[]>([]);
+  const [streamStats, setStreamStats] = useState<StreamStatsSnapshot>({ local: null, remote: {} });
   const [localStreaming, setLocalStreaming] = useState(false);
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [localPreviewVisible, setLocalPreviewVisible] = useState(true);
@@ -80,7 +81,7 @@ export function useKordonSession() {
   } = useWatchIntent({ rtcRef, sendRef, remoteStreams });
   if (!rtcRef.current) {
     rtcRef.current = createSessionRtcEngine({
-      signalingRef, rtcRef, settings, setSpeakingIds, setVoicePingMs, setRemoteStreams,
+      signalingRef, rtcRef, settings, setSpeakingIds, setVoicePingMs, setRemoteStreams, setStreamStats,
       setLocalViewerCount, setLocalStreaming, setLocalStream, setErrorBanner: (msg) => setErrorBanner(msg), setFailedPeerIds,
     });
   }
@@ -141,7 +142,7 @@ export function useKordonSession() {
   }, [room?.roomId, room?.inviteCode, profile, you?.channelId, you?.muted, you?.deafened, gameActivity]);
 
   const resetLocalVoiceUi = useCallback(() => {
-    setLocalStreaming(false); setLocalStream(null); clearWatches(); setVoicePingMs(null);
+    setLocalStreaming(false); setLocalStream(null); clearWatches(); setVoicePingMs(null); setStreamStats({ local: null, remote: {} });
     setFailedPeerIds([]);
     rtcRef.current?.setLocalPreviewActive(false);
   }, [clearWatches]);
@@ -431,7 +432,7 @@ export function useKordonSession() {
       room?.peers.find((peer) => peer.clientId === clientId)?.nickname
     ),
     unreadByChannel, serverMentionCounts, markChannelRead,
-    errorBanner: resolveReactiveText(errorBannerState, translateSession), setErrorBanner, pinPrompt, speakingIds, remoteStreams,
+    errorBanner: resolveReactiveText(errorBannerState, translateSession), setErrorBanner, pinPrompt, speakingIds, remoteStreams, streamStats,
     channelPinError: resolveReactiveText(channelPinErrorState, translateSession),
     clearChannelPinError: () => { pendingUnlockRef.current = null; setChannelPinErrorState(null); },
     submitPinPrompt: (pin: string) => {

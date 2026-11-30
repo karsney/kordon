@@ -1,3 +1,4 @@
+use crate::frame_transport::FrameTransportServer;
 use base64::Engine;
 use fast_image_resize::images::{Image, ImageRef};
 use fast_image_resize::{
@@ -7,22 +8,26 @@ use image::{imageops::FilterType, ImageBuffer, Rgba};
 use serde::Serialize;
 use std::io::Cursor;
 use std::sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
+    atomic::{AtomicBool, Ordering},
     Arc, Condvar, Mutex,
 };
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use tauri::ipc::{Channel, Response};
 use tauri::State;
 use xcap::{Monitor, Window};
 
-pub(crate) const MAX_IN_FLIGHT: u64 = 3;
-const STALE_ACK_TIMEOUT_MS: u64 = 120;
 static CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 /// Returns whether native screen/window capture is currently active and not stopped.
 pub fn is_capture_active() -> bool {
     CAPTURE_ACTIVE.load(Ordering::Acquire)
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaptureEndpointInfo {
+    pub port: u16,
+    pub token: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -42,32 +47,24 @@ pub struct CaptureControl {
     running: AtomicBool,
     paused: Mutex<bool>,
     wake: Condvar,
-    pending_acks: AtomicU64,
-    last_send_ms: AtomicU64,
     created_at: Instant,
+    transport: Arc<FrameTransportServer>,
     thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl CaptureControl {
-    fn new() -> Self {
+    fn new(transport: Arc<FrameTransportServer>) -> Self {
         Self {
             running: AtomicBool::new(true),
             paused: Mutex::new(true),
             wake: Condvar::new(),
-            pending_acks: AtomicU64::new(0),
-            last_send_ms: AtomicU64::new(0),
             created_at: Instant::now(),
+            transport,
             thread: Mutex::new(None),
         }
     }
 
-    pub(crate) fn reset_pending_acks(&self) {
-        self.pending_acks.store(0, Ordering::Release);
-        self.last_send_ms.store(0, Ordering::Release);
-    }
-
     fn set_paused(&self, paused: bool) {
-        self.reset_pending_acks();
         if let Ok(mut g) = self.paused.lock() {
             *g = paused;
             self.wake.notify_all();
@@ -76,7 +73,7 @@ impl CaptureControl {
 
     fn stop_and_join(&self) {
         self.running.store(false, Ordering::SeqCst);
-        self.reset_pending_acks();
+        self.transport.stop();
         self.set_paused(false);
         if let Ok(mut guard) = self.thread.lock() {
             if let Some(handle) = guard.take() {
@@ -98,28 +95,12 @@ impl CaptureControl {
         self.wake.notify_all();
     }
 
+    pub(crate) fn elapsed_us(&self) -> u64 {
+        self.created_at.elapsed().as_micros() as u64
+    }
+
     pub(crate) fn is_paused(&self) -> bool {
         self.paused.lock().map(|g| *g).unwrap_or(false)
-    }
-
-    /// Checks in-flight frame budget; resets stale acks after 120ms so capture never locks at 0 FPS.
-    pub(crate) fn can_send_frame(&self) -> bool {
-        if self.pending_acks.load(Ordering::Acquire) < MAX_IN_FLIGHT {
-            return true;
-        }
-        let last_ms = self.last_send_ms.load(Ordering::Acquire);
-        let now_ms = self.created_at.elapsed().as_millis() as u64;
-        if last_ms == 0 || now_ms.saturating_sub(last_ms) > STALE_ACK_TIMEOUT_MS {
-            self.reset_pending_acks();
-            return true;
-        }
-        false
-    }
-
-    pub(crate) fn increment_pending_acks(&self) {
-        let now_ms = (self.created_at.elapsed().as_millis() as u64).max(1);
-        self.last_send_ms.store(now_ms, Ordering::Release);
-        self.pending_acks.fetch_add(1, Ordering::AcqRel);
     }
 
     pub(crate) fn wait_while_paused(&self) {
@@ -306,13 +287,14 @@ pub(crate) fn downscale_rgba_into<'a>(
     Some((src_w, src_h, &raw[..expected_len]))
 }
 
-/// Converts RGBA pixels into a Tauri IPC packet:
-/// `[width: u32 LE, height: u32 LE, format: u32 LE (1 = I420), Y..., U..., V...]`.
+/// Converts RGBA pixels into a binary WS packet:
+/// `[width: u32 LE, height: u32 LE, format: u32 LE (1 = I420), timestamp_us: u64 LE, Y..., U..., V...]`.
 /// Crops odd edge pixels by 1 so width and height are always even for I420.
 pub(crate) fn encode_rgba_to_i420_packet(
     src_w: u32,
     src_h: u32,
     rgba: &[u8],
+    timestamp_us: u64,
     out: &mut Vec<u8>,
 ) -> bool {
     let w = (src_w & !1) as usize;
@@ -329,14 +311,15 @@ pub(crate) fn encode_rgba_to_i420_packet(
     let uv_w = w / 2;
     let uv_h = h / 2;
     let uv_size = uv_w * uv_h;
-    let total = 12 + y_size + uv_size * 2;
+    let total = 20 + y_size + uv_size * 2;
     out.resize(total, 0);
 
     out[0..4].copy_from_slice(&(w as u32).to_le_bytes());
     out[4..8].copy_from_slice(&(h as u32).to_le_bytes());
     out[8..12].copy_from_slice(&1u32.to_le_bytes());
+    out[12..20].copy_from_slice(&timestamp_us.to_le_bytes());
 
-    let (y_plane, uv_planes) = out[12..].split_at_mut(y_size);
+    let (y_plane, uv_planes) = out[20..].split_at_mut(y_size);
     let (u_plane, v_plane) = uv_planes.split_at_mut(uv_size);
 
     for row_pair in 0..uv_h {
@@ -383,13 +366,17 @@ pub fn start_native_capture(
     max_width: u32,
     max_height: u32,
     fps: u32,
-    on_frame: Channel<Response>,
     state: State<'_, SharedCapture>,
-) -> Result<(), String> {
+) -> Result<CaptureEndpointInfo, String> {
     stop_native_capture_inner(&state);
+    let transport = FrameTransportServer::start()?;
+    let endpoint = CaptureEndpointInfo {
+        port: transport.port(),
+        token: transport.token().to_string(),
+    };
     CAPTURE_ACTIVE.store(true, Ordering::Release);
 
-    let control = Arc::new(CaptureControl::new());
+    let control = Arc::new(CaptureControl::new(transport.clone()));
     let thread_ctrl = control.clone();
     let clamped_fps = fps.clamp(10, 60);
     let frame_interval = Duration::from_micros(1_000_000 / clamped_fps as u64);
@@ -418,7 +405,7 @@ pub fn start_native_capture(
                     max_height,
                     frame_interval,
                     hdr_white_scale: crate::hdr_tonemap::detect_hdr_for_source(source_id, &source_kind),
-                    on_frame: on_frame.clone(),
+                    transport: transport.clone(),
                 };
                 match crate::wgc_capture::run_wgc_until_paused_or_stopped(
                     source_id,
@@ -434,11 +421,6 @@ pub fn start_native_capture(
                         std::thread::sleep(Duration::from_millis(60));
                     }
                 }
-            }
-
-            if !thread_ctrl.can_send_frame() {
-                std::thread::sleep(Duration::from_millis(4));
-                continue;
             }
 
             let tick_start = Instant::now();
@@ -459,6 +441,7 @@ pub fn start_native_capture(
             };
 
             if let Some(img) = captured {
+                let timestamp_us = thread_ctrl.elapsed_us();
                 let src_w = img.width();
                 let src_h = img.height();
                 let raw = img.into_raw();
@@ -471,11 +454,10 @@ pub fn start_native_capture(
                     &mut resizer,
                     &mut resize_scratch,
                 ) {
-                    if encode_rgba_to_i420_packet(w, h, rgba_slice, &mut packet_buf) {
-                        thread_ctrl.increment_pending_acks();
-                        if on_frame.send(Response::new(packet_buf.clone())).is_err() {
-                            break;
-                        }
+                    if encode_rgba_to_i420_packet(w, h, rgba_slice, timestamp_us, &mut packet_buf)
+                        && transport.send_binary_frame(&packet_buf).is_err()
+                    {
+                        break;
                     }
                 }
             } else {
@@ -490,6 +472,7 @@ pub fn start_native_capture(
                 std::thread::sleep(frame_interval - elapsed);
             }
         }
+        transport.stop();
         CAPTURE_ACTIVE.store(false, Ordering::Release);
     });
 
@@ -500,7 +483,7 @@ pub fn start_native_capture(
         *guard = Some(control);
     }
 
-    Ok(())
+    Ok(endpoint)
 }
 
 #[tauri::command]
@@ -508,24 +491,6 @@ pub fn set_capture_paused(paused: bool, state: State<'_, SharedCapture>) {
     if let Ok(guard) = state.lock() {
         if let Some(ctrl) = guard.as_ref() {
             ctrl.set_paused(paused);
-        }
-    }
-}
-
-#[tauri::command]
-pub fn ack_capture_frame(state: State<'_, SharedCapture>) {
-    if let Ok(guard) = state.lock() {
-        if let Some(ctrl) = guard.as_ref() {
-            if let Ok(prev) =
-                ctrl.pending_acks
-                    .try_update(Ordering::AcqRel, Ordering::Acquire, |v| {
-                        Some(v.saturating_sub(1))
-                    })
-            {
-                if prev <= 1 {
-                    ctrl.last_send_ms.store(0, Ordering::Release);
-                }
-            }
         }
     }
 }

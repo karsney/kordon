@@ -142,3 +142,7 @@ export const APP_CONFIG = {
     language: "auto",
   } satisfies Omit<AppSettings, "serverUrl">,
 } as const;
+
+export function buildLocalCaptureStreamUrl(port: number, token: string): string {
+  return `ws://127.0.0.1:${port}/?token=${encodeURIComponent(token)}`;
+}

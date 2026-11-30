@@ -19,7 +19,7 @@ import {
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type { ChannelInfo, PeerState } from "../types/protocol";
-import type { RemoteStreamEntry } from "../lib/rtcEngine";
+import type { RemoteStreamEntry, StreamStatsSnapshot } from "../lib/rtcEngine";
 import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
 import { StreamTile, type StageTileItem } from "./StreamTile";
@@ -36,6 +36,7 @@ interface VoiceStageViewProps {
   localPreviewVisible: boolean;
   localViewerCount: number;
   remoteStreams: RemoteStreamEntry[];
+  streamStats?: StreamStatsSnapshot;
   watchedPeerIds: string[];
   showSideChat?: boolean;
   hasUnreadChat?: boolean;
@@ -69,6 +70,7 @@ export function VoiceStageView({
   localPreviewVisible,
   localViewerCount,
   remoteStreams,
+  streamStats,
   watchedPeerIds,
   showSideChat,
   hasUnreadChat,
@@ -103,6 +105,7 @@ export function VoiceStageView({
         label: peer?.streamInfo?.label,
         stream: entry.stream,
         isLocal: false,
+        liveStats: streamStats?.remote[entry.peerId],
         onHide: () => onUnwatchPeer(entry.peerId),
       };
     }),
@@ -115,6 +118,7 @@ export function VoiceStageView({
             stream: localStream,
             isLocal: true,
             viewerCount: localViewerCount,
+            liveStats: streamStats?.local ?? undefined,
             onHide: onToggleLocalPreview,
           },
         ]
