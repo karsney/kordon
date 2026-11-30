@@ -2,21 +2,21 @@
 
 Canonical repository: [karsney/kordon](https://github.com/karsney/kordon).
 
-Kordon is a Windows desktop app for small groups that want voice chat, text chat, and screen sharing on a server they control. The desktop client uses Rust/Tauri, React, and WebRTC. The signaling and chat service is a separate TypeScript Worker. The code is licensed under MIT.
+Kordon is a browser-based app that also ships as a Windows desktop client, built for small groups that want voice chat, text chat, and screen sharing on a server they control. The client uses React and WebRTC; the Windows desktop shell adds Rust/Tauri capture and updates. The signaling and chat service is a separate TypeScript Worker. The code is licensed under MIT.
 
 ## Choose the setup path
 
 | Goal | Start here | Requirements |
 | --- | --- | --- |
-| Join a friend's room | [Join a room](#join-a-room) | Windows x64 and a Kordon invite. |
-| Host a new room | [Host a server](#host-a-server) | Windows x64, a Cloudflare account, and access to the Worker sources. |
-| Build or troubleshoot source | [Develop locally](#develop-locally) | Node.js 22, npm, and Windows MSVC/Rust tooling for desktop builds. |
+| Join a friend's room | [Join a room](#join-a-room) | A Chromium browser or Windows x64, and a Kordon invite. |
+| Host a new room | [Host a server](#host-a-server) | A Cloudflare account and access to the Worker sources. |
+| Build or troubleshoot source | [Develop locally](#develop-locally) | Node.js 22 and npm; Windows MSVC/Rust tooling only for the desktop build. |
 
 ## Join a room
 
 1. Open [GitHub Releases](https://github.com/karsney/kordon/releases). If a published, stable Windows x64 release exists, use its `_x64-setup.exe` asset. If the repository or release is private, use an installer provided by the project owner.
 2. Open Kordon and choose a display name.
-3. Select **Davetle Katıl** (Join by invite) and paste the complete `kordon://` link. Enter the room PIN if the host enabled one.
+3. Select **Davetle Katıl** (Join by invite) and paste the invite. A short `KRD-XXXX` code works when Kordon is already configured to use the host’s server. For a self-hosted server, paste the entire copied invitation. Enter the room PIN if the host enabled one.
 
 Windows 11 x64 is the verified platform. The guest does not need a Cloudflare account or Node.js. Tauri verifies application update signatures. Windows Authenticode and SmartScreen are separate from that check.
 
@@ -33,7 +33,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen. Select **Bağlantıyı Test Et**, name the room, and open it. From the room menu select **Davet Bağlantısını Kopyala** and send the entire link. Deploying the Worker creates the required Durable Objects bindings from the included Wrangler configuration. Node.js and npm are needed for the terminal path.
+Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen. Select **Bağlantıyı Test Et**, name the room, and open it. From the room menu select **Daveti Kopyala** (Copy invite) and send the copied invitation. Deploying the Worker creates the required Durable Objects bindings from the included Wrangler configuration. Node.js and npm are needed for the terminal path.
 
 ## Troubleshoot
 

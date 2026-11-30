@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <title>Kordon kurulum rehberi</title>
+  <link rel="icon" href="data:,">
+  <script src="gsap.min.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; background: #17171c; color: #f5f2f3; font-family: "Segoe UI", sans-serif; }
+    #guide { position: relative; width: 1280px; height: 812px; overflow: hidden; }
+    #recording { position: absolute; inset: 0; width: 1280px; height: 720px; }
+    .footer {
+      position: absolute; top: 720px; left: 0; width: 1280px; height: 92px;
+      background: #18171d; border-top: 1px solid #3d323c;
+    }
+    .track { position: absolute; top: 0; width: 100%; height: 3px; background: #372c35; }
+    #progress { display: block; width: 100%; height: 100%; background: #f25e62; transform-origin: left; }
+    .caption {
+      position: absolute; top: 720px; left: 0; width: 1280px; height: 92px;
+      display: grid; grid-template-columns: 54px 1fr; grid-template-rows: auto auto;
+      align-content: center; align-items: center; column-gap: 20px; padding: 0 33px;
+    }
+    .step {
+      grid-row: span 2; display: grid; place-items: center; height: 36px;
+      color: #ffc0c0; background: #3a252e; border-radius: 9px;
+      font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums;
+    }
+    .caption-title { font-size: 23px; font-weight: 650; margin-bottom: 3px; line-height: 1.2; }
+    .caption-detail { color: #d3cbd2; font-size: 19px; line-height: 1.25; }
+  </style>
+</head>
+<body>
+  <main id="guide" data-composition-id="guide" data-width="1280" data-height="812" data-start="0" data-duration="{{DURATION}}">
+    <video id="recording" class="clip" src="recording.webm" data-start="0" data-duration="{{DURATION}}" data-track-index="0" muted playsinline></video>
+    <div class="footer"><div class="track"><span id="progress"></span></div></div>
+    {{CAPTIONS}}
+  </main>
+  <script>
+    const timeline = gsap.timeline({ paused: true });
+    timeline.fromTo("#progress", { scaleX: 0 }, { scaleX: 1, duration: {{DURATION}}, ease: "none" }, 0);
+    for (const caption of document.querySelectorAll(".caption")) {
+      const start = Number(caption.dataset.start);
+      if (start > 0) {
+        timeline.fromTo(caption, { opacity: 0, x: -8 },
+          { opacity: 1, x: 0, duration: 0.2, ease: "power2.out", immediateRender: false }, start);
+      }
+    }
+    window.__timelines = { guide: timeline };
+  </script>
+</body>
+</html>

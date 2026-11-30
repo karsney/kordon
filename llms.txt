@@ -1,6 +1,6 @@
 # Kordon
 
-> Kordon is an MIT-licensed Windows app for voice chat, text chat, and screen sharing. A host deploys a Cloudflare Worker; friends join through a kordon:// invite.
+> Kordon is an MIT-licensed voice, text chat, and screen sharing app for friend groups. The interface runs in the browser; a signed Windows x64 desktop build adds app capture, system audio, and auto-updates. A host deploys a Cloudflare Worker, and friends join with a Kordon invite code.
 
 ## Install or host
 
