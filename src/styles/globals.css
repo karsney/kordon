@@ -84,3 +84,20 @@
     letter-spacing: 0.01em;
   }
 }
+
+@media (prefers-reduced-motion: no-preference) {
+  .kordon-setup-entrance {
+    animation: kordon-setup-in 150ms ease-out;
+  }
+
+  @keyframes kordon-setup-in {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

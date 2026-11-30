@@ -538,10 +538,10 @@ export function useKordonSession() {
     watchPeer,
     retryWatchPeer,
     unwatchPeer,
-    updateAppSettings: (next: AppSettings) => {
+    updateAppSettings: (next: AppSettings, { reconnectActiveRoom = true } = {}) => {
       const serverChanged = next.serverUrl !== settings.serverUrl;
       store.saveSettings(next); setSettings(next); void rtcRef.current?.updateSettings(next);
-      if (serverChanged && profile && roomRef.current) connectWithProfile(profile, { action: "join", roomId: roomRef.current.roomId, inviteCode: roomRef.current.inviteCode }, next.serverUrl);
+      if (reconnectActiveRoom && serverChanged && profile && roomRef.current) connectWithProfile(profile, { action: "join", roomId: roomRef.current.roomId, inviteCode: roomRef.current.inviteCode }, next.serverUrl);
     },
     updatePeerVolume: (peerId: string, pct: number) => { setPeerVolumes(store.savePeerVolume(peerId, pct)); rtcRef.current?.setPeerVolume(peerId, pct); },
   };

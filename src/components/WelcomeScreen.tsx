@@ -117,7 +117,7 @@ export function WelcomeScreen({
                   <LogIn className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-[#f2f3f5]">Davet linki veya koduyla katıl</div>
+                  <div className="font-semibold text-[#f2f3f5]">Davetle Katıl</div>
                   <div className="text-xs text-[#80848e]">Arkadaşından gelen kordon:// linkini yapıştır</div>
                 </div>
               </div>
@@ -133,7 +133,7 @@ export function WelcomeScreen({
                   <Plus className="h-5 w-5" />
                 </div>
                 <div>
-                  <div className="font-semibold text-[#f2f3f5]">Sunucu Oluştur</div>
+                  <div className="font-semibold text-[#f2f3f5]">{serverUrl ? "Sunucu Oluştur" : "Kendi Sunucunu Kur"}</div>
                   <div className="text-xs text-[#80848e]">
                     {serverUrl ? "Bağlı sunucunda yeni oda aç" : "Önce kendi ücretsiz sunucunu bağla"}
                   </div>
@@ -141,14 +141,14 @@ export function WelcomeScreen({
               </div>
             </button>
 
-            <button
+            {serverUrl && <button
               type="button"
               onClick={onOpenServerGuide}
               className="mt-1 flex items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
             >
               <Cloud className="h-3.5 w-3.5 text-kordon-red" />
-              {serverUrl ? "Sunucu Adresini Değiştir" : "Kendi Sunucunu 2 Dakikada Kur (Ücretsiz)"}
-            </button>
+              Sunucu Adresini Değiştir
+            </button>}
           </div>
         )}
 

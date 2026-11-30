@@ -488,6 +488,10 @@ export default function App() {
         onSaveServerUrl={(url) =>
           session.updateAppSettings({ ...session.settings, serverUrl: url })
         }
+        onCreateRoom={(name, url) => {
+          session.updateAppSettings({ ...session.settings, serverUrl: url }, { reconnectActiveRoom: false });
+          session.createRoom(name, url);
+        }}
         onOpenExternalUrl={handleOpenExternalUrl}
       />
 

@@ -3,8 +3,8 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { pinMatches, resolveNewPin } from "../shared/pin.js";
-import { bindChatMentions } from "../shared/chatIdentities.js";
+import { pinMatches, resolveNewPin } from "../server-worker/shared/pin.js";
+import { bindChatMentions } from "../server-worker/shared/chatIdentities.js";
 import {
   PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
@@ -13,7 +13,7 @@ import {
   pinLimitCheck,
   pinLimitFailure,
   pinLimitSuccess,
-} from "../shared/pinRateLimit.js";
+} from "../server-worker/shared/pinRateLimit.js";
 import {
   canAccessChannel,
   canModeratePeer,
@@ -22,14 +22,14 @@ import {
   canSeeChannel,
   roleOf,
   roleRank,
-} from "../shared/roomPolicy.js";
-import { memberReconnectGraceMs } from "../shared/membershipGrace.js";
+} from "../server-worker/shared/roomPolicy.js";
+import { memberReconnectGraceMs } from "../server-worker/shared/membershipGrace.js";
 import {
   KICKED_RECONNECT_CODE,
   KICKED_RECONNECT_MESSAGE,
   isKickedReconnectBlocked,
   shouldMarkStreamPending,
-} from "../shared/sessionResume.js";
+} from "../server-worker/shared/sessionResume.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_FILE = path.join(__dirname, ".data.json");

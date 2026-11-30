@@ -6,7 +6,7 @@ import { UserAvatar } from "./UserAvatar";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { countGraphemes, isEmojiOnlyMessage, splitTrailingEmoji } from "../lib/emojiText";
 import { resolveMentionTokenTargets, resolveProfileById, type ProfileTarget } from "../lib/profileTargets";
-import { mentionName } from "../../shared/chatIdentities.js";
+import { mentionName } from "../../server-worker/shared/chatIdentities.js";
 
 const MENTION_CHIP =
   "inline cursor-pointer rounded bg-kordon-red/30 px-1 py-0.5 font-medium text-[#f4f4f6] transition-colors hover:bg-kordon-red hover:text-white";

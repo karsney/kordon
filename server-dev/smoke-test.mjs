@@ -3,8 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createKordonDevServer } from "./dev-server.mjs";
-import { MEMBER_RECONNECT_GRACE_MS, memberReconnectGraceMs } from "../shared/membershipGrace.js";
-import { canModeratePeer } from "../shared/roomPolicy.js";
+import { MEMBER_RECONNECT_GRACE_MS, memberReconnectGraceMs } from "../server-worker/shared/membershipGrace.js";
+import { canModeratePeer } from "../server-worker/shared/roomPolicy.js";
 
 const tmpDataFile = path.join(os.tmpdir(), `kordon-smoke-${Date.now()}.json`);
 const server = createKordonDevServer({ dataFile: tmpDataFile });

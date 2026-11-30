@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { isBroadcastMention, isPersonalMention, messageMentionsMember } from "../src/lib/mentions.ts";
-import { bindChatMentions } from "../shared/chatIdentities.js";
+import { bindChatMentions } from "../server-worker/shared/chatIdentities.js";
 import {
   resolveMentionTarget,
   resolveMentionTokenTargets,

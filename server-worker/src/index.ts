@@ -1,6 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
-import { bindChatMentions } from "../../shared/chatIdentities.js";
-import { pinMatches, resolveNewPin } from "../../shared/pin.js";
+import { bindChatMentions } from "../shared/chatIdentities.js";
+import { pinMatches, resolveNewPin } from "../shared/pin.js";
 import {
   PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
@@ -10,7 +10,7 @@ import {
   pinLimitFailure,
   pinLimitSuccess,
   type PinLimitState,
-} from "../../shared/pinRateLimit.js";
+} from "../shared/pinRateLimit.js";
 import {
   canAccessChannel,
   canModeratePeer,
@@ -19,14 +19,14 @@ import {
   canSeeChannel,
   roleOf,
   roleRank,
-} from "../../shared/roomPolicy.js";
-import { memberReconnectGraceMs } from "../../shared/membershipGrace.js";
+} from "../shared/roomPolicy.js";
+import { memberReconnectGraceMs } from "../shared/membershipGrace.js";
 import {
   KICKED_RECONNECT_CODE,
   KICKED_RECONNECT_MESSAGE,
   isKickedReconnectBlocked,
   shouldMarkStreamPending,
-} from "../../shared/sessionResume.js";
+} from "../shared/sessionResume.js";
 
 interface Env {
   ROOM_HUB: DurableObjectNamespace<RoomHub>;

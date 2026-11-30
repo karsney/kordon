@@ -4,4 +4,4 @@ export {
   isValidNewPin,
   pinMatches,
   resolveNewPin,
-} from "../../shared/pin.js";
+} from "../../server-worker/shared/pin.js";

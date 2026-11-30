@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-labelledby="title description">
+  <title id="title">Kordon</title>
+  <desc id="description">Kordon logosu ve sesli sohbet ile ekran paylaşımı tanıtımı.</desc>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1280" y2="640" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#17171C"/>
+      <stop offset="1" stop-color="#101014"/>
+    </linearGradient>
+    <radialGradient id="light" cx="975" cy="310" r="455" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#491C23"/>
+      <stop offset=".65" stop-color="#20171C"/>
+      <stop offset="1" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="trace" x1="588" y1="430" x2="1260" y2="210" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#D95151" stop-opacity="0"/>
+      <stop offset=".48" stop-color="#D95151" stop-opacity=".32"/>
+      <stop offset="1" stop-color="#D95151" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1280" height="640" fill="url(#background)"/>
+  <rect width="1280" height="640" fill="url(#light)"/>
+  <g fill="none" stroke="url(#trace)" stroke-width="1.5">
+    <ellipse cx="957" cy="320" rx="264" ry="160" transform="rotate(-27 957 320)"/>
+    <ellipse cx="957" cy="320" rx="303" ry="202" transform="rotate(-27 957 320)"/>
+    <ellipse cx="957" cy="320" rx="345" ry="246" transform="rotate(-27 957 320)"/>
+  </g>
+  <rect x="32.5" y="32.5" width="1215" height="575" rx="18" fill="none" stroke="#fff" stroke-opacity=".09"/>
+  <text x="104" y="303" fill="#F6F3F3" font-family="Segoe UI, Arial, sans-serif" font-size="116" font-weight="700" letter-spacing="-6">Kordon</text>
+  <text x="110" y="370" fill="#D4C9CD" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="400">
+    Sesli sohbet ve ekran paylaşımı
+  </text>
+  <image href="../../public/kordon-logo.svg" x="786" y="149" width="342" height="342"/>
+</svg>

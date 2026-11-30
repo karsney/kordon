@@ -2,8 +2,8 @@ name = "kordon-worker"
 main = "src/index.ts"
 compatibility_date = "2025-02-01"
 
-[vars]
-CF_TURN_TOKEN_ID = "426145c93758886def7f3d6b2b6bb69d"
+# TURN is optional. Keep existing dashboard variables during deploys.
+keep_vars = true
 
 [durable_objects]
 bindings = [

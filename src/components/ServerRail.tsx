@@ -286,7 +286,7 @@ export function ServerRail({
           <Tabs defaultValue="create" className="w-full">
             <TabsList className="mb-4 grid w-full grid-cols-2">
               <TabsTrigger value="create">Oluştur</TabsTrigger>
-              <TabsTrigger value="join">Koda Katıl</TabsTrigger>
+              <TabsTrigger value="join">Davetle Katıl</TabsTrigger>
             </TabsList>
 
             <TabsContent value="create">
@@ -294,7 +294,7 @@ export function ServerRail({
                 <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
                   <p className="leading-relaxed">
                     Kendi odanı oluşturmak için ücretsiz kişisel Cloudflare Worker sunucunu
-                    bağlaman gerekir. Arkadaşının davetine katılmak için &quot;Koda Katıl&quot; sekmesini
+                    bağlaman gerekir. Arkadaşının davetine katılmak için &quot;Davetle Katıl&quot; sekmesini
                     kullanabilirsin.
                   </p>
                   <button
@@ -305,7 +305,7 @@ export function ServerRail({
                     }}
                     className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
                   >
-                    Kendi Sunucunu Kur (2 Dk)
+                    Kendi Sunucunu Kur
                   </button>
                 </div>
               ) : (

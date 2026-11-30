@@ -1,0 +1,16 @@
+# Kordon
+
+> Kordon is an MIT-licensed Windows app for voice chat, text chat, and screen sharing. A host deploys a Cloudflare Worker; friends join through a kordon:// invite.
+
+## Install or host
+
+- [Installation and troubleshooting](https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md): Guest, host, and developer paths. Use an actually published release for download instructions.
+- [Windows releases](https://github.com/karsney/kordon/releases): Windows x64 NSIS installers and signed updater artifacts when a release has been published.
+- [English README](https://github.com/karsney/kordon/blob/main/README.en.md): Supported platform, product scope, and setup overview.
+- [Türkçe README](https://github.com/karsney/kordon/blob/main/README.md): Turkish setup instructions and screenshots.
+
+## Technical reference
+
+- [Worker sources](https://github.com/karsney/kordon/tree/main/server-worker): Cloudflare Workers, Durable Objects, and shared protocol files for the deployable service.
+- [Desktop build configuration](https://github.com/karsney/kordon/blob/main/src-tauri/tauri.conf.json): Desktop packaging and Tauri updater configuration.
+- [MIT license](https://github.com/karsney/kordon/blob/main/LICENSE): License text.

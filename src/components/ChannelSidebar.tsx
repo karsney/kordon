@@ -114,7 +114,7 @@ export function ChannelSidebar({
 
   const copyInvite = async () => {
     try {
-      const shareText = formatShareableInvite(activeServerUrl, APP_CONFIG.server.defaultUrl || settings.serverUrl, room.inviteCode);
+      const shareText = formatShareableInvite(activeServerUrl, APP_CONFIG.server.defaultUrl, room.inviteCode);
       await navigator.clipboard.writeText(shareText);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
@@ -146,7 +146,7 @@ export function ChannelSidebar({
             onClick={() => void copyInvite()}
             className={SERVER_MENU_ACTION_CLASS}
           >
-            <span>Davet Kodunu Kopyala</span>
+            <span>Davet Bağlantısını Kopyala</span>
             {copied ? (
               <Check className="h-3.5 w-3.5" />
             ) : (

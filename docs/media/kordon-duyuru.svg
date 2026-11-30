@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350" viewBox="0 0 1080 1350" role="img" aria-labelledby="title description">
+  <title id="title">Kordon — Windows’ta sesli sohbet ve ekran paylaşımı</title>
+  <desc id="description">Kordon logosu, ses odasında çalışan ekran paylaşımının örnek görüntüsü ve GitHub proje adresi.</desc>
+  <defs>
+    <linearGradient id="base" x1="0" y1="0" x2="1080" y2="1350" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1B171C"/>
+      <stop offset=".72" stop-color="#101014"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="955" cy="355" r="680" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#632029" stop-opacity=".54"/>
+      <stop offset="1" stop-color="#101014" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="screen-frame"><rect x="75" y="574" width="930" height="523.125" rx="20"/></clipPath>
+  </defs>
+  <rect width="1080" height="1350" fill="url(#base)"/>
+  <rect width="1080" height="1350" fill="url(#glow)"/>
+  <g fill="none" stroke="#D34D56" stroke-opacity=".17">
+    <ellipse cx="1040" cy="365" rx="350" ry="255" transform="rotate(-24 1040 365)"/>
+    <ellipse cx="1040" cy="365" rx="410" ry="307" transform="rotate(-24 1040 365)"/>
+  </g>
+  <image href="../../public/kordon-logo.svg" x="74" y="80" width="116" height="116"/>
+  <text x="210" y="159" fill="#F6F3F3" font-family="Segoe UI, Arial, sans-serif" font-size="57" font-weight="700" letter-spacing="-2">Kordon</text>
+  <g fill="#F6F3F3" font-family="Segoe UI, Arial, sans-serif" font-size="74" font-weight="700" letter-spacing="-2.5">
+    <text x="75" y="349">Windows’ta sesli sohbet</text>
+    <text x="75" y="436">ve ekran paylaşımı</text>
+  </g>
+  <text x="78" y="507" fill="#D5CBD0" font-family="Segoe UI, Arial, sans-serif" font-size="28">Kendi sunucun. Tek bağlantıyla davet.</text>
+  <rect x="74" y="573" width="932" height="525.125" rx="21" fill="#17171C" stroke="#766066" stroke-width="2"/>
+  <image href="ekran-paylasimi.png" x="75" y="574" width="930" height="523.125" clip-path="url(#screen-frame)"/>
+  <path d="M 75 1175 H 1005" stroke="#43353D"/>
+  <text x="75" y="1248" fill="#F6F3F3" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="600">github.com/karsney/kordon</text>
+</svg>

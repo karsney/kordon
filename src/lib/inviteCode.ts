@@ -43,9 +43,9 @@ export function buildInviteLink(serverUrl: string, inviteCode: string): string {
   if (!normalized) return inviteCode;
   try {
     const u = new URL(normalized);
-    const prefix = u.protocol === "ws:" ? "http" : "";
-    const hostPart = prefix ? `${u.protocol}//${u.host}` : u.host;
-    return `kordon://${hostPart}/${inviteCode}`;
+    const hostPart = u.protocol === "ws:" ? `${u.protocol}//${u.host}` : u.host;
+    const path = u.pathname === "/ws" ? "" : u.pathname;
+    return `kordon://${hostPart}${path}/${inviteCode}`;
   } catch {
     return inviteCode;
   }
@@ -82,9 +82,9 @@ export function parseInviteInput(
   const kordonMatch = /^kordon:\/\/([^/?#\s]+)/i.exec(trimmed);
   if (kordonMatch) {
     const hostSeg = trimmed.slice("kordon://".length);
-    const hasExplicitProto = /^(ws|wss|http|https):\/\//i.test(hostSeg);
-    const serverCandidate = hasExplicitProto
-      ? hostSeg.replace(new RegExp(`/${inviteCode}.*$`, "i"), "")
+    const invitePath = new RegExp(`/${inviteCode}(?=[/?#\\s]|$).*$`, "i");
+    const serverCandidate = invitePath.test(hostSeg)
+      ? hostSeg.replace(invitePath, "")
       : kordonMatch[1];
     const serverUrl = normalizeServerUrl(serverCandidate);
     return serverUrl ? { inviteCode, serverUrl } : { inviteCode };

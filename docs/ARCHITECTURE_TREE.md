@@ -11,7 +11,7 @@ kordon/
 │   ├── DECISION_LOG.md              <-- Alınan mühendislik kararları ve sebepleri (ADR)
 │   └── ROADMAP.md                   <-- Faz 0, Faz 1, Faz 2, Faz 3 yol haritası
 │
-├── shared/                          <-- KÖK: İstemci + Worker + dev sunucusu ortak sözleşmesi
+├── server-worker/shared/            <-- İstemci + Worker + dev sunucusu ortak sözleşmesi
 │   ├── pin.js                       <-- 4 haneli yeni PIN ve eski PIN eşleştirme kuralları
 │   └── membershipGrace.js           <-- Kısa kopma / gerçek çıkış ayrımı (5 sn üyelik penceresi)
 │
@@ -96,4 +96,4 @@ kordon/
 * **Ekran Paylaşımı / FPS / Yakalama:** `src-tauri/src/capture.rs` ve `src/components/ScreenShareModal.tsx`
 * **Çarpıya Basınca Tepsiye İnme / Tek Pencere:** `src-tauri/src/lib.rs`
 * **Sunucu Adresi / Kalite Limitleri / Renkler:** `src/config/appConfig.ts`
-* **Sunucu ve Kanal PIN Kuralları:** `shared/pin.js` (istemci, Worker ve dev sunucusu aynı dosyayı kullanır)
+* **Sunucu ve Kanal PIN Kuralları:** `server-worker/shared/pin.js` (istemci, Worker ve dev sunucusu aynı dosyayı kullanır)

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { isValidNewPin, pinMatches, resolveNewPin } from "../shared/pin.js";
+import { isValidNewPin, pinMatches, resolveNewPin } from "../server-worker/shared/pin.js";
 import {
   PIN_RATE_LIMIT,
   PIN_RATE_LIMITED_MESSAGE,
@@ -9,12 +9,12 @@ import {
   pinLimitCheck,
   pinLimitFailure,
   pinLimitSuccess,
-} from "../shared/pinRateLimit.js";
+} from "../server-worker/shared/pinRateLimit.js";
 import {
   canAccessChannel,
   canPeerSignal,
   canRestoreVoiceChannel,
-} from "../shared/roomPolicy.js";
+} from "../server-worker/shared/roomPolicy.js";
 
 // New PINs must be exactly four ASCII digits so leading zeros survive as text.
 assert.equal(isValidNewPin("0042"), true);

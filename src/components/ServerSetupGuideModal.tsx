@@ -1,142 +1,195 @@
-import { useEffect, useState } from "react";
-import { CheckCircle2, Cloud, ExternalLink, Server } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CircleCheck, Cloud, ExternalLink, LoaderCircle } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
-import { normalizeServerUrl } from "../lib/inviteCode";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
+import { buildCloudflareDeployUrl, parseSetupServerUrl, probeSetupServer } from "../lib/serverSetup";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
 interface ServerSetupGuideModalProps {
   open: boolean;
   currentServerUrl: string;
   onClose: () => void;
   onSaveServerUrl: (url: string) => void;
+  onCreateRoom: (name: string, serverUrl: string) => void;
   onOpenExternalUrl: (url: string) => void;
 }
 
-/** Guided zero-cost Cloudflare Workers Free (BYOS) setup dialog for room hosts. */
+type SetupState = "idle" | "checking" | "invalid" | "unreachable" | "incompatible" | "ready";
+
+const errors = {
+  invalid: "Geçerli bir sunucu adresi gir.",
+  unreachable: "Sunucuya ulaşılamadı. Dağıtımın tamamlandığını ve adresi kontrol et.",
+  incompatible: "Bu adres Kordon sunucusu olarak yanıt vermedi.",
+};
+
+const cloudflareDeployUrl = buildCloudflareDeployUrl(APP_CONFIG.server.cloudflareRepository);
+
 export function ServerSetupGuideModal({
   open,
   currentServerUrl,
   onClose,
   onSaveServerUrl,
+  onCreateRoom,
   onOpenExternalUrl,
 }: ServerSetupGuideModalProps) {
   const [rawUrl, setRawUrl] = useState(currentServerUrl);
-  const [error, setError] = useState("");
+  const [roomName, setRoomName] = useState("");
+  const [state, setState] = useState<SetupState>("idle");
+  const checking = useRef<AbortController | null>(null);
 
   useEffect(() => {
     if (open) {
       setRawUrl(currentServerUrl);
-      setError("");
+      setRoomName("");
+      setState("idle");
     }
+    return () => checking.current?.abort();
   }, [open, currentServerUrl]);
 
-  const handleSave = (e: React.FormEvent) => {
+  const verifiedUrl = state === "ready" ? parseSetupServerUrl(rawUrl) : "";
+  const error = state in errors ? errors[state as keyof typeof errors] : "";
+
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const normalized = normalizeServerUrl(rawUrl);
-    if (!normalized) {
-      setError(`Geçerli bir sunucu adresi girin (örn. ${APP_CONFIG.server.exampleHost}).`);
+    if (verifiedUrl) {
+      const name = roomName.trim();
+      if (!name) return;
+      onCreateRoom(name, verifiedUrl);
+      onClose();
       return;
     }
-    onSaveServerUrl(normalized);
-    onClose();
+    if (state === "checking") return;
+    const url = parseSetupServerUrl(rawUrl);
+    if (!url) {
+      setState("invalid");
+      return;
+    }
+    const controller = new AbortController();
+    checking.current = controller;
+    setState("checking");
+    const result = await probeSetupServer(url, {
+      signal: controller.signal,
+      timeoutMs: APP_CONFIG.server.setupProbeTimeoutMs,
+    });
+    if (checking.current === controller && !controller.signal.aborted && result !== "cancelled") {
+      checking.current = null;
+      setState(result);
+    }
   };
 
   return (
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="kordon-setup-entrance max-h-[90dvh] max-w-lg overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Cloud className="h-5 w-5 text-kordon-red" />
-            Kendi Sunucunu Kur (Ücretsiz — 2 Dakika)
+            Kendi Sunucunu Kur
           </DialogTitle>
+          <DialogDescription>Sunucu senin Cloudflare hesabında çalışır.</DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3.5 text-xs text-[#b5bac1]">
-          <p className="leading-relaxed text-[#dbdee1]">
-            Kordon sunucusuz ve açık kaynak çalışır. Arkadaşlarınla kendi özel odalarını
-            barındırmak için <strong className="text-white">Cloudflare Workers Free</strong> (0 TL,
-            kredi kartı gerekmez) üzerine tek komutla kendi sunucunu kurabilirsin:
-          </p>
-
-          <div className="space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#16171b] p-3.5">
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-kordon-green" />
-              <div>
-                <div className="font-semibold text-[#f4f4f6]">1. Ücretsiz Cloudflare hesabı aç</div>
+          {cloudflareDeployUrl && (
+            <div className="space-y-2 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
+              <button
+                type="button"
+                onClick={() => onOpenExternalUrl(cloudflareDeployUrl)}
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white hover:bg-[#a51919] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
+              >
+                Cloudflare&apos;da Kur <ExternalLink aria-hidden="true" className="h-4 w-4" />
+              </button>
+              <p className="leading-relaxed">Tarayıcıda hesabını seç, kurulumu onayla ve Cloudflare’ın verdiği adresi aşağıya yapıştır.</p>
+            </div>
+          )}
+          <details className="rounded-lg border border-[#2c2e33] bg-[#18191c] p-3">
+            <summary className="cursor-pointer font-medium text-[#d7d8dd] hover:text-white">Komutla kur</summary>
+            <div className="mt-3 space-y-2">
+              <p className="leading-relaxed">Node.js kur, Kordon kaynak kodunu indir ve proje klasöründe terminal aç.</p>
+              <pre className="select-text overflow-x-auto rounded bg-[#0e0f12] px-3 py-2 text-[#e5e7eb]"><code>{
+                "cd server-worker\nnpm ci\nnpx wrangler login\nnpx wrangler deploy"
+              }</code></pre>
+              <div className="flex flex-wrap gap-x-4 gap-y-2">
                 <button
                   type="button"
                   onClick={() => onOpenExternalUrl(APP_CONFIG.server.cloudflareDashUrl)}
-                  className="mt-0.5 inline-flex items-center gap-1 text-kordon-red hover:underline"
+                  className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white"
                 >
-                  dash.cloudflare.com <ExternalLink className="h-3 w-3" />
+                  Cloudflare hesabı aç <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onOpenExternalUrl(APP_CONFIG.server.wranglerDocsUrl)}
+                  className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white"
+                >
+                  Wrangler yardımı <ExternalLink aria-hidden="true" className="h-3 w-3" />
                 </button>
               </div>
             </div>
+          </details>
 
-            <div className="flex items-start gap-2.5">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-kordon-green" />
-              <div>
-                <div className="font-semibold text-[#f4f4f6]">2. Sunucu Worker&apos;ını dağıt</div>
-                <code className="mt-1 block rounded bg-[#0e0f12] px-2 py-1 font-mono text-[11px] text-[#e5e7eb] select-all">
-                  cd server-worker &amp;&amp; npx wrangler deploy
-                </code>
-              </div>
-            </div>
-
-            <div className="flex items-start gap-2.5">
-              <Server className="mt-0.5 h-4 w-4 shrink-0 text-kordon-red" />
-              <div className="flex-1">
-                <div className="font-semibold text-[#f4f4f6]">3. Çıkan adresi aşağıya yapıştır</div>
-                <span className="text-[11px] text-[#80848e]">
-                  Ardından oluşturduğun oda davet linkini (<code className="text-[#dbdee1]">kordon://...</code>)
-                  arkadaşlarına atman yeterli — hiçbir ayar yapmaları gerekmez.
-                </span>
-              </div>
-            </div>
-          </div>
-
-          <form onSubmit={handleSave} className="flex flex-col gap-3 pt-1">
+          <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
             <div>
-              <label className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
+              <label htmlFor="setup-server-address" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
                 Sunucu adresi
               </label>
               <input
                 type="text"
+                id="setup-server-address"
                 value={rawUrl}
                 onChange={(e) => {
+                  checking.current?.abort();
                   setRawUrl(e.target.value);
-                  setError("");
+                  setState("idle");
                 }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "setup-server-error" : undefined}
                 placeholder={APP_CONFIG.server.exampleHost}
-                autoFocus
+                autoFocus={!cloudflareDeployUrl}
                 className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
               />
-              {error && <div className="mt-1 text-[11px] text-kordon-red">{error}</div>}
+              {error && <p id="setup-server-error" role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <button
-                type="button"
-                onClick={() => onOpenExternalUrl(APP_CONFIG.server.wranglerDocsUrl)}
-                className="inline-flex items-center gap-1 text-[11px] text-[#80848e] hover:text-[#f2f3f5]"
-              >
-                Wrangler Docs <ExternalLink className="h-3 w-3" />
-              </button>
-              <div className="flex gap-2">
+            {verifiedUrl && (
+              <div className="kordon-setup-entrance space-y-2.5">
+                <p role="status" className="flex items-center gap-1.5 font-medium text-kordon-green">
+                  <CircleCheck aria-hidden="true" className="h-4 w-4" />
+                  Bağlantı doğrulandı.
+                </p>
+                <label htmlFor="setup-server-name" className="block font-semibold text-[#b5bac1]">Sunucu adı</label>
+                <input
+                  id="setup-server-name"
+                  value={roomName}
+                  onChange={(e) => setRoomName(e.target.value)}
+                  maxLength={32}
+                  className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
+                />
+                <p>Odayı açtıktan sonra sunucu menüsünden davet bağlantısını kopyala ve arkadaşlarına gönder.</p>
+              </div>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              {verifiedUrl && (
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={() => {
+                    onSaveServerUrl(verifiedUrl);
+                    onClose();
+                  }}
                   className="h-9 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
                 >
-                  İptal
+                  Yalnızca adresi kaydet
                 </button>
-                <button
-                  type="submit"
-                  className="h-9 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
-                >
-                  Sunucuyu Bağla
-                </button>
-              </div>
+              )}
+              <button
+                type="submit"
+                disabled={state === "checking" || Boolean(verifiedUrl && !roomName.trim())}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-semibold hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50 ${
+                  cloudflareDeployUrl && !verifiedUrl ? "bg-[#303139] text-[#f4f4f6]" : "bg-kordon-red text-white"
+                }`}
+              >
+                {state === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+                {verifiedUrl ? "Sunucu Oluştur" : state === "checking" ? "Bağlantı deneniyor…" : "Bağlantıyı Test Et"}
+              </button>
             </div>
           </form>
         </div>
