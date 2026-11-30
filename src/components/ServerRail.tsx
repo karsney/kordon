@@ -358,14 +358,17 @@ export function ServerRail({
                 className="flex flex-col gap-3.5"
               >
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    Davet Linki veya Kodu
+                  <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                    Davet kodu
                   </label>
                   <input
+                    id="server-rail-invite"
                     type="text"
                     value={inviteCode}
                     onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="kordon://.../KRD-4F8A veya KRD-4F8A"
+                    placeholder="KRD-4F8A"
+                    autoCapitalize="characters"
+                    spellCheck={false}
                     maxLength={180}
                     required
                     className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"

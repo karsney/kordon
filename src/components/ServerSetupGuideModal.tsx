@@ -163,7 +163,7 @@ export function ServerSetupGuideModal({
                   maxLength={32}
                   className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
                 />
-                <p>Odayı açtıktan sonra sunucu menüsünden davet bağlantısını kopyala ve arkadaşlarına gönder.</p>
+                <p>Odayı açtıktan sonra sunucu menüsünde <strong>Daveti Kopyala</strong>’yı seç ve arkadaşlarına gönder.</p>
               </div>
             )}
 

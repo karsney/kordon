@@ -118,7 +118,7 @@ export function WelcomeScreen({
                 </div>
                 <div>
                   <div className="font-semibold text-[#f2f3f5]">Davetle Katıl</div>
-                  <div className="text-xs text-[#80848e]">Arkadaşından gelen kordon:// linkini yapıştır</div>
+                  <div className="text-xs text-[#a1a4af]">Arkadaşından gelen daveti gir</div>
                 </div>
               </div>
             </button>
@@ -209,14 +209,17 @@ export function WelcomeScreen({
               Sunucuya Katıl
             </h2>
             <div>
-              <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                Davet Linki veya Kodu
+              <label htmlFor="welcome-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                Davet kodu
               </label>
               <input
+                id="welcome-invite"
                 type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder="kordon://.../KRD-4F8A veya KRD-4F8A"
+                placeholder="KRD-4F8A"
+                autoCapitalize="characters"
+                spellCheck={false}
                 maxLength={180}
                 autoFocus
                 required

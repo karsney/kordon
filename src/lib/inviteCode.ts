@@ -68,12 +68,15 @@ export function formatShareableInvite(
   return buildInviteLink(normCurrent, inviteCode);
 }
 
-/** Parses `kordon://host/KRD-XXXX`, `https://host/KRD-XXXX`, or plain `KRD-XXXX`. */
+/** Parses a short code, with optional dash, or a shareable invitation URL. */
 export function parseInviteInput(
   raw: string
 ): { inviteCode: string; serverUrl?: string } | null {
   const trimmed = raw.trim();
   if (!trimmed) return null;
+  if (/^[a-z0-9]{7}$/i.test(trimmed)) {
+    return { inviteCode: formatInviteCodeInput(trimmed) };
+  }
 
   const codeMatch = trimmed.toUpperCase().match(/\b([A-Z0-9]{3}-[A-Z0-9]{4})\b/);
   if (!codeMatch) return null;

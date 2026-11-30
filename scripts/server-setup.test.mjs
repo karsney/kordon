@@ -16,7 +16,7 @@ const { outputFiles } = await build({
   format: "esm",
   write: false,
 });
-const { buildCloudflareDeployUrl, buildInviteLink, parseInviteInput, parseSetupServerUrl, probeSetupServer } = await import(
+const { buildCloudflareDeployUrl, buildInviteLink, formatShareableInvite, parseInviteInput, parseSetupServerUrl, probeSetupServer } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
 );
 
@@ -48,6 +48,19 @@ test("a server behind a custom WebSocket path can be reached by a copied invitat
     serverUrl: url,
   });
   assert.equal(buildInviteLink("wss://room.example.org/ws", "KRD-XA91"), "kordon://room.example.org/KRD-XA91");
+});
+
+test("short codes work with and without the dash, and private invites carry their server", () => {
+  const code = "KRD-XA91";
+  const defaultUrl = "wss://room.example.org/ws";
+  const customUrl = "wss://friends.example.org/team/ws";
+  assert.deepEqual(parseInviteInput(" krdxa91 "), { inviteCode: code });
+  assert.deepEqual(parseInviteInput(code), { inviteCode: code });
+  assert.equal(formatShareableInvite(defaultUrl, defaultUrl, code), code);
+  assert.deepEqual(parseInviteInput(formatShareableInvite(customUrl, defaultUrl, code)), {
+    inviteCode: code,
+    serverUrl: customUrl,
+  });
 });
 
 test("recognizes an existing Kordon server without creating an account or room", async (t) => {

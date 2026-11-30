@@ -119,7 +119,7 @@ export function ChannelSidebar({
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      // ignore
+      onError("Davet panoya kopyalanamadı.");
     }
   };
 
@@ -144,13 +144,16 @@ export function ChannelSidebar({
           <button
             type="button"
             onClick={() => void copyInvite()}
-            className={SERVER_MENU_ACTION_CLASS}
+            className={`${SERVER_MENU_ACTION_CLASS} h-auto min-h-12 py-2 text-left`}
           >
-            <span>Davet Bağlantısını Kopyala</span>
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span aria-live="polite">{copied ? "Davet kopyalandı" : "Daveti Kopyala"}</span>
+              <span className="font-mono text-xs tracking-wide text-[#c7c9d2]">{room.inviteCode}</span>
+            </span>
             {copied ? (
-              <Check className="h-3.5 w-3.5" />
+              <Check className="h-3.5 w-3.5 shrink-0" />
             ) : (
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3.5 w-3.5 shrink-0" />
             )}
           </button>
           {canManage && (

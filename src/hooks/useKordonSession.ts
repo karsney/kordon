@@ -476,7 +476,7 @@ export function useKordonSession() {
     },
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);
-      if (!profile || !parsed) { setErrorBanner("Geçerli bir KRD-XXXX kodu veya kordon:// daveti girin."); return; }
+      if (!profile || !parsed) { setErrorBanner("Geçerli bir davet kodu veya bağlantısı girin."); return; }
       restorePreviousRoomRef.current = true;
       connectWithProfile(profile, { action: "join", inviteCode: parsed.inviteCode, pin: pin?.trim() || undefined }, parsed.serverUrl);
     },
