@@ -1,6 +1,6 @@
 [package]
 name = "kordon"
-version = "0.13.0"
+version = "0.13.1"
 description = "Kordon — Hafif ses ve ekran paylaşımı"
 authors = ["Kordon"]
 edition = "2021"
