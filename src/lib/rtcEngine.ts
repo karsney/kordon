@@ -1,0 +1,548 @@
+import { APP_CONFIG } from "../config/appConfig";
+import type {
+  AppSettings, IceServerConfig, PeerState, RtcSignalPayload, StreamConfig,
+} from "../types/protocol";
+import type { MediaTransport, RemoteStreamEntry } from "../types/mediaTransport";
+import { LocalMicPipeline } from "./localMicPipeline";
+import { NativeCaptureBridge } from "./nativeCaptureBridge";
+import {
+  applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive,
+} from "./peerAudioPlayback";
+import { AdaptiveCongestionController } from "./rtcAdaptive";
+import {
+  applyVoiceSenderPriority, handleSessionSignal, type SignalResult,
+} from "./rtcNegotiation";
+import {
+  attachScreenSenders, closePeerSession, createPeerSession, detachScreenSenders,
+  reattachInboundVideo, type PeerRecoveryKind, type PeerSession,
+} from "./rtcPeerSession";
+import { BoundedRecovery, ResetBudget } from "./rtcRecovery";
+import { recoverPeer as runPeerRecovery } from "./rtcPeerRecovery";
+import { RtcIceConfig } from "./rtcIceConfig";
+
+export type { RemoteStreamEntry };
+
+interface EngineCallbacks {
+  sendSignal: (targetPeerId: string, payload: RtcSignalPayload) => void;
+  onSpeakingChange: (speakingIds: Record<string, boolean>) => void;
+  onVoicePingChange?: (rttMs: number | null) => void;
+  onRemoteStreamsChange: (streams: RemoteStreamEntry[]) => void;
+  onStreamViewerCountChange: (count: number) => void;
+  onLocalStreamStopped: () => void;
+  onError: (msg: string) => void;
+  /** Bağlantı sınırlı denemelere rağmen kurulamadığında sade UI durumu. */
+  onPeerConnectionIssue?: (peerId: string, failed: boolean) => void;
+}
+
+export class RtcEngine implements MediaTransport {
+  private callbacks: EngineCallbacks;
+  private localClientId = "";
+  private ice = new RtcIceConfig();
+  private settings: AppSettings;
+
+  private mic: LocalMicPipeline;
+  private capture = new NativeCaptureBridge();
+  private adaptive = new AdaptiveCongestionController();
+  private screenConfig: StreamConfig | null = null;
+  private activeViewers = new Set<string>();
+  private watchedPeers = new Set<string>();
+  private localPreviewActive = false;
+
+  private peers = new Map<string, PeerSession>();
+  private recoveries = new Map<string, BoundedRecovery>();
+  /** Eş başına oturum tazeleme geçmişi (bağlantı "connected" olsa da sayar). */
+  private resets = new ResetBudget();
+  private failedPeers = new Set<string>();
+  private peerVolumes: Record<string, number> = {};
+  private deafened = false;
+  private windowHidden = false;
+  private meterTimer: number | null = null;
+  private meterTickCount = 0;
+  private voiceGeneration = 0;
+
+  constructor(callbacks: EngineCallbacks, initialSettings: AppSettings) {
+    this.callbacks = callbacks;
+    this.settings = initialSettings;
+    this.mic = new LocalMicPipeline(initialSettings);
+  }
+
+  setIdentity(clientId: string, iceServers: IceServerConfig[] | Promise<IceServerConfig[]>): void {
+    this.localClientId = clientId;
+    this.ice.set(iceServers);
+  }
+
+  setPeerVolumes(volumes: Record<string, number>): void {
+    this.peerVolumes = volumes;
+    for (const [peerId, s] of this.peers) {
+      if (s.audioNodes) applyPeerAudioGain(s.audioNodes, volumes[peerId] ?? APP_CONFIG.audio.defaultPeerVolumePct, this.deafened);
+    }
+  }
+
+  setPeerVolume(peerId: string, volumePct: number): void {
+    this.peerVolumes[peerId] = volumePct;
+    const s = this.peers.get(peerId);
+    if (s?.audioNodes) applyPeerAudioGain(s.audioNodes, volumePct, this.deafened);
+  }
+
+  setWindowHidden(hidden: boolean): void {
+    this.windowHidden = hidden;
+    if (hidden) this.stopUiMeterTimer();
+    else this.startUiMeterTimerIfNeeded();
+    this.syncCapturePause();
+  }
+
+  private syncCapturePause(): void {
+    const needs = this.activeViewers.size > 0 || (this.localPreviewActive && !this.windowHidden);
+    this.capture.setPaused(!needs);
+  }
+
+  getLocalStream(): MediaStream | null { return this.capture.getStream(); }
+  setLocalPreviewActive(active: boolean): void { this.localPreviewActive = active; this.syncCapturePause(); }
+
+  async retryMicrophone(): Promise<boolean> {
+    const track = await this.mic.acquire(this.callbacks.onError);
+    const stream = this.mic.getStream();
+    if (!track || !stream) return false;
+    for (const s of this.peers.values()) {
+      if (s.voiceSender) await s.voiceSender.replaceTrack(track);
+      else s.voiceSender = s.pc.addTrack(track, stream);
+    }
+    this.startUiMeterTimerIfNeeded();
+    return true;
+  }
+
+  async updateSettings(next: AppSettings): Promise<void> {
+    const outputChanged = next.outputDeviceId !== this.settings.outputDeviceId;
+    this.settings = next;
+    const updatedTrack = await this.mic.updateSettings(next);
+    const micStream = this.mic.getStream();
+    if (updatedTrack && micStream) {
+      for (const s of this.peers.values()) {
+        if (s.voiceSender) await s.voiceSender.replaceTrack(updatedTrack);
+        else s.voiceSender = s.pc.addTrack(updatedTrack, micStream);
+      }
+    }
+    if (outputChanged) {
+      for (const s of this.peers.values()) {
+        if (s.audioNodes) await applyPeerOutputDevice(s.audioNodes, next.outputDeviceId);
+      }
+    }
+  }
+
+  setVoiceFlags(muted: boolean, deafened: boolean): void {
+    this.deafened = deafened;
+    this.mic.setVoiceFlags(muted, deafened);
+    for (const [peerId, s] of this.peers) {
+      if (s.audioNodes) applyPeerAudioGain(s.audioNodes, this.peerVolumes[peerId] ?? APP_CONFIG.audio.defaultPeerVolumePct, deafened);
+    }
+  }
+
+  setPttPressed(pressed: boolean): void {
+    this.mic.setPttPressed(pressed);
+  }
+
+  async joinVoiceChannel(
+    channelPeers: PeerState[],
+    preserveExisting = false
+  ): Promise<void> {
+    const gen = ++this.voiceGeneration;
+    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    if (!this.mic.getStream()) {
+      const track = await this.mic.acquire(this.callbacks.onError);
+      if (gen !== this.voiceGeneration) {
+        this.mic.release();
+        return;
+      }
+      const stream = this.mic.getStream();
+      if (track && stream) {
+        for (const session of this.peers.values()) {
+          if (!session.voiceSender) {
+            session.voiceSender = session.pc.addTrack(track, stream);
+            void applyVoiceSenderPriority(session.voiceSender);
+          }
+        }
+      }
+    }
+    this.startUiMeterTimerIfNeeded();
+    await this.syncPeers(channelPeers, preserveExisting);
+  }
+
+  async leaveVoiceChannel(): Promise<void> {
+    this.voiceGeneration += 1;
+    this.stopUiMeterTimer();
+    await this.stopScreenShare();
+    this.watchedPeers.clear();
+
+    for (const peerId of Array.from(this.peers.keys())) {
+      this.destroyPeer(peerId);
+    }
+    this.recoveries.clear();
+    this.resets.clear();
+    this.mic.release();
+    this.adaptive.reset();
+    this.callbacks.onSpeakingChange({});
+    this.callbacks.onVoicePingChange?.(null);
+    this.callbacks.onRemoteStreamsChange([]);
+  }
+
+  async syncPeers(
+    channelPeers: PeerState[],
+    preserveExisting = false
+  ): Promise<void> {
+    const gen = this.voiceGeneration;
+    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    const targetIds = new Set(
+      channelPeers
+        .map((p) => p.clientId)
+        .filter((id) => id !== this.localClientId)
+    );
+
+    if (!preserveExisting) {
+      for (const existingId of Array.from(this.peers.keys())) {
+        if (!targetIds.has(existingId)) {
+          this.activeViewers.delete(existingId);
+          this.watchedPeers.delete(existingId);
+          this.destroyPeer(existingId);
+        }
+      }
+    }
+
+    for (const targetId of targetIds) {
+      if (!this.peers.has(targetId)) {
+        await this.createPeer(targetId);
+      }
+    }
+
+    if (this.peers.size === 0) {
+      this.callbacks.onVoicePingChange?.(null);
+    }
+    this.syncCapturePause();
+    this.emitRemoteStreams();
+  }
+
+  resetPeer(peerId: string): void {
+    this.activeViewers.delete(peerId);
+    this.recoveries.delete(peerId);
+    this.resets.clear(peerId);
+    this.destroyPeer(peerId);
+  }
+
+  private startUiMeterTimerIfNeeded(): void {
+    if (this.windowHidden || this.meterTimer !== null) return;
+    this.meterTimer = window.setInterval(() => {
+      if (this.windowHidden) return;
+      const speaking: Record<string, boolean> = {
+        [this.localClientId]: this.mic.isLocalSpeaking(),
+      };
+
+      for (const [peerId, session] of this.peers) {
+        speaking[peerId] =
+          !this.deafened &&
+          Boolean(session.audioNodes && isPeerAudioActive(session.audioNodes));
+      }
+
+      this.callbacks.onSpeakingChange(speaking);
+      this.meterTickCount += 1;
+      if (this.meterTickCount % 25 === 0) {
+        void this.pollVoicePing();
+      }
+    }, APP_CONFIG.audio.meterPollIntervalMs);
+  }
+
+  private async pollVoicePing(): Promise<void> {
+    if (this.peers.size === 0) return this.callbacks.onVoicePingChange?.(null);
+    const bestRttMs = await this.adaptive.evaluateAll(this.peers, this.screenConfig);
+    if (bestRttMs !== null) this.callbacks.onVoicePingChange?.(bestRttMs);
+  }
+
+  private stopUiMeterTimer(): void {
+    if (this.meterTimer !== null) {
+      window.clearInterval(this.meterTimer);
+      this.meterTimer = null;
+    }
+  }
+
+  private recoveryFor(peerId: string): BoundedRecovery {
+    let budget = this.recoveries.get(peerId);
+    if (!budget) {
+      budget = new BoundedRecovery();
+      this.recoveries.set(peerId, budget);
+    }
+    return budget;
+  }
+
+  private markConnectionIssue(peerId: string, failed: boolean): void {
+    if (!failed) {
+      const session = this.peers.get(peerId);
+      if (session && session.iceRecoveryTimer !== null) {
+        window.clearTimeout(session.iceRecoveryTimer);
+        session.iceRecoveryTimer = null;
+      }
+    }
+    const had = this.failedPeers.has(peerId);
+    if (failed) this.failedPeers.add(peerId);
+    else this.failedPeers.delete(peerId);
+    if (had !== failed) this.callbacks.onPeerConnectionIssue?.(peerId, failed);
+  }
+
+  private async createPeer(peerId: string): Promise<PeerSession> {
+    if (this.peers.has(peerId)) {
+      this.destroyPeer(peerId);
+    }
+    const session = createPeerSession(
+      peerId,
+      {
+        localClientId: () => this.localClientId,
+        iceServers: () => this.ice.servers,
+        screenConfig: () => this.screenConfig,
+        localScreenStreamId: () => this.capture.getStream()?.id ?? null,
+        settings: () => this.settings,
+        peerVolume: (id) => this.peerVolumes[id] ?? APP_CONFIG.audio.defaultPeerVolumePct,
+        isDeafened: () => this.deafened,
+        micTrack: () => this.mic.getTrack(),
+        micStream: () => this.mic.getStream(),
+        sendSignal: this.callbacks.sendSignal,
+        emitRemoteStreams: () => this.emitRemoteStreams(),
+        onRecover: (id, kind) => this.recoverPeer(id, kind),
+        onConnectionIssue: (id, failed) => this.markConnectionIssue(id, failed),
+      },
+      this.recoveryFor(peerId)
+    );
+    this.peers.set(peerId, session);
+    return session;
+  }
+
+  /**
+   * Sınırlı toparlanma. ICE yeniden başlatma ucuzdur; tükenirse oturum
+   * tazelenir. Karar/denetim mantığı `rtcPeerRecovery` içindedir.
+   */
+  private recoverPeer(peerId: string, kind: PeerRecoveryKind): void {
+    runPeerRecovery(
+      {
+        session: (id) => this.peers.get(id),
+        canReset: (id) => this.resets.canReset(id),
+        noteReset: (id) => this.resets.noteReset(id),
+        resetSession: (id) => {
+          void this.resetPeerSession(id);
+        },
+        markIssue: (id, failed) => this.markConnectionIssue(id, failed),
+      },
+      peerId,
+      kind
+    );
+  }
+
+  /**
+   * Oturumu (PeerConnection'ı) tazeler; izleyici/yayın durumunu korur.
+   * Ses kanalından ayrılmadan toparlanmanın çekirdeği budur.
+   */
+  private async resetPeerSession(peerId: string, restoreViewers = true): Promise<PeerSession> {
+    const wasViewer = this.activeViewers.has(peerId);
+    this.destroyPeer(peerId);
+    const session = await this.createPeer(peerId);
+    if (restoreViewers && wasViewer && this.screenConfig) {
+      await this.handleViewerWatchRequest(peerId);
+    }
+    if (session.pc.connectionState === "connected") {
+      this.markConnectionIssue(peerId, false);
+    }
+    this.emitRemoteStreams();
+    return session;
+  }
+
+  /**
+   * Sinyal yeniden bağlandıktan sonra medya yolunu gerektiği kadar tazele.
+   * Karşı taraf eski/eşleşmeyen bir PeerConnection bırakabildiğinden, yalnız
+   * sağlıklı olmayan eşler için tek seferlik oturum tazelemesi yapılır.
+   */
+  async reconcileAfterReconnect(): Promise<void> {
+    for (const peerId of Array.from(this.peers.keys())) {
+      await this.reconcilePeer(peerId);
+    }
+    this.emitRemoteStreams();
+  }
+
+  /**
+   * Tek eşin medya yolunu denetler. Sinyal soketi kısa süre koptuğunda
+   * PeerConnection genellikle sağlıklı kalır; bu yüzden sağlıklı oturum
+   * gereksiz yere yıkılmaz (kısa ses kesintisi oluşmaz). Yalnız gerçekten
+   * kopmuş (failed/disconnected) veya pazarlıkta kilitlenmiş oturum tazelenir.
+   */
+  async reconcilePeer(peerId: string): Promise<void> {
+    const session = this.peers.get(peerId);
+    if (!session) return;
+    const needsReset =
+      session.pc.connectionState === "failed" ||
+      session.pc.connectionState === "disconnected" ||
+      session.pc.signalingState !== "stable";
+    if (!needsReset) return;
+    if (!session.recovery.canAttempt("reset") || !this.resets.canReset(peerId)) return;
+    session.recovery.noteAttempt("reset");
+    this.resets.noteReset(peerId);
+    await this.resetPeerSession(peerId);
+    this.emitRemoteStreams();
+  }
+
+  /**
+   * Kullanıcı eylemiyle tek seferlik oturum tazelemesi. Kullanıcı açıkça
+   * istediği için ilgili eşin tüm toparlanma bütçeleri sıfırlanır; diğer
+   * eşlerin bütçelerine dokunulmaz.
+   */
+  async retryPeer(peerId: string): Promise<boolean> {
+    const session = this.peers.get(peerId);
+    if (!session) return false;
+    this.resets.clear(peerId);
+    session.recovery.markHealthy();
+    await this.resetPeerSession(peerId);
+    return true;
+  }
+
+  async handleSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
+    const gen = this.voiceGeneration;
+    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    const existing = this.peers.get(fromPeerId);
+    const session = existing ?? (await this.createPeer(fromPeerId));
+    const result = await this.deliverSignal(session, payload);
+
+    if (result === "sdp-failed") {
+      // SDP m-line sırası uyuşmadı: karşı taraf yeni bir PeerConnection kurmuş
+      // olabilir. Taze bir oturumda aynı teklifi bir kez yeniden uygula.
+      if (!session.recovery.canAttempt("sdp") || !this.resets.canReset(fromPeerId)) {
+        this.markConnectionIssue(fromPeerId, true);
+        return;
+      }
+      session.recovery.noteAttempt("sdp");
+      this.resets.noteReset(fromPeerId);
+      // İzleyici geri yüklemesini teklif uygulanana kadar ertele: aksi halde
+      // yerel teklif ile gelen teklif çakışabilir (glare) ve cevap üretilmez.
+      const fresh = await this.resetPeerSession(fromPeerId, false);
+      const retried = await this.deliverSignal(fresh, payload);
+      if (retried === "sdp-failed") {
+        this.markConnectionIssue(fromPeerId, true);
+        return;
+      }
+    }
+
+    if (payload.kind === "offer") await this.restoreActiveViewers();
+  }
+
+  private deliverSignal(session: PeerSession, payload: RtcSignalPayload): Promise<SignalResult> {
+    return handleSessionSignal(
+      this.localClientId, session, payload,
+      () => this.capture.getStream()?.id ?? null,
+      () => this.screenConfig?.bitrateMbps ?? APP_CONFIG.stream.defaultReceiveMaxBitrateMbps,
+      () => { /* answer uygulandı */ },
+      this.callbacks.sendSignal
+    );
+  }
+
+  /**
+   * Karşı taraf yeni bir PeerConnection kurduğunda (veya oturum tazelendiğinde)
+   * ekran m-line'ları düşebilir. Aktif izleyicilere yayını yeniden bağla.
+   */
+  private async restoreActiveViewers(): Promise<void> {
+    if (this.activeViewers.size === 0 || !this.screenConfig) return;
+    for (const viewerId of Array.from(this.activeViewers)) {
+      await this.handleViewerWatchRequest(viewerId);
+    }
+  }
+
+  async startScreenShare(config: StreamConfig): Promise<boolean> {
+    const prevViewers = Array.from(this.activeViewers);
+    await this.stopScreenShare();
+    this.screenConfig = config;
+
+    const stream = await this.capture.start(
+      config,
+      () => {
+        void this.stopScreenShare();
+        this.callbacks.onLocalStreamStopped();
+      },
+      this.callbacks.onError
+    );
+
+    if (!stream) {
+      this.screenConfig = null;
+      this.localPreviewActive = false;
+      return false;
+    }
+
+    this.localPreviewActive = true;
+    for (const viewerId of prevViewers) {
+      await this.handleViewerWatchRequest(viewerId);
+    }
+    this.syncCapturePause();
+    return true;
+  }
+
+  async stopScreenShare(): Promise<void> {
+    this.activeViewers.clear();
+    this.localPreviewActive = false;
+    this.callbacks.onStreamViewerCountChange(0);
+
+    for (const session of this.peers.values()) {
+      detachScreenSenders(session);
+    }
+
+    await this.capture.stop();
+    this.screenConfig = null;
+  }
+
+  async handleViewerWatchRequest(viewerId: string): Promise<void> {
+    const stream = this.capture.getStream();
+    if (!stream || !this.screenConfig) return;
+    const session = this.peers.get(viewerId);
+    if (!session) return;
+
+    this.activeViewers.add(viewerId);
+    this.syncCapturePause();
+    this.callbacks.onStreamViewerCountChange(this.activeViewers.size);
+    await attachScreenSenders(session, stream, this.screenConfig);
+  }
+
+  handleViewerUnwatchRequest(viewerId: string): void {
+    this.activeViewers.delete(viewerId);
+    const session = this.peers.get(viewerId);
+    if (session) detachScreenSenders(session);
+
+    this.syncCapturePause();
+    this.callbacks.onStreamViewerCountChange(this.activeViewers.size);
+  }
+
+  markWatchingPeer(peerId: string, watching: boolean): void {
+    if (watching) {
+      this.watchedPeers.add(peerId);
+      const session = this.peers.get(peerId);
+      if (session) reattachInboundVideo(session);
+      this.emitRemoteStreams();
+    } else {
+      this.watchedPeers.delete(peerId);
+      const session = this.peers.get(peerId);
+      if (session) session.remoteVideoStream = null;
+      this.emitRemoteStreams();
+    }
+  }
+
+  private emitRemoteStreams(): void {
+    const entries: RemoteStreamEntry[] = [];
+    for (const [peerId, session] of this.peers) {
+      if (
+        this.watchedPeers.has(peerId) &&
+        session.remoteVideoStream &&
+        session.remoteVideoStream.getVideoTracks().length > 0
+      ) {
+        entries.push({ peerId, stream: session.remoteVideoStream });
+      }
+    }
+    this.callbacks.onRemoteStreamsChange(entries);
+  }
+
+  private destroyPeer(peerId: string): void {
+    this.adaptive.removePeer(peerId);
+    this.markConnectionIssue(peerId, false);
+    const session = this.peers.get(peerId);
+    if (!session) return;
+    closePeerSession(session);
+    this.peers.delete(peerId);
+  }
+}

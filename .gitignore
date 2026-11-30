@@ -1,0 +1,16 @@
+node_modules/
+dist/
+.agents/
+server-worker/dist/
+server-worker/.wrangler/
+server-worker/public/updates/
+server-dev/.data.json
+src-tauri/target/
+src-tauri/.kordon-release.json
+.env
+.env.*
+.dev.vars
+.dev.vars.*
+AGENTS.md
+*.key
+*.pem

@@ -1,0 +1,1145 @@
+import http from "node:http";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { pinMatches, resolveNewPin } from "../shared/pin.js";
+import { bindChatMentions } from "../shared/chatIdentities.js";
+import {
+  PIN_RATE_LIMITED_MESSAGE,
+  createPinLimitState,
+  hasPinLimitEntry,
+  pinFailureMessage,
+  pinLimitCheck,
+  pinLimitFailure,
+  pinLimitSuccess,
+} from "../shared/pinRateLimit.js";
+import {
+  canAccessChannel,
+  canModeratePeer,
+  canPeerSignal,
+  canRestoreVoiceChannel,
+  canSeeChannel,
+  roleOf,
+  roleRank,
+} from "../shared/roomPolicy.js";
+import { memberReconnectGraceMs } from "../shared/membershipGrace.js";
+import {
+  KICKED_RECONNECT_CODE,
+  KICKED_RECONNECT_MESSAGE,
+  isKickedReconnectBlocked,
+  shouldMarkStreamPending,
+} from "../shared/sessionResume.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const DEFAULT_DATA_FILE = path.join(__dirname, ".data.json");
+
+function projectChannelsFor(room, clientId) {
+  const role = roleOf(room, clientId);
+  return room.channels
+    .filter((ch) => canSeeChannel(role, ch.minRole))
+    .map(({ pin, unlockedBy, ...rest }) => ({
+      ...rest,
+      hasPin: Boolean(pin),
+      unlocked: !pin || room.ownerId === clientId || Boolean(unlockedBy?.includes(clientId)),
+    }));
+}
+
+function syncVoiceTimers(room, roomMap) {
+  const active = roomMap ? Array.from(roomMap.values()) : [];
+  let changed = false;
+  const now = Date.now();
+  for (const ch of room.channels) {
+    if (ch.kind !== "voice") continue;
+    const occupied = active.some((p) => p.channelId === ch.id);
+    if (occupied && !ch.voiceStartedAt) {
+      ch.voiceStartedAt = now;
+      changed = true;
+    } else if (!occupied && ch.voiceStartedAt) {
+      ch.voiceStartedAt = null;
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function defaultChannels() {
+  return [
+    { id: "txt-genel", name: "genel", kind: "text", order: 0 },
+    { id: "vc-genel", name: "Genel", kind: "voice", order: 1 },
+  ];
+}
+
+function normalizeRoom(room) {
+  let changed = false;
+  const channels = (room.channels || []).map((ch, idx) => {
+    if (ch.kind !== "text" && ch.kind !== "voice") {
+      changed = true;
+      return { ...ch, kind: "voice", order: ch.order ?? idx };
+    }
+    return ch;
+  });
+  if (!channels.some((c) => c.kind === "text")) {
+    changed = true;
+    channels.unshift({ id: "txt-genel", name: "genel", kind: "text", order: 0 });
+  }
+  const firstTextId = channels.find((c) => c.kind === "text")?.id || "txt-genel";
+  const messages = (room.messages || []).map((m) => {
+    if (!m.channelId) {
+      changed = true;
+      return { ...m, channelId: firstTextId };
+    }
+    return m;
+  });
+  return changed ? { ...room, channels, messages } : room;
+}
+
+const INVITE_CODE_PATTERN = /^[A-Z0-9]{3}-[A-Z0-9]{4}$/;
+const INVITE_ALLOCATION_ATTEMPTS = 10;
+
+function generateInviteCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = crypto.randomBytes(4);
+  let code = "KRD-";
+  for (let i = 0; i < 4; i += 1) {
+    code += chars[bytes[i] % chars.length];
+  }
+  return code;
+}
+
+function encodeWsFrame(text) {
+  const payload = Buffer.from(text, "utf8");
+  const len = payload.length;
+  let header;
+  if (len < 126) {
+    header = Buffer.alloc(2);
+    header[0] = 0x81;
+    header[1] = len;
+  } else if (len < 65536) {
+    header = Buffer.alloc(4);
+    header[0] = 0x81;
+    header[1] = 126;
+    header.writeUInt16BE(len, 2);
+  } else {
+    header = Buffer.alloc(10);
+    header[0] = 0x81;
+    header[1] = 127;
+    header.writeBigUInt64BE(BigInt(len), 2);
+  }
+  return Buffer.concat([header, payload]);
+}
+
+function decodeWsFrames(buffer) {
+  const messages = [];
+  let offset = 0;
+
+  while (offset + 2 <= buffer.length) {
+    const firstByte = buffer[offset];
+    const secondByte = buffer[offset + 1];
+    const opcode = firstByte & 0x0f;
+    const masked = (secondByte & 0x80) !== 0;
+    let payloadLen = secondByte & 0x7f;
+    let cursor = offset + 2;
+
+    if (payloadLen === 126) {
+      if (cursor + 2 > buffer.length) break;
+      payloadLen = buffer.readUInt16BE(cursor);
+      cursor += 2;
+    } else if (payloadLen === 127) {
+      if (cursor + 8 > buffer.length) break;
+      payloadLen = Number(buffer.readBigUInt64BE(cursor));
+      cursor += 8;
+    }
+
+    const maskSize = masked ? 4 : 0;
+    if (cursor + maskSize + payloadLen > buffer.length) break;
+
+    let maskKey = null;
+    if (masked) {
+      maskKey = buffer.subarray(cursor, cursor + 4);
+      cursor += 4;
+    }
+
+    const payload = Buffer.from(buffer.subarray(cursor, cursor + payloadLen));
+    if (maskKey) {
+      for (let i = 0; i < payload.length; i += 1) {
+        payload[i] ^= maskKey[i % 4];
+      }
+    }
+
+    offset = cursor + payloadLen;
+
+    if (opcode === 0x08) {
+      messages.push({ kind: "close" });
+    } else if (opcode === 0x09) {
+      messages.push({ kind: "ping", payload });
+    } else if (opcode === 0x01) {
+      messages.push({ kind: "text", text: payload.toString("utf8") });
+    }
+  }
+
+  return { messages, remaining: buffer.subarray(offset) };
+}
+
+export function createKordonDevServer(options = {}) {
+  const dataFile = options.dataFile || DEFAULT_DATA_FILE;
+  const inviteCodeGenerator =
+    typeof options.inviteCodeGenerator === "function"
+      ? options.inviteCodeGenerator
+      : generateInviteCode;
+  let state = { rooms: {}, kicks: {} };
+
+  if (fs.existsSync(dataFile)) {
+    try {
+      state = JSON.parse(fs.readFileSync(dataFile, "utf8"));
+      if (!state.rooms) state.rooms = {};
+      if (!state.kicks || typeof state.kicks !== "object") state.kicks = {};
+      for (const [id, r] of Object.entries(state.rooms)) {
+        state.rooms[id] = normalizeRoom(r);
+      }
+    } catch {
+      state = { rooms: {}, kicks: {} };
+    }
+  }
+
+  const persist = () => {
+    fs.writeFileSync(dataFile, JSON.stringify(state, null, 2), "utf8");
+  };
+
+  const kickedAtFor = (roomId, clientId) =>
+    state.kicks?.[roomId]?.[clientId] ?? undefined;
+
+  const markKickedClient = (roomId, clientId) => {
+    if (!state.kicks[roomId]) state.kicks[roomId] = {};
+    state.kicks[roomId][clientId] = Date.now();
+    persist();
+  };
+
+  const clearKickedClient = (roomId, clientId) => {
+    const roomKicks = state.kicks?.[roomId];
+    if (!roomKicks || !(clientId in roomKicks)) return;
+    delete roomKicks[clientId];
+    persist();
+  };
+
+  const activeRooms = new Map();
+  /**
+   * Soketi kopan ama ses kanalından gerçekten ayrılmamış üyeler. Worker ile
+   * aynı sözleşme: kısa pencere içinde dönen üye `peer-updated` (+ aynı
+   * kanalda `peer-resumed`) alır, `peer-left`/`peer-joined` sıçraması olmaz.
+   */
+  const pendingLeaves = new Map();
+  /**
+   * Yetkili tarafından ses bağlantısı kesilen üyeler. Soket kopsa bile
+   * otomatik reconnect eski ses kanalını geri yüklemez; açık katılım temizler.
+   */
+  const voiceRestoreBlockedSet = new Set();
+  let pinLimits = createPinLimitState();
+
+  const limitKeyFor = (scope, roomId, address) => {
+    const digest = crypto
+      .createHash("sha256")
+      .update(`${roomId}|${address || "local"}`)
+      .digest("hex")
+      .slice(0, 32);
+    return `${scope}:${digest}`;
+  };
+
+  const sendJson = (ws, obj) => {
+    if (!ws.destroyed) {
+      ws.write(encodeWsFrame(JSON.stringify(obj)));
+    }
+  };
+
+  const broadcastRoom = (roomId, obj, excludeSocket = null) => {
+    const map = activeRooms.get(roomId);
+    if (!map) return;
+    for (const sock of map.keys()) {
+      if (sock !== excludeSocket) {
+        sendJson(sock, obj);
+      }
+    }
+  };
+
+  const findRoomByInvite = (inviteCode) => {
+    const upper = String(inviteCode || "").trim().toUpperCase();
+    return Object.values(state.rooms).find((r) => r.inviteCode === upper) || null;
+  };
+
+  const allocateUniqueInvite = () => {
+    for (let i = 0; i < INVITE_ALLOCATION_ATTEMPTS; i += 1) {
+      const code = inviteCodeGenerator();
+      if (!INVITE_CODE_PATTERN.test(code)) continue;
+      if (!findRoomByInvite(code)) return code;
+    }
+    return null;
+  };
+
+  const findPeerSocket = (roomId, clientId) => {
+    const map = activeRooms.get(roomId);
+    if (!map) return null;
+    for (const entry of map.entries()) {
+      if (entry[1].clientId === clientId) return entry;
+    }
+    return null;
+  };
+
+  const pendingKey = (roomId, clientId) => `${roomId}|${clientId}`;
+
+  /** Ses kanalı süre sayaçları bekleme penceresindeki üyeleri de kapsar. */
+  const roomPeers = (roomId) => {
+    const map = activeRooms.get(roomId);
+    const peers = map ? Array.from(map.values()) : [];
+    for (const [key, pending] of pendingLeaves.entries()) {
+      if (!key.startsWith(`${roomId}|`)) continue;
+      if (!peers.some((p) => p.clientId === pending.peer.clientId)) {
+        peers.push(pending.peer);
+      }
+    }
+    return peers;
+  };
+
+  const broadcastChannelsForRoom = (roomId) => {
+    const rm = state.rooms[roomId];
+    const map = activeRooms.get(roomId);
+    if (!rm || !map) return;
+    for (const [sock, p] of map.entries()) {
+      sendJson(sock, {
+        type: "channels-updated",
+        channels: projectChannelsFor(rm, p.clientId),
+      });
+    }
+  };
+
+  const syncVoiceTimersForRoom = (roomId) => {
+    const rm = state.rooms[roomId];
+    if (rm && syncVoiceTimers(rm, roomPeers(roomId))) {
+      persist();
+      broadcastChannelsForRoom(roomId);
+    }
+  };
+
+  const clearPendingLeave = (roomId, clientId) => {
+    const key = pendingKey(roomId, clientId);
+    const pending = pendingLeaves.get(key);
+    if (!pending) return null;
+    clearTimeout(pending.timer);
+    pendingLeaves.delete(key);
+    return pending.peer;
+  };
+
+  const completePeerLeave = (roomId, clientId, peer) => {
+    const key = pendingKey(roomId, clientId);
+    const pending = pendingLeaves.get(key);
+    if (!pending || pending.peer !== peer) return;
+    pendingLeaves.delete(key);
+    if (findPeerSocket(roomId, clientId)) return;
+    broadcastRoom(roomId, { type: "peer-left", clientId });
+    syncVoiceTimersForRoom(roomId);
+  };
+
+  const schedulePeerLeave = (roomId, peer) => {
+    if (!peer.channelId) {
+      broadcastRoom(roomId, { type: "peer-left", clientId: peer.clientId });
+      syncVoiceTimersForRoom(roomId);
+      return;
+    }
+    const key = pendingKey(roomId, peer.clientId);
+    const existing = pendingLeaves.get(key);
+    if (existing) clearTimeout(existing.timer);
+    const timer = setTimeout(
+      () => completePeerLeave(roomId, peer.clientId, peer),
+      memberReconnectGraceMs(Boolean(peer.streaming || peer.streamingPending))
+    );
+    pendingLeaves.set(key, { peer, timer });
+  };
+
+  const server = http.createServer((req, res) => {
+    if (req.url === "/api/ice-servers") {
+      res.writeHead(200, {
+        "Content-Type": "application/json",
+        "Access-Control-Allow-Origin": "*",
+      });
+      res.end(
+        JSON.stringify({
+          iceServers: [
+            { urls: "stun:stun.cloudflare.com:3478" },
+            { urls: "stun:stun.l.google.com:19302" },
+          ],
+        })
+      );
+      return;
+    }
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.end("Kordon Local Dev Server OK");
+  });
+
+  server.on("upgrade", (req, socket) => {
+    const key = req.headers["sec-websocket-key"];
+    if (!key) {
+      socket.destroy();
+      return;
+    }
+    const remoteAddr = req.socket.remoteAddress;
+    const accept = crypto
+      .createHash("sha1")
+      .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
+      .digest("base64");
+
+    socket.write(
+      [
+        "HTTP/1.1 101 Switching Protocols",
+        "Upgrade: websocket",
+        "Connection: Upgrade",
+        `Sec-WebSocket-Accept: ${accept}`,
+        "",
+        "",
+      ].join("\r\n")
+    );
+
+    let buffer = Buffer.alloc(0);
+    let joinedRoomId = null;
+
+    const broadcastChannels = (rid) => broadcastChannelsForRoom(rid);
+
+    const cleanup = (grace = false) => {
+      if (!joinedRoomId) return;
+      const rid = joinedRoomId;
+      joinedRoomId = null;
+      const map = activeRooms.get(rid);
+      if (!map) return;
+      const peer = map.get(socket);
+      map.delete(socket);
+      if (!peer) return;
+      if (grace) {
+        schedulePeerLeave(rid, peer);
+        return;
+      }
+      broadcastRoom(rid, { type: "peer-left", clientId: peer.clientId });
+      syncVoiceTimersForRoom(rid);
+    };
+
+    const handleText = (rawText) => {
+      let msg;
+      try {
+        msg = JSON.parse(rawText);
+      } catch {
+        return;
+      }
+
+      if (msg.type === "ping") {
+        sendJson(socket, { type: "pong", ts: msg.ts });
+        return;
+      }
+
+      if (msg.type === "hello") {
+        const clientId = String(msg.clientId || "");
+        const nickname = String(msg.nickname || "Oyuncu").slice(0, 24);
+        const avatarColor =
+          typeof msg.avatarColor === "string"
+            ? msg.avatarColor.slice(0, 16)
+            : "#5865f2";
+        const action = String(msg.action || "join");
+
+        let room = null;
+        if (action === "create") {
+          const roomId = crypto.randomUUID();
+          const inviteCode = allocateUniqueInvite();
+          if (!inviteCode) {
+            sendJson(socket, {
+              type: "error",
+              code: "INVITE_EXHAUSTED",
+              message: "Davet kodu üretilemedi. Lütfen tekrar deneyin.",
+            });
+            return;
+          }
+          room = {
+            roomId,
+            name: String(msg.roomName || "Sunucu").slice(0, 32),
+            inviteCode,
+            ownerId: clientId,
+            channels: defaultChannels(),
+            messages: [],
+          };
+          state.rooms[roomId] = room;
+          persist();
+        } else {
+          if (msg.roomId && state.rooms[msg.roomId]) {
+            room = state.rooms[msg.roomId];
+          } else if (msg.inviteCode) {
+            room = findRoomByInvite(msg.inviteCode);
+          }
+        }
+
+        if (!room) {
+          sendJson(socket, {
+            type: "error",
+            code: "ROOM_NOT_FOUND",
+            message: "Sunucu bulunamadı veya davet kodu geçersiz.",
+          });
+          return;
+        }
+
+        if (action !== "join" && action !== "create" && isKickedReconnectBlocked(action, kickedAtFor(room.roomId, clientId))) {
+          sendJson(socket, {
+            type: "error",
+            code: KICKED_RECONNECT_CODE,
+            message: KICKED_RECONNECT_MESSAGE,
+          });
+          socket.end();
+          return;
+        }
+
+        const isKnownMember =
+          room.ownerId === clientId ||
+          Boolean(room.members?.some((m) => m.clientId === clientId));
+        if (room.pin && !isKnownMember) {
+          const pinInput = String(msg.pin ?? "");
+          if (!pinInput.trim()) {
+            sendJson(socket, {
+              type: "error",
+              code: "PIN_REQUIRED",
+              message: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",
+            });
+            return;
+          }
+          const limitKey = limitKeyFor("room", room.roomId, remoteAddr);
+          const gate = pinLimitCheck(pinLimits, limitKey);
+          if (!gate.allowed) {
+            sendJson(socket, {
+              type: "error",
+              code: "PIN_RATE_LIMITED",
+              message: PIN_RATE_LIMITED_MESSAGE,
+            });
+            return;
+          }
+          if (!pinMatches(pinInput, room.pin)) {
+            pinLimits = pinLimitFailure(pinLimits, limitKey);
+            const after = pinLimitCheck(pinLimits, limitKey);
+            sendJson(socket, {
+              type: "error",
+              code: after.allowed ? "PIN_REQUIRED" : "PIN_RATE_LIMITED",
+              message: after.allowed
+                ? pinFailureMessage(after.remaining)
+                : PIN_RATE_LIMITED_MESSAGE,
+            });
+            return;
+          }
+          if (hasPinLimitEntry(pinLimits, limitKey)) {
+            pinLimits = pinLimitSuccess(pinLimits, limitKey);
+          }
+        }
+
+        if (action === "join" || action === "create") {
+          // Yetkilendirilmiş bilinçli katılım: kick kaydı oturum devamını engellemez.
+          clearKickedClient(room.roomId, clientId);
+          // Bilinçli yeni katılım, önceki yetkili ses kesme kaydını temizler.
+          voiceRestoreBlockedSet.delete(clientId);
+        }
+
+        cleanup();
+        joinedRoomId = room.roomId;
+        if (!activeRooms.has(room.roomId)) {
+          activeRooms.set(room.roomId, new Map());
+        }
+        const roomMap = activeRooms.get(room.roomId);
+
+        const existing = findPeerSocket(room.roomId, clientId);
+        const pendingBefore = pendingLeaves.get(pendingKey(room.roomId, clientId))?.peer ?? null;
+        const previousPeer = existing?.[1] ?? pendingBefore ?? null;
+        if (existing) {
+          roomMap.delete(existing[0]);
+          existing[0].end();
+        }
+
+        // Aynı üye kısa süre önce koptuysa bekleme penceresini kapat.
+        const pendingResume = action === "reconnect" ? clearPendingLeave(room.roomId, clientId) : null;
+
+        // Yetkili ses bağlantısını kestiyse otomatik reconnect eski kanalı
+        // geri yüklemez; üye açıkça bir kanala katılmalıdır.
+        const voiceRestoreBlocked = action === "reconnect" &&
+          (Boolean(previousPeer?.voiceRestoreBlocked) || voiceRestoreBlockedSet.has(clientId));
+        const restoredChannelId =
+          action === "reconnect" &&
+          !voiceRestoreBlocked &&
+          msg.voiceChannelId &&
+          canRestoreVoiceChannel(room, clientId, String(msg.voiceChannelId))
+            ? String(msg.voiceChannelId)
+            : null;
+        const streamPending = shouldMarkStreamPending({
+          action,
+          previousChannelId: previousPeer?.channelId ?? null,
+          previousStreaming: Boolean(previousPeer?.streaming || previousPeer?.streamingPending),
+          restoredChannelId,
+        });
+
+        const peer = {
+          clientId,
+          nickname,
+          avatarColor,
+          channelId: restoredChannelId,
+          muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : Boolean(pendingResume?.muted),
+          deafened:
+            typeof msg.deafened === "boolean" ? Boolean(msg.deafened) : Boolean(pendingResume?.deafened),
+          streaming: false,
+          streamingPending: streamPending || undefined,
+          voiceRestoreBlocked: voiceRestoreBlocked || undefined,
+          isOwner: room.ownerId === clientId,
+          role: roleOf(room, clientId),
+        };
+        roomMap.set(socket, peer);
+        room.members = [
+          { clientId: peer.clientId, nickname: peer.nickname, avatarColor: peer.avatarColor, isOwner: peer.isOwner, role: peer.role, lastSeenAt: Date.now() },
+          ...(room.members || []).filter((m) => m.clientId !== peer.clientId),
+        ].slice(0, 50);
+        const timersChanged = syncVoiceTimers(room, roomPeers(room.roomId));
+        persist();
+
+        const accessibleIds = new Set(room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id));
+        const { pin, adminIds: _admins, ...safeRoom } = room;
+        const snapshot = {
+          ...safeRoom,
+          channels: projectChannelsFor(room, clientId),
+          messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
+          hasPin: Boolean(pin),
+          peers: roomPeers(room.roomId),
+        };
+        sendJson(socket, { type: "room-snapshot", snapshot, you: peer });
+        if (pendingResume) {
+          broadcastRoom(room.roomId, { type: "peer-updated", peer }, socket);
+          if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
+            broadcastRoom(room.roomId, { type: "peer-resumed", peer }, socket);
+          }
+        } else {
+          broadcastRoom(room.roomId, { type: "peer-joined", peer }, socket);
+        }
+        if (timersChanged) broadcastChannels(room.roomId);
+        return;
+      }
+
+      if (!joinedRoomId) return;
+      const room = state.rooms[joinedRoomId];
+      const roomMap = activeRooms.get(joinedRoomId);
+      if (!room || !roomMap) return;
+      const peer = roomMap.get(socket);
+      if (!peer) return;
+
+      switch (msg.type) {
+        case "update-profile":
+          peer.nickname = String(msg.nickname || peer.nickname).slice(0, 24);
+          if (typeof msg.avatarColor === "string") {
+            peer.avatarColor = msg.avatarColor.slice(0, 16);
+          }
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
+          break;
+        case "join-channel": {
+          const cid = msg.channelId ? String(msg.channelId) : null;
+          if (cid) {
+            const ch = room.channels.find((c) => c.id === cid && c.kind === "voice");
+            if (!ch || !canAccessChannel(room, peer.clientId, ch)) {
+              if (ch?.pin) sendJson(socket, { type: "error", code: "CHANNEL_PIN_REQUIRED", message: "Bu ses kanalı için PIN gerekli." });
+              return;
+            }
+          }
+          peer.channelId = cid;
+          if (cid) {
+            // Açık katılım: önceki yetkili kesme kaydı artık geçerli değil.
+            voiceRestoreBlockedSet.delete(peer.clientId);
+            peer.voiceRestoreBlocked = undefined;
+          } else {
+            peer.streaming = false;
+            peer.streamingPending = false;
+            peer.streamInfo = undefined;
+          }
+          const timersChanged = syncVoiceTimers(room, roomPeers(joinedRoomId));
+          if (timersChanged) persist();
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
+          if (timersChanged) broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "voice-state":
+          peer.muted = Boolean(msg.muted);
+          peer.deafened = Boolean(msg.deafened);
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
+          break;
+        case "stream-state":
+          peer.streaming = Boolean(msg.streaming);
+          // Yayıncı kendi gerçek durumunu ilan etti: geçici beklenti bitti.
+          peer.streamingPending = false;
+          peer.streamInfo = peer.streaming ? msg.streamInfo : undefined;
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
+          break;
+        case "stream-watch": {
+          const target = findPeerSocket(joinedRoomId, msg.targetPeerId);
+          if (target) {
+            sendJson(target[0], {
+              type: "stream-watch-request",
+              viewerId: peer.clientId,
+            });
+          }
+          break;
+        }
+        case "stream-unwatch": {
+          const target = findPeerSocket(joinedRoomId, msg.targetPeerId);
+          if (target) {
+            sendJson(target[0], {
+              type: "stream-unwatch-request",
+              viewerId: peer.clientId,
+            });
+          }
+          break;
+        }
+        case "rtc-signal": {
+          const target = findPeerSocket(joinedRoomId, msg.targetPeerId);
+          if (target && canPeerSignal(room, peer, target[1])) {
+            sendJson(target[0], {
+              type: "rtc-signal",
+              fromPeerId: peer.clientId,
+              payload: msg.payload,
+            });
+          }
+          break;
+        }
+        case "chat-send": {
+          const defaultTextChannel =
+            room.channels.find((c) => c.kind === "text")?.id || "txt-genel";
+          const requestedChannelId = msg.channelId
+            ? String(msg.channelId)
+            : defaultTextChannel;
+          const targetChannelObj = room.channels.find(
+            (c) => c.id === requestedChannelId && c.kind === "text"
+          );
+          const targetChannel = targetChannelObj ? targetChannelObj.id : defaultTextChannel;
+          const resolvedCh = room.channels.find((c) => c.id === targetChannel);
+          if (!resolvedCh || !canAccessChannel(room, peer.clientId, resolvedCh)) return;
+          const text = String(msg.text || "").slice(0, 1000);
+          const imageDataUrl =
+            typeof msg.imageDataUrl === "string" &&
+            msg.imageDataUrl.startsWith("data:image/webp;base64,")
+              ? msg.imageDataUrl
+              : undefined;
+          const rawReply = msg.replyTo;
+          const parent = room.messages.find((m) => m.id === rawReply?.id && m.channelId === targetChannel);
+          const replyTo =
+            rawReply && typeof rawReply.id === "string" && typeof rawReply.nickname === "string"
+              ? { id: rawReply.id.slice(0, 64), clientId: parent?.clientId, nickname: rawReply.nickname.slice(0, 24), text: String(rawReply.text || "").slice(0, 120) }
+              : undefined;
+          if (!text && !imageDataUrl) return;
+          const message = {
+            id: crypto.randomUUID(),
+            channelId: targetChannel,
+            clientId: peer.clientId,
+            nickname: peer.nickname,
+            avatarColor: peer.avatarColor,
+            text,
+            imageDataUrl,
+            replyTo,
+            mentionIds: bindChatMentions(text, room.members ?? [], roomMap.values()),
+            createdAt: Date.now(),
+          };
+          room.messages = [...room.messages.slice(-149), message];
+          persist();
+          for (const [sock, p] of roomMap.entries()) {
+            if (canAccessChannel(room, p.clientId, resolvedCh)) {
+              sendJson(sock, { type: "chat-message", message });
+            }
+          }
+          break;
+        }
+        case "chat-edit": {
+          const messageId = String(msg.messageId || "");
+          const text = String(msg.text || "").trim().slice(0, 1000);
+          if (!messageId || !text) return;
+          const target = room.messages.find((m) => m.id === messageId);
+          if (!target || target.clientId !== peer.clientId) return;
+          target.text = text;
+          target.mentionIds = bindChatMentions(text, room.members ?? [], roomMap.values(), target.mentionIds);
+          target.editedAt = Date.now();
+          persist();
+          broadcastRoom(joinedRoomId, { type: "chat-updated", message: target });
+          break;
+        }
+        case "chat-delete": {
+          const messageId = String(msg.messageId || "");
+          const target = room.messages.find((m) => m.id === messageId);
+          if (!target) return;
+          if (target.clientId !== peer.clientId && room.ownerId !== peer.clientId) return;
+          room.messages = room.messages.filter((m) => m.id !== messageId);
+          persist();
+          broadcastRoom(joinedRoomId, { type: "chat-deleted", messageId });
+          break;
+        }
+        case "chat-react": {
+          const messageId = String(msg.messageId || "");
+          const emoji = String(msg.emoji || "").trim();
+          if (!messageId || !emoji || emoji.length > 16) return;
+          const target = room.messages.find((m) => m.id === messageId);
+          if (!target) return;
+          const reactions = { ...(target.reactions || {}) };
+          const cur = reactions[emoji] || [];
+          const next = cur.includes(peer.clientId)
+            ? cur.filter((id) => id !== peer.clientId)
+            : [...cur, peer.clientId];
+          if (next.length === 0) delete reactions[emoji];
+          else reactions[emoji] = next;
+          target.reactions = Object.keys(reactions).length > 0 ? reactions : undefined;
+          persist();
+          broadcastRoom(joinedRoomId, { type: "chat-updated", message: target });
+          break;
+        }
+        case "typing": {
+          const channelId = String(msg.channelId || "");
+          if (!channelId) return;
+          broadcastRoom(
+            joinedRoomId,
+            {
+              type: "peer-typing",
+              channelId,
+              clientId: peer.clientId,
+              nickname: peer.nickname,
+            },
+            socket
+          );
+          break;
+        }
+        case "channel-create": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole === "member") return;
+          const name = String(msg.name || "").trim().slice(0, 24);
+          const kind = msg.kind === "text" ? "text" : "voice";
+          if (!name) return;
+          const reqMin = msg.minRole === "owner" && callerRole === "owner"
+            ? "owner"
+            : msg.minRole === "admin" ? "admin" : "everyone";
+          const nextPin = resolveNewPin(msg.pin);
+          if (nextPin.status === "invalid") {
+            sendJson(socket, { type: "error", code: "PIN_INVALID", message: "PIN tam 4 haneli olmalı." });
+            return;
+          }
+          const prefix = kind === "text" ? "txt" : "vc";
+          room.channels.push({
+            id: `${prefix}-${crypto.randomUUID().slice(0, 8)}`,
+            name: kind === "text" ? name.replace(/\s+/g, "-") : name,
+            kind,
+            order: room.channels.length,
+            ...(reqMin !== "everyone" ? { minRole: reqMin } : {}),
+            ...(nextPin.status === "set" ? { pin: nextPin.pin, unlockedBy: [peer.clientId] } : {}),
+          });
+          persist();
+          broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "channel-rename": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole === "member") return;
+          const target = room.channels.find((c) => c.id === msg.channelId);
+          const rawName = String(msg.name || "").trim().slice(0, 28);
+          if (!target || !rawName || (target.minRole === "owner" && callerRole !== "owner")) return;
+          target.name = target.kind === "text" ? rawName.replace(/\s+/g, "-") : rawName;
+          persist();
+          broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "channel-update": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole === "member") return;
+          const target = room.channels.find((c) => c.id === msg.channelId);
+          if (!target || (target.minRole === "owner" && callerRole !== "owner")) return;
+          const nextPin = "pin" in msg ? resolveNewPin(msg.pin) : null;
+          if (nextPin?.status === "invalid") {
+            sendJson(socket, { type: "error", code: "PIN_INVALID", message: "PIN tam 4 haneli olmalı." });
+            return;
+          }
+          if (typeof msg.name === "string" && msg.name.trim()) {
+            const rawName = msg.name.trim().slice(0, 28);
+            target.name = target.kind === "text" ? rawName.replace(/\s+/g, "-") : rawName;
+          }
+          if (msg.minRole === "everyone" || msg.minRole === "admin" || (msg.minRole === "owner" && callerRole === "owner")) {
+            target.minRole = msg.minRole === "everyone" ? undefined : msg.minRole;
+          }
+          if (nextPin) {
+            target.pin = nextPin.status === "set" ? nextPin.pin : undefined;
+            target.unlockedBy = target.pin ? [peer.clientId] : undefined;
+          }
+          persist();
+          broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "channel-unlock": {
+          const target = room.channels.find((c) => c.id === msg.channelId);
+          if (!target || !canSeeChannel(roleOf(room, peer.clientId), target.minRole)) return;
+          if (target.pin && room.ownerId !== peer.clientId) {
+            const pinInput = String(msg.pin ?? "");
+            if (!pinInput.trim()) {
+              sendJson(socket, { type: "error", code: "CHANNEL_PIN_INVALID", message: "Kanal PIN kodu hatalı." });
+              return;
+            }
+            const limitKey = limitKeyFor(`channel:${target.id}`, room.roomId, remoteAddr);
+            const gate = pinLimitCheck(pinLimits, limitKey);
+            if (!gate.allowed) {
+              sendJson(socket, { type: "error", code: "PIN_RATE_LIMITED", message: PIN_RATE_LIMITED_MESSAGE });
+              return;
+            }
+            if (!pinMatches(pinInput, target.pin)) {
+              pinLimits = pinLimitFailure(pinLimits, limitKey);
+              const after = pinLimitCheck(pinLimits, limitKey);
+              sendJson(socket, {
+                type: "error",
+                code: after.allowed ? "CHANNEL_PIN_INVALID" : "PIN_RATE_LIMITED",
+                message: after.allowed ? pinFailureMessage(after.remaining) : PIN_RATE_LIMITED_MESSAGE,
+              });
+              return;
+            }
+            if (hasPinLimitEntry(pinLimits, limitKey)) {
+              pinLimits = pinLimitSuccess(pinLimits, limitKey);
+            }
+          }
+          target.unlockedBy = Array.from(new Set([...(target.unlockedBy || []), peer.clientId]));
+          persist();
+          sendJson(socket, { type: "channels-updated", channels: projectChannelsFor(room, peer.clientId) });
+          sendJson(socket, { type: "channel-unlocked", channelId: target.id, messages: room.messages.filter((m) => m.channelId === target.id) });
+          break;
+        }
+        case "room-update": {
+          if (room.ownerId !== peer.clientId) return;
+          const nextPin = "pin" in msg ? resolveNewPin(msg.pin) : null;
+          if (nextPin?.status === "invalid") {
+            sendJson(socket, { type: "error", code: "PIN_INVALID", message: "PIN tam 4 haneli olmalı." });
+            return;
+          }
+          if (typeof msg.name === "string" && msg.name.trim()) room.name = msg.name.trim().slice(0, 32);
+          if ("iconUrl" in msg) room.iconUrl = msg.iconUrl || undefined;
+          if (nextPin) room.pin = nextPin.status === "set" ? nextPin.pin : undefined;
+          persist();
+          broadcastRoom(joinedRoomId, { type: "room-updated", name: room.name, iconUrl: room.iconUrl, hasPin: Boolean(room.pin) });
+          break;
+        }
+        case "channel-delete": {
+          const callerRole = roleOf(room, peer.clientId);
+          const cid = String(msg.channelId || "");
+          const requestId =
+            typeof msg.requestId === "string" && msg.requestId.length > 0 && msg.requestId.length <= 64
+              ? msg.requestId
+              : undefined;
+          const target = room.channels.find((c) => c.id === cid);
+          const sendDeleteError = (code, message) =>
+            sendJson(socket, { type: "error", code, message, channelId: cid, ...(requestId ? { requestId } : {}) });
+          if (callerRole === "member") {
+            sendDeleteError("CHANNEL_DELETE_DENIED", "Bu kanalı silme yetkin yok.");
+            return;
+          }
+          if (!target) {
+            sendDeleteError("CHANNEL_DELETE_NOT_FOUND", "Kanal bulunamadı.");
+            return;
+          }
+          if (target.minRole === "owner" && callerRole !== "owner") {
+            sendDeleteError("CHANNEL_DELETE_DENIED", "Bu kanalı silme yetkin yok.");
+            return;
+          }
+          const sameKindCount = room.channels.filter(
+            (c) => c.kind === target.kind
+          ).length;
+          if (sameKindCount <= 1) {
+            sendDeleteError("CHANNEL_DELETE_LAST_CHANNEL", "Her türden en az bir kanal kalmalı.");
+            return;
+          }
+          if (target.pin) {
+            const pinInput = String(msg.pin ?? "");
+            if (!pinInput.trim()) {
+              sendDeleteError("CHANNEL_DELETE_PIN_REQUIRED", "Kanal PIN'i gerekli.");
+              return;
+            }
+            const limitKey = limitKeyFor(`channel-delete:${target.id}`, room.roomId, remoteAddr);
+            const gate = pinLimitCheck(pinLimits, limitKey);
+            if (!gate.allowed) {
+              sendDeleteError("CHANNEL_DELETE_RATE_LIMITED", PIN_RATE_LIMITED_MESSAGE);
+              return;
+            }
+            if (!pinMatches(pinInput, target.pin)) {
+              pinLimits = pinLimitFailure(pinLimits, limitKey);
+              const after = pinLimitCheck(pinLimits, limitKey);
+              sendDeleteError(
+                after.allowed ? "CHANNEL_DELETE_PIN_INVALID" : "CHANNEL_DELETE_RATE_LIMITED",
+                after.allowed ? pinFailureMessage(after.remaining) : PIN_RATE_LIMITED_MESSAGE
+              );
+              return;
+            }
+            if (hasPinLimitEntry(pinLimits, limitKey)) {
+              pinLimits = pinLimitSuccess(pinLimits, limitKey);
+            }
+          }
+          room.channels = room.channels.filter((c) => c.id !== target.id);
+          for (const [, p] of roomMap.entries()) {
+            if (p.channelId === target.id) {
+              p.channelId = null;
+              p.streaming = false;
+              p.streamingPending = false;
+              broadcastRoom(joinedRoomId, { type: "peer-updated", peer: p });
+            }
+          }
+          for (const [key, pending] of pendingLeaves.entries()) {
+            if (!key.startsWith(`${joinedRoomId}|`)) continue;
+            if (pending.peer.channelId === target.id) {
+              pending.peer.channelId = null;
+              pending.peer.streaming = false;
+              pending.peer.streamingPending = false;
+              broadcastRoom(joinedRoomId, { type: "peer-updated", peer: pending.peer });
+            }
+          }
+          persist();
+          broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "member-set-role": {
+          if (room.ownerId !== peer.clientId) return;
+          const targetId = String(msg.targetClientId || "");
+          const nextRole = msg.role === "admin" ? "admin" : "member";
+          if (!targetId || targetId === room.ownerId) return;
+          const admins = new Set(room.adminIds || []);
+          if (nextRole === "admin") admins.add(targetId);
+          else admins.delete(targetId);
+          room.adminIds = Array.from(admins);
+          room.members = (room.members || []).map((m) => m.clientId === targetId ? { ...m, role: nextRole } : m);
+          const onlineTarget = findPeerSocket(joinedRoomId, targetId);
+          if (onlineTarget) {
+            onlineTarget[1].role = nextRole;
+            broadcastRoom(joinedRoomId, { type: "peer-updated", peer: onlineTarget[1] });
+          }
+          persist();
+          broadcastRoom(joinedRoomId, { type: "members-updated", members: room.members });
+          broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "voice-disconnect": {
+          const targetId = String(msg.targetPeerId || "");
+          if (!canModeratePeer(room, peer.clientId, targetId)) return;
+          const target = findPeerSocket(joinedRoomId, targetId);
+          if (!target || !target[1].channelId) return;
+          // Yalnız ses bağlantısı kesilir; sunucu/sohbet oturumu açık kalır.
+          target[1].channelId = null;
+          target[1].streaming = false;
+          target[1].streamingPending = false;
+          target[1].streamInfo = undefined;
+          // Otomatik reconnect eski kanalı geri yüklemesin; açık katılım temizler.
+          target[1].voiceRestoreBlocked = true;
+          voiceRestoreBlockedSet.add(targetId);
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer: target[1] });
+          const timersChanged = syncVoiceTimers(room, roomPeers(joinedRoomId));
+          if (timersChanged) {
+            persist();
+            broadcastChannels(joinedRoomId);
+          }
+          break;
+        }
+        case "move-peer": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole === "member") return;
+          const targetId = String(msg.targetPeerId || "");
+          const targetCh = room.channels.find((c) => c.id === msg.targetChannelId && c.kind === "voice");
+          const target = findPeerSocket(joinedRoomId, targetId);
+          if (!targetCh || !target || !target[1].channelId) return;
+          if (targetId !== peer.clientId && roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
+          if (!canAccessChannel(room, target[1].clientId, targetCh)) return;
+          target[1].channelId = targetCh.id;
+          const timersChanged = syncVoiceTimers(room, roomPeers(joinedRoomId));
+          if (timersChanged) persist();
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer: target[1] });
+          if (timersChanged) broadcastChannels(joinedRoomId);
+          break;
+        }
+        case "rotate-invite": {
+          if (room.ownerId !== peer.clientId) return;
+          const nextInviteCode = allocateUniqueInvite();
+          if (!nextInviteCode) {
+            sendJson(socket, {
+              type: "error",
+              code: "INVITE_EXHAUSTED",
+              message: "Davet kodu üretilemedi. Lütfen tekrar deneyin.",
+            });
+            return;
+          }
+          room.inviteCode = nextInviteCode;
+          persist();
+          broadcastRoom(joinedRoomId, {
+            type: "invite-rotated",
+            inviteCode: room.inviteCode,
+          });
+          break;
+        }
+        case "kick-peer": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole === "member") return;
+          const targetId = String(msg.targetPeerId || "");
+          if (!targetId || targetId === peer.clientId || roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
+          const target = findPeerSocket(joinedRoomId, targetId);
+          const pendingTarget = target ? null : clearPendingLeave(joinedRoomId, targetId);
+          // Kick anında oturum devamı geçersizleşir; bilinçli `join` etkilenmez.
+          markKickedClient(joinedRoomId, targetId);
+          if (target && target[1].clientId !== peer.clientId) {
+            sendJson(target[0], {
+              type: "kicked",
+              reason: "Yetkili tarafından çıkarıldın.",
+            });
+            target[0].end();
+            roomMap.delete(target[0]);
+            broadcastRoom(joinedRoomId, {
+              type: "peer-left",
+              clientId: target[1].clientId,
+            });
+          } else if (pendingTarget) {
+            // Bekleme penceresindeki üye kick ile gerçekten ayrılmış sayılır.
+            broadcastRoom(joinedRoomId, {
+              type: "peer-left",
+              clientId: targetId,
+            });
+          }
+          const hadMember = Boolean(room.members?.some((m) => m.clientId === targetId));
+          const hadAdmin = Boolean(room.adminIds?.includes(targetId));
+          if (hadMember) room.members = (room.members || []).filter((m) => m.clientId !== targetId);
+          if (hadAdmin) room.adminIds = (room.adminIds || []).filter((id) => id !== targetId);
+          if (syncVoiceTimers(room, roomPeers(joinedRoomId))) {
+            persist();
+            broadcastChannels(joinedRoomId);
+          } else if (hadMember || hadAdmin) {
+            persist();
+          }
+          break;
+        }
+      }
+    };
+
+    socket.on("data", (chunk) => {
+      buffer = Buffer.concat([buffer, chunk]);
+      const { messages, remaining } = decodeWsFrames(buffer);
+      buffer = remaining;
+      for (const m of messages) {
+        if (m.kind === "close") {
+          socket.end();
+          cleanup(true);
+        } else if (m.kind === "ping") {
+          const pong = Buffer.alloc(2 + m.payload.length);
+          pong[0] = 0x8a;
+          pong[1] = m.payload.length;
+          m.payload.copy(pong, 2);
+          socket.write(pong);
+        } else if (m.kind === "text") {
+          handleText(m.text);
+        }
+      }
+    });
+
+    socket.on("close", () => cleanup(true));
+    socket.on("error", () => cleanup(true));
+  });
+
+  return server;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const port = Number(process.env.PORT || 8787);
+  const srv = createKordonDevServer();
+  srv.listen(port, "127.0.0.1", () => {
+    console.log(`Kordon local dev server listening on ws://127.0.0.1:${port}/ws`);
+  });
+}
+

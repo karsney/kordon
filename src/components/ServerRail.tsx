@@ -1,0 +1,401 @@
+import { useRef, useState, type DragEvent } from "react";
+import { BellOff, Plus } from "lucide-react";
+import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
+import { parseInviteInput } from "../lib/inviteCode";
+import { serverNotificationMode } from "../lib/notificationPolicy";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "./ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
+import { UnreadBadge } from "./UnreadBadge";
+
+interface ServerRailProps {
+  rooms: SavedRoomRef[];
+  activeRoomId: string | null;
+  pendingRoomId?: string;
+  mentionCounts?: Record<string, number>;
+  showBadges?: boolean;
+  serverNotifications?: Record<string, ServerNotificationPreference>;
+  hasServerUrl: boolean;
+  onSelectRoom: (room: SavedRoomRef) => void;
+  onMoveRoom: (roomId: string, targetId: string, side: "before" | "after") => void;
+  onSetServerNotifications: (roomId: string, preference: ServerNotificationPreference) => void;
+  onCreateRoom: (name: string) => void;
+  onJoinByCode: (inviteCode: string, pin?: string) => void;
+  onOpenServerGuide: () => void;
+}
+
+const NOTIFICATION_MODES = [
+  { value: "all", label: "Tüm mesajlar" },
+  { value: "mentions", label: "Yalnızca etiketler" },
+  { value: "off", label: "Kapalı" },
+] as const;
+
+const SERVER_DRAG_TYPE = "application/x-kordon-server";
+
+function setServerDragImage(event: DragEvent<HTMLButtonElement>) {
+  const button = event.currentTarget;
+  const { left, top } = button.getBoundingClientRect();
+  const { backgroundColor, color } = getComputedStyle(button);
+  const preview = button.cloneNode(true) as HTMLButtonElement;
+  Object.assign(preview.style, {
+    position: "fixed",
+    top: "0",
+    left: "0",
+    zIndex: "-1",
+    pointerEvents: "none",
+    borderRadius: "16px",
+    clipPath: "inset(0 round 16px)",
+    boxShadow: "none",
+    outline: "none",
+    animation: "none",
+    transition: "none",
+    backgroundColor,
+    color,
+  });
+  preview.setAttribute("aria-hidden", "true");
+  preview.tabIndex = -1;
+  // Keep the preview in the viewport until Chromium snapshots it.
+  document.body.append(preview);
+  event.dataTransfer.setDragImage(preview, Math.round(event.clientX - left), Math.round(event.clientY - top));
+  requestAnimationFrame(() => preview.remove());
+}
+
+function dropSide(event: DragEvent<HTMLDivElement>) {
+  const { top, height } = event.currentTarget.getBoundingClientRect();
+  return event.clientY < top + height / 2 ? "before" : "after";
+}
+
+export function ServerRail({
+  rooms,
+  activeRoomId,
+  pendingRoomId,
+  mentionCounts = {},
+  showBadges = true,
+  serverNotifications,
+  hasServerUrl,
+  onSelectRoom,
+  onMoveRoom,
+  onSetServerNotifications,
+  onCreateRoom,
+  onJoinByCode,
+  onOpenServerGuide,
+}: ServerRailProps) {
+  const [open, setOpen] = useState(false);
+  const [menuRoomId, setMenuRoomId] = useState<string | null>(null);
+  const [roomName, setRoomName] = useState("");
+  const [inviteCode, setInviteCode] = useState("");
+  const [pin, setPin] = useState("");
+  const dragRoomId = useRef<string | null>(null);
+  const [draggingRoomId, setDraggingRoomId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ roomId: string; side: "before" | "after" } | null>(null);
+  const parsedInvite = parseInviteInput(inviteCode);
+
+  const clearDrag = () => {
+    dragRoomId.current = null;
+    setDraggingRoomId(null);
+    setDropTarget(null);
+  };
+
+  const initials = (name: string) => {
+    const parts = name.trim().split(/\s+/);
+    if (parts.length >= 2) {
+      return (parts[0][0] + parts[1][0]).toUpperCase();
+    }
+    return name.slice(0, 2).toUpperCase() || "KR";
+  };
+
+  return (
+    <nav
+      className="flex h-full w-[72px] shrink-0 flex-col items-center gap-2 border-r border-[#23242e] bg-[#09090c] py-3"
+      aria-label="Sunucular"
+    >
+      <div className="-mt-1 flex flex-1 flex-col items-center overflow-y-auto px-2">
+        {rooms.map((room, index) => {
+          const active = room.roomId === activeRoomId;
+          const pending = room.roomId === pendingRoomId && !active;
+          const dragging = room.roomId === draggingRoomId;
+          const mentionCount = mentionCounts[room.roomId] ?? 0;
+          const mode = serverNotificationMode(serverNotifications?.[room.roomId]);
+          const notificationsOff = mode === "off";
+          const menuOpen = menuRoomId === room.roomId;
+          return (
+            <Tooltip key={room.roomId}>
+              <TooltipTrigger asChild>
+                <div
+                  className="relative flex w-full shrink-0 items-center justify-center py-1"
+                  onDragOver={(event) => {
+                    if (!dragRoomId.current || !event.dataTransfer.types.includes(SERVER_DRAG_TYPE)) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = "move";
+                    const side = dropSide(event);
+                    if (room.roomId === dragRoomId.current) {
+                      setDropTarget(null);
+                      return;
+                    }
+                    setDropTarget((current) => current?.roomId === room.roomId && current.side === side
+                      ? current : { roomId: room.roomId, side });
+                  }}
+                  onDragLeave={(event) => {
+                    if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return;
+                    setDropTarget((current) => current?.roomId === room.roomId ? null : current);
+                  }}
+                  onDrop={(event) => {
+                    const source = event.dataTransfer.getData(SERVER_DRAG_TYPE);
+                    if (!source || source !== dragRoomId.current) return;
+                    event.preventDefault();
+                    clearDrag();
+                    onMoveRoom(source, room.roomId, dropSide(event));
+                  }}
+                >
+                  {dropTarget?.roomId === room.roomId && (
+                    <span aria-hidden="true" className={`pointer-events-none absolute inset-x-1 z-20 h-0.5 rounded bg-white ${dropTarget.side === "before" ? "top-0" : "bottom-0"}`} />
+                  )}
+                  <span
+                    className={`absolute left-[-8px] w-1 rounded-r-full bg-white transition-all ${
+                      active ? "h-9" : "h-0"
+                    }`}
+                  />
+                  <Popover open={menuOpen} onOpenChange={(next) => {
+                    setMenuRoomId((current) => next ? room.roomId : current === room.roomId ? null : current);
+                  }}>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        draggable={rooms.length > 1}
+                        onDragStart={(event) => {
+                          dragRoomId.current = room.roomId;
+                          setMenuRoomId(null);
+                          event.dataTransfer.setData(SERVER_DRAG_TYPE, room.roomId);
+                          event.dataTransfer.effectAllowed = "move";
+                          setServerDragImage(event);
+                          setDraggingRoomId(room.roomId);
+                        }}
+                        onDragEnd={clearDrag}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          setMenuRoomId(null);
+                          onSelectRoom(room);
+                        }}
+                        onContextMenu={(event) => {
+                          event.preventDefault();
+                          setMenuRoomId(room.roomId);
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.altKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+                            const up = event.key === "ArrowUp";
+                            const adjacent = rooms[index + (up ? -1 : 1)];
+                            event.preventDefault();
+                            if (adjacent) {
+                              const button = event.currentTarget;
+                              onMoveRoom(room.roomId, adjacent.roomId, up ? "before" : "after");
+                              requestAnimationFrame(() => button.focus());
+                            }
+                          }
+                          if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
+                            event.preventDefault();
+                            setMenuRoomId(room.roomId);
+                          }
+                        }}
+                        aria-current={active ? "true" : undefined}
+                        aria-busy={pending || undefined}
+                        aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"
+                        aria-label={`${room.name}${notificationsOff ? ", bildirimler kapalı" : ""}${mentionCount > 0 ? `, ${mentionCount} okunmamış etiket` : ""}`}
+                        className={`flex h-12 w-12 items-center justify-center overflow-hidden text-sm font-bold transition-[background-color,border-radius,color] duration-150 ${
+                          dragging ? "opacity-0" : ""
+                        } ${
+                          active
+                            ? "rounded-[16px] bg-kordon-red text-white"
+                            : "rounded-[24px] bg-[#2b2d31] text-[#dbdee1] hover:rounded-[16px] hover:bg-kordon-red hover:text-white"
+                        } ${pending && !dragging ? "ring-2 ring-inset ring-white/60 motion-safe:animate-pulse" : ""}`}
+                      >
+                        {room.iconUrl ? (
+                          <img src={room.iconUrl} alt={room.name} draggable={false} className="h-full w-full object-cover" />
+                        ) : (
+                          initials(room.name)
+                        )}
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent side="right" aria-label={`${room.name} bildirim ayarları`}>
+                      <div className="px-2 py-1">
+                        <label htmlFor={`server-notifications-${room.roomId}`} className="mb-1 block text-xs font-medium text-[#a5a8b0]">
+                          Sunucu Bildirimleri
+                        </label>
+                        <Select value={mode} onValueChange={(value) => {
+                          const nextMode = NOTIFICATION_MODES.find((option) => option.value === value)?.value;
+                          if (nextMode) onSetServerNotifications(room.roomId, { mode: nextMode });
+                        }}>
+                          <SelectTrigger id={`server-notifications-${room.roomId}`}>
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {NOTIFICATION_MODES.map(({ value, label }) => (
+                              <SelectItem key={value} value={value}>{label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </PopoverContent>
+                  </Popover>
+                  {notificationsOff && (
+                    <BellOff aria-hidden="true" className="pointer-events-none absolute -bottom-0.5 -right-0.5 h-4 w-4 rounded-full bg-[#18191c] p-0.5 text-[#b5bac1]" />
+                  )}
+                  {showBadges && (
+                    <div className="pointer-events-none absolute -top-1 -right-1 z-10">
+                      <UnreadBadge count={mentionCount} decorative />
+                    </div>
+                  )}
+                </div>
+              </TooltipTrigger>
+              {!menuOpen && !draggingRoomId && <TooltipContent side="right">
+                {mentionCount > 0
+                  ? `${room.name} — ${mentionCount} okunmamış etiket`
+                  : room.name}
+              </TooltipContent>}
+            </Tooltip>
+          );
+        })}
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <button
+              type="button"
+              onClick={() => setOpen(true)}
+              className="mt-1 flex h-12 w-12 shrink-0 items-center justify-center rounded-[24px] bg-[#2b2d31] text-kordon-green transition-all duration-150 hover:rounded-[16px] hover:bg-kordon-green hover:text-white"
+              aria-label="Sunucu Ekle"
+            >
+              <Plus className="h-5 w-5" />
+            </button>
+          </TooltipTrigger>
+          <TooltipContent side="right">Sunucu Ekle</TooltipContent>
+        </Tooltip>
+      </div>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Sunucu Ekle</DialogTitle>
+          </DialogHeader>
+
+          <Tabs defaultValue="create" className="w-full">
+            <TabsList className="mb-4 grid w-full grid-cols-2">
+              <TabsTrigger value="create">Oluştur</TabsTrigger>
+              <TabsTrigger value="join">Koda Katıl</TabsTrigger>
+            </TabsList>
+
+            <TabsContent value="create">
+              {!hasServerUrl ? (
+                <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
+                  <p className="leading-relaxed">
+                    Kendi odanı oluşturmak için ücretsiz kişisel Cloudflare Worker sunucunu
+                    bağlaman gerekir. Arkadaşının davetine katılmak için &quot;Koda Katıl&quot; sekmesini
+                    kullanabilirsin.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpen(false);
+                      onOpenServerGuide();
+                    }}
+                    className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
+                  >
+                    Kendi Sunucunu Kur (2 Dk)
+                  </button>
+                </div>
+              ) : (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!roomName.trim()) return;
+                    onCreateRoom(roomName.trim());
+                    setRoomName("");
+                    setOpen(false);
+                  }}
+                  className="flex flex-col gap-4"
+                >
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                      Sunucu Adı
+                    </label>
+                    <input
+                      type="text"
+                      value={roomName}
+                      onChange={(e) => setRoomName(e.target.value)}
+                      placeholder="Sunucu adı"
+                      maxLength={32}
+                      autoFocus
+                      required
+                      className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!roomName.trim()}
+                    className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
+                  >
+                    Oluştur
+                  </button>
+                </form>
+              )}
+            </TabsContent>
+
+            <TabsContent value="join">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (!parsedInvite) return;
+                  onJoinByCode(inviteCode, pin);
+                  setInviteCode("");
+                  setPin("");
+                  setOpen(false);
+                }}
+                className="flex flex-col gap-3.5"
+              >
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                    Davet Linki veya Kodu
+                  </label>
+                  <input
+                    type="text"
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value)}
+                    placeholder="kordon://.../KRD-4F8A veya KRD-4F8A"
+                    maxLength={180}
+                    required
+                    className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
+                  />
+                </div>
+                <div>
+                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                    Sunucu PIN'i (varsa)
+                  </label>
+                  <input
+                    type="password"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    placeholder="PIN (varsa)"
+                    maxLength={12}
+                    className="h-9 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-xs tabular-nums text-[#f2f3f5] outline-none focus:border-kordon-red"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={!parsedInvite}
+                  className="h-10 rounded-md bg-kordon-green text-sm font-semibold text-[#111214] hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
+                >
+                  Katıl
+                </button>
+              </form>
+            </TabsContent>
+          </Tabs>
+        </DialogContent>
+      </Dialog>
+    </nav>
+  );
+}

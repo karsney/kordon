@@ -1,0 +1,355 @@
+import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
+import { EyeOff, Maximize2, Minimize2, SlidersHorizontal, Volume2 } from "lucide-react";
+import { loadStreamVolume, saveStreamVolume } from "../lib/storage";
+import { useStreamFullscreen } from "../hooks/useStreamFullscreen";
+import { Slider } from "./ui/slider";
+
+export interface StageTileItem {
+  id: string;
+  peerName: string;
+  label?: string;
+  stream: MediaStream;
+  isLocal: boolean;
+  viewerCount?: number;
+  onHide: () => void;
+}
+
+interface StreamTileProps extends StageTileItem {
+  focused: boolean;
+  isPrimaryForHotkey?: boolean;
+  onToggleFocus: () => void;
+  onChangeSource?: () => void;
+}
+
+const OVERLAY_IDLE_MS = 2200;
+
+export function StreamTile({
+  peerName,
+  label,
+  stream,
+  isLocal,
+  viewerCount,
+  focused,
+  isPrimaryForHotkey = false,
+  onToggleFocus,
+  onChangeSource,
+  onHide,
+}: StreamTileProps) {
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const cursorRef = useRef<SVGSVGElement | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
+  const fullscreenTimerRef = useRef<number | null>(null);
+  const pointerInsideFullscreenControlsRef = useRef(false);
+  const [volume, setVolume] = useState(() => loadStreamVolume());
+  const [dims, setDims] = useState<string | null>(null);
+  const [controlsVisible, setControlsVisible] = useState(false);
+  const [fullscreenControlsVisible, setFullscreenControlsVisible] = useState(false);
+  const { isFullscreen, isDesktopFullscreen, toggleFullscreen } = useStreamFullscreen(wrapRef, isPrimaryForHotkey);
+  const drawFullscreenCursor = isDesktopFullscreen && !isLocal;
+
+  const revealControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+    }
+    hideTimerRef.current = window.setTimeout(() => {
+      setControlsVisible(false);
+    }, OVERLAY_IDLE_MS);
+  }, []);
+
+  const hideControls = useCallback(() => {
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    setControlsVisible(false);
+  }, []);
+
+  const clearFullscreenTimer = useCallback(() => {
+    if (fullscreenTimerRef.current !== null) {
+      window.clearTimeout(fullscreenTimerRef.current);
+      fullscreenTimerRef.current = null;
+    }
+  }, []);
+
+  const hideFullscreenControls = useCallback(() => {
+    clearFullscreenTimer();
+    pointerInsideFullscreenControlsRef.current = false;
+    setFullscreenControlsVisible(false);
+  }, [clearFullscreenTimer]);
+
+  /**
+   * Alt barın otomatik gizlenmesini planlar. Süre dolunca klavye odağı hâlâ
+   * bar içindeyse gizlemek yerine yeniden planlar; böylece odak ayrıldığında
+   * gizleme kaybolmaz.
+   */
+  const scheduleFullscreenHide = useCallback(function schedule() {
+    clearFullscreenTimer();
+    fullscreenTimerRef.current = window.setTimeout(() => {
+      fullscreenTimerRef.current = null;
+      if (pointerInsideFullscreenControlsRef.current) return;
+      const active = document.activeElement;
+      if (active && active !== wrapRef.current && wrapRef.current?.contains(active)) {
+        schedule();
+        return;
+      }
+      setFullscreenControlsVisible(false);
+    }, OVERLAY_IDLE_MS);
+  }, [clearFullscreenTimer]);
+
+  const revealFullscreenControls = useCallback(() => {
+    setFullscreenControlsVisible(true);
+    scheduleFullscreenHide();
+  }, [scheduleFullscreenHide]);
+
+  /** Odak bar içinden çıktıysa gizlemeyi yeniden planla (veya hemen gizle). */
+  const handleFullscreenControlsBlur = useCallback((e: FocusEvent<HTMLDivElement>) => {
+    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+    window.setTimeout(() => {
+      const active = document.activeElement;
+      if (active && wrapRef.current?.contains(active)) {
+        scheduleFullscreenHide();
+        return;
+      }
+      hideFullscreenControls();
+    }, 0);
+  }, [hideFullscreenControls, scheduleFullscreenHide]);
+
+  useEffect(() => () => {
+    hideControls();
+    clearFullscreenTimer();
+  }, [hideControls, clearFullscreenTimer]);
+
+  useEffect(() => {
+    const el = videoRef.current;
+    if (!el) return;
+    const syncDims = () => {
+      if (el.videoWidth > 0 && el.videoHeight > 0) {
+        setDims(`${el.videoWidth}x${el.videoHeight}`);
+      }
+    };
+    el.srcObject = stream;
+    el.muted = isLocal;
+    el.volume = isLocal ? 0 : volume / 100;
+    el.addEventListener("loadedmetadata", syncDims);
+    el.addEventListener("resize", syncDims);
+    void el.play().catch(() => {});
+    return () => {
+      el.removeEventListener("loadedmetadata", syncDims);
+      el.removeEventListener("resize", syncDims);
+      el.srcObject = null;
+      setDims(null);
+    };
+  }, [stream, isLocal]);
+
+  useEffect(() => {
+    if (videoRef.current && !isLocal) {
+      videoRef.current.volume = volume / 100;
+    }
+  }, [volume, isLocal]);
+
+  useEffect(() => {
+    if (isFullscreen) {
+      if (isDesktopFullscreen) wrapRef.current?.focus({ preventScroll: true });
+      revealFullscreenControls();
+    } else {
+      hideFullscreenControls();
+    }
+  }, [isFullscreen, isDesktopFullscreen, revealFullscreenControls, hideFullscreenControls]);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onPointerMove = (event: PointerEvent) => {
+      if (event.pointerType === "touch") return;
+      const cursor = cursorRef.current;
+      if (cursor) {
+        cursor.style.transform = `translate(${event.clientX}px, ${event.clientY}px)`;
+        cursor.style.visibility = "visible";
+      }
+      revealControls();
+      revealFullscreenControls();
+    };
+    const hideCursor = () => {
+      if (cursorRef.current) cursorRef.current.style.visibility = "hidden";
+    };
+    window.addEventListener("pointermove", onPointerMove, true);
+    document.documentElement.addEventListener("pointerleave", hideCursor);
+    window.addEventListener("blur", hideCursor);
+    return () => {
+      window.removeEventListener("pointermove", onPointerMove, true);
+      document.documentElement.removeEventListener("pointerleave", hideCursor);
+      window.removeEventListener("blur", hideCursor);
+    };
+  }, [isFullscreen, revealControls, revealFullscreenControls]);
+
+  const cursorClass = drawFullscreenCursor ? "[&_*]:!cursor-none cursor-none" : isFullscreen
+    ? fullscreenControlsVisible ? "cursor-default" : "cursor-none"
+    : "cursor-pointer";
+
+  return (
+    <div
+      ref={wrapRef}
+      role="region"
+      aria-label={`${peerName} yayın görüntüsü`}
+      tabIndex={isDesktopFullscreen ? -1 : undefined}
+      onClick={isFullscreen ? undefined : onToggleFocus}
+      onMouseEnter={() => {
+        revealControls();
+        if (isFullscreen) revealFullscreenControls();
+      }}
+      onMouseMove={() => {
+        if (!isFullscreen) revealControls();
+      }}
+      onMouseLeave={() => {
+        hideControls();
+        if (!wrapRef.current?.contains(document.activeElement)) hideFullscreenControls();
+      }}
+      onFocus={() => {
+        if (isFullscreen) revealFullscreenControls();
+      }}
+      onBlur={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hideFullscreenControls();
+      }}
+      className={`flex h-full min-h-0 w-full flex-col overflow-hidden bg-black transition-colors ${
+        isDesktopFullscreen
+          ? "fixed inset-0 z-40 outline-none"
+          : `relative rounded-xl border ${focused ? "border-kordon-red" : "border-[#2c2e33] hover:border-[#4e5058]"}`
+      } ${cursorClass}`}
+    >
+      <video
+        ref={videoRef}
+        autoPlay
+        playsInline
+        muted={isLocal}
+        className="pointer-events-none min-h-0 h-full w-full flex-1 object-contain"
+      />
+      {drawFullscreenCursor && (
+        <svg
+          ref={cursorRef}
+          aria-hidden="true"
+          viewBox="0 0 18 24"
+          style={{ visibility: "hidden" }}
+          className={`pointer-events-none absolute left-0 top-0 z-10 h-6 w-[18px] ${fullscreenControlsVisible ? "" : "opacity-0"}`}
+        >
+          <path d="M1 1v18l4.5-4.5L9 22l3-1.4-3.5-7.1H16Z" fill="white" stroke="#161616" strokeWidth="1.4" strokeLinejoin="round" />
+        </svg>
+      )}
+
+      <div
+        onClick={(e) => e.stopPropagation()}
+        onMouseMove={revealControls}
+        className={`absolute inset-x-0 top-0 flex cursor-default items-center justify-between bg-gradient-to-b from-black/85 to-transparent px-4 py-3 transition-opacity duration-200 ${
+          controlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
+        }`}
+      >
+        <div className="flex items-center gap-2">
+          <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
+            {isLocal ? "ÖNİZLEME" : "CANLI"}
+          </span>
+          <span className="text-sm font-semibold text-white">{peerName}</span>
+          {label && <span className="text-xs text-[#b5bac1]">{label}</span>}
+          {dims && <span className="text-xs tabular-nums text-[#80848e]">{dims}</span>}
+          {isLocal && typeof viewerCount === "number" && (
+            <span className="text-xs text-[#b5bac1]">
+              • {viewerCount > 0 ? `${viewerCount} izleyici` : "İzleyici bekleniyor"}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2.5">
+          {!isLocal && (
+            <div className="flex w-24 items-center gap-2">
+              <Volume2 className="h-4 w-4 shrink-0 text-white" />
+              <Slider
+                min={0}
+                max={100}
+                step={5}
+                value={[volume]}
+                onValueChange={([v]) => {
+                  setVolume(v);
+                  saveStreamVolume(v);
+                }}
+              />
+            </div>
+          )}
+
+          {isLocal && onChangeSource && (
+            <button
+              type="button"
+              onClick={onChangeSource}
+              className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              Kaynak ve kalite
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="flex h-8 w-8 items-center justify-center rounded-md bg-black/50 text-white hover:bg-black/80"
+            aria-label={isFullscreen ? "Tam ekrandan çık" : "Tam ekran"}
+            title={isFullscreen ? "Tam ekrandan çık (F)" : "Tam ekran (F)"}
+          >
+            {isFullscreen ? (
+              <Minimize2 className="h-4 w-4" />
+            ) : (
+              <Maximize2 className="h-4 w-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={onHide}
+            className="flex items-center gap-1 rounded-md bg-[#2b2d31] px-2.5 py-1 text-xs font-semibold text-white hover:bg-kordon-red"
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            {isLocal ? "Önizlemeyi gizle" : "İzlemeyi bırak"}
+          </button>
+        </div>
+      </div>
+
+      {isFullscreen && (
+        <div
+          role="group"
+          aria-label="Tam ekran kontrolleri"
+          onClick={(e) => e.stopPropagation()}
+          onMouseEnter={() => {
+            pointerInsideFullscreenControlsRef.current = true;
+            revealFullscreenControls();
+          }}
+          onMouseLeave={() => {
+            pointerInsideFullscreenControlsRef.current = false;
+            if (!wrapRef.current?.contains(document.activeElement)) hideFullscreenControls();
+          }}
+          onMouseMove={revealFullscreenControls}
+          onFocus={revealFullscreenControls}
+          onBlur={handleFullscreenControlsBlur}
+          className={`absolute bottom-4 left-1/2 flex -translate-x-1/2 cursor-default items-center gap-1 rounded-full border border-[#2c2e33] bg-[#111214]/90 p-1 shadow-2xl backdrop-blur transition-opacity duration-200 ${
+            fullscreenControlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-[#2b2d31]"
+            aria-label="Tam ekrandan çık"
+          >
+            <Minimize2 className="h-4 w-4 shrink-0" />
+            Tam ekrandan çık
+          </button>
+          <button
+            type="button"
+            onClick={onHide}
+            className="flex h-8 items-center gap-2 rounded-full px-3 text-xs font-semibold text-[#f2f3f5] hover:bg-kordon-red"
+            aria-label={isLocal ? "Önizlemeyi kapat" : "İzlemeyi bırak"}
+          >
+            <EyeOff className="h-4 w-4 shrink-0" />
+            {isLocal ? "Önizlemeyi kapat" : "İzlemeyi bırak"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

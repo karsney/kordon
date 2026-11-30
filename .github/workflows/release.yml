@@ -1,0 +1,59 @@
+name: Kordon Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Validate release tag and prepare GitHub updater config
+        run: |
+          node --test scripts/prepare-github-release.test.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/prepare-github-release.mjs $env:GITHUB_REF_NAME $env:GITHUB_REPOSITORY src-tauri/.kordon-release.json
+
+      - name: Install desktop dependencies
+        run: npm ci
+
+      - name: Install Worker dependencies
+        working-directory: server-worker
+        run: npm ci
+
+      - name: Run release checks
+        run: |
+          npm run verify
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run test:update-state
+
+      - name: Build signed Windows installers and create draft release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          args: --config src-tauri/.kordon-release.json
+          tagName: v__VERSION__
+          releaseName: "Kordon v__VERSION__"
+          releaseBody: "İlk Windows kurulumu için Setup.exe dosyasını indirin. Kordon kuruluysa yeni sürümü uygulama içinden yükleyebilirsiniz."
+          includeUpdaterJson: true
+          updaterJsonPreferNsis: true
+          releaseDraft: true
+          prerelease: false

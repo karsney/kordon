@@ -1,0 +1,548 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { APP_CONFIG } from "../config/appConfig";
+import type {
+  AppSettings, ClientToServerMessage, GameActivity, PeerState, PresenceStatus,
+  SavedRoomRef, ServerToClientMessage, StreamConfig, UserProfile,
+} from "../types/protocol";
+import * as store from "../lib/storage";
+import { parseInviteInput } from "../lib/inviteCode";
+import { applyOptimisticChatEdit, helloIdentity, mergeChannelMessages, streamInfoOf } from "../lib/sessionHelpers";
+import { handlePeerJoined, handlePeerLeft, handlePeerResumed, handlePeerUpdated, type PeerMessageContext } from "../lib/sessionPeerHandlers";
+import { soundEngine } from "../lib/soundEngine";
+import { connectRoomSignaling, SignalingClient, type SignalingStatus } from "../lib/signalingClient";
+import { RtcEngine, type RemoteStreamEntry } from "../lib/rtcEngine";
+import { resyncVoiceSession } from "../lib/voiceResync";
+import type { MediaTransport } from "../types/mediaTransport";
+import { useTauriEvents } from "./useTauriEvents";
+import { useTypingIndicators } from "./useTypingIndicators";
+import { useSessionUnread } from "./useSessionUnread";
+import { useGameActivity } from "./useGameActivity";
+import { useAutoAfk } from "./useAutoAfk";
+import { useWatchIntent } from "./useWatchIntent";
+import { useRoomSnapshot } from "./useRoomSnapshot";
+import { emitChannelDeleteError } from "../lib/channelDeleteEvents";
+
+type RoomHello = Extract<ClientToServerMessage, { type: "hello" }>;
+export interface PinPromptState { hello: RoomHello; serverUrl: string; roomName?: string }
+
+export function useKordonSession() {
+  const [profile, setProfile] = useState<UserProfile | null>(() => store.loadProfile());
+  const [savedRooms, setSavedRooms] = useState<SavedRoomRef[]>(() => store.loadSavedRooms());
+  const [activeRoomId, setActiveRoomId] = useState<string | null>(() => store.loadActiveRoomId());
+  const [settings, setSettings] = useState<AppSettings>(() => store.loadSettings());
+  const [streamConfig, setStreamConfig] = useState<StreamConfig>(() => store.loadStreamConfig());
+  const [peerVolumes, setPeerVolumes] = useState<Record<string, number>>(() => store.loadPeerVolumes());
+  const [voicePingMs, setVoicePingMs] = useState<number | null>(null);
+  const { markTyping, clearPeerTyping, clearAllTyping, getTypingNames } =
+    useTypingIndicators();
+  const activityRef = useRef<GameActivity | null>(null);
+  const gameActivity = useGameActivity((next) => {
+    activityRef.current = next;
+    signalingRef.current?.send({
+      type: "presence-update",
+      presenceStatus: profileRef.current?.presenceStatus ?? "online",
+      activity: next,
+    });
+  });
+
+  const { room, roomRef, setRoom } = useRoomSnapshot();
+  const [activeView, setActiveView] = useState<{ kind: "text" | "voice"; channelId: string }>({ kind: "text", channelId: "txt-genel" });
+  const [status, setStatus] = useState<SignalingStatus>("disconnected");
+  const [pingMs, setPingMs] = useState<number | null>(null);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
+  const [pinPrompt, setPinPrompt] = useState<PinPromptState | null>(null);
+  const [channelPinError, setChannelPinError] = useState<string | null>(null);
+  const lastHelloRef = useRef<PinPromptState | null>(null);
+  const [speakingIds, setSpeakingIds] = useState<Record<string, boolean>>({});
+  const [remoteStreams, setRemoteStreams] = useState<RemoteStreamEntry[]>([]);
+  const [localStreaming, setLocalStreaming] = useState(false);
+  const [localStream, setLocalStream] = useState<MediaStream | null>(null);
+  const [localPreviewVisible, setLocalPreviewVisible] = useState(true);
+  const [localViewerCount, setLocalViewerCount] = useState(0);
+  const [windowHidden, setWindowHidden] = useState(false);
+  const [failedPeerIds, setFailedPeerIds] = useState<string[]>([]);
+  const signalingRef = useRef<SignalingClient | null>(null);
+  if (!signalingRef.current) signalingRef.current = new SignalingClient();
+  const rtcRef = useRef<MediaTransport | null>(null);
+  const sendRef = useRef<((msg: ClientToServerMessage) => void) | null>(null);
+  sendRef.current = (msg) => signalingRef.current?.send(msg);
+  const {
+    watchedPeerIds, watchedRef, requestWatch, watchPeer, unwatchPeer,
+    retryWatchPeer, dropWatch, pruneWatches, clearWatches,
+  } = useWatchIntent({ rtcRef, sendRef, remoteStreams });
+  if (!rtcRef.current) {
+    rtcRef.current = new RtcEngine(
+      {
+        sendSignal: (targetPeerId, payload) => signalingRef.current?.send({ type: "rtc-signal", targetPeerId, payload }),
+        onSpeakingChange: setSpeakingIds,
+        onVoicePingChange: setVoicePingMs,
+        onRemoteStreamsChange: setRemoteStreams,
+        onStreamViewerCountChange: setLocalViewerCount,
+        onLocalStreamStopped: () => {
+          setLocalStreaming(false);
+          setLocalStream(null);
+          rtcRef.current?.setLocalPreviewActive(false);
+          soundEngine.play("stream_off", { force: true });
+          signalingRef.current?.send({ type: "stream-state", streaming: false });
+        },
+        onError: (msg) => setErrorBanner(msg),
+        onPeerConnectionIssue: (peerId, failed) => {
+          setFailedPeerIds((prev) =>
+            failed ? (prev.includes(peerId) ? prev : [...prev, peerId]) : prev.filter((id) => id !== peerId)
+          );
+        },
+      },
+      settings
+    );
+  }
+
+  const you: PeerState | null = useMemo(
+    () => (room && profile ? room.peers.find((p) => p.clientId === profile.clientId) || null : null),
+    [room, profile]
+  );
+
+  const youRef = useRef<PeerState | null>(null); youRef.current = you;
+  const profileRef = useRef(profile); profileRef.current = profile;
+  const settingsRef = useRef(settings); settingsRef.current = settings;
+  const activeViewRef = useRef(activeView); activeViewRef.current = activeView;
+  const windowHiddenRef = useRef(windowHidden); windowHiddenRef.current = windowHidden;
+  const localStreamingRef = useRef(localStreaming); localStreamingRef.current = localStreaming;
+  const streamConfigRef = useRef(streamConfig); streamConfigRef.current = streamConfig;
+  const restorePreviousRoomRef = useRef(false);
+  const pendingUnlockRef = useRef<{ channelId: string; kind: "text" | "voice"; selectView?: boolean } | null>(null);
+  const preserveErrorOnceRef = useRef(false);
+  const currentServerUrlRef = useRef(settings.serverUrl);
+  const connectToRoomRef = useRef<((hello: RoomHello, serverUrl?: string) => void) | null>(null);
+
+  const updatePresenceStatus = useCallback((presenceStatus: PresenceStatus) => {
+    const cur = profileRef.current;
+    if (!cur) return;
+    const next: UserProfile = { ...cur, presenceStatus };
+    store.saveProfile(next); setProfile(next);
+    signalingRef.current?.send({ type: "presence-update", presenceStatus, activity: activityRef.current });
+  }, []);
+
+  useAutoAfk(profile?.presenceStatus ?? "online", Boolean(you?.channelId), updatePresenceStatus);
+
+  useEffect(() => {
+    soundEngine.applySettings(settings);
+    soundEngine.setDnd(profile?.presenceStatus === "dnd");
+  }, [settings, profile?.presenceStatus]);
+
+  useEffect(() => { rtcRef.current?.setPeerVolumes(peerVolumes); }, [peerVolumes]);
+
+  useEffect(() => {
+    rtcRef.current?.setLocalPreviewActive(localStreaming && localPreviewVisible && activeView.kind === "voice");
+  }, [localStreaming, localPreviewVisible, activeView.kind]);
+
+  const { unreadByChannel, serverMentionCounts, markChannelRead, clearRoom: clearUnreadRoom, recordIncomingMessage } = useSessionUnread({ roomId: room?.roomId ?? null, activeView, windowHidden });
+
+  useEffect(() => {
+    if (!room || !profile) return;
+    signalingRef.current?.updateHello({
+      type: "hello", ...helloIdentity(profile), activity: activityRef.current,
+      action: "reconnect", roomId: room.roomId, inviteCode: room.inviteCode,
+      voiceChannelId: you?.channelId ?? null,
+      muted: you?.muted ?? false,
+      deafened: you?.deafened ?? false,
+    });
+  }, [room?.roomId, room?.inviteCode, profile, you?.channelId, you?.muted, you?.deafened, gameActivity]);
+
+  const resetLocalVoiceUi = useCallback(() => {
+    setLocalStreaming(false); setLocalStream(null); clearWatches(); setVoicePingMs(null);
+    setFailedPeerIds([]);
+    rtcRef.current?.setLocalPreviewActive(false);
+  }, [clearWatches]);
+
+  /** Kick/oturum geçersizleşmesi: medya, izleme ve otomatik reconnect kapanır. */
+  const applyKickedSession = useCallback(async (reason: string) => {
+    clearAllTyping();
+    resetLocalVoiceUi();
+    await rtcRef.current?.leaveVoiceChannel();
+    const roomId = roomRef.current?.roomId;
+    if (roomId) clearUnreadRoom(roomId);
+    setRoom(null);
+    setErrorBanner(reason);
+    // Kullanıcı davet koduyla bilinçli olarak yeniden katılabilir.
+    signalingRef.current?.disconnect();
+  }, [clearAllTyping, resetLocalVoiceUi, clearUnreadRoom]);
+
+  const applyVoiceFlags = useCallback((muted: boolean, deafened: boolean) => {    rtcRef.current?.setVoiceFlags(muted, deafened);
+    signalingRef.current?.send({ type: "voice-state", muted, deafened });
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const cur = youRef.current;
+    if (!cur) return;
+    soundEngine.play(!cur.muted ? "mute" : "unmute");
+    applyVoiceFlags(!cur.muted, cur.deafened);
+  }, [applyVoiceFlags]);
+
+  const toggleDeafen = useCallback(() => {
+    const cur = youRef.current;
+    if (!cur) return;
+    const nextDeafened = !cur.deafened;
+    soundEngine.play(nextDeafened ? "deafen" : "undeafen");
+    applyVoiceFlags(nextDeafened ? true : cur.muted, nextDeafened);
+  }, [applyVoiceFlags]);
+
+  useTauriEvents({
+    settings, rtcEngine: rtcRef.current,
+    onToggleMute: toggleMute, onToggleDeafen: toggleDeafen, onVisibilityChange: setWindowHidden,
+  });
+
+  useEffect(() => {
+    if (status !== "connected" || windowHidden) return;
+    const measure = () => signalingRef.current?.send({ type: "ping", ts: Date.now() });
+    measure();
+    const id = window.setInterval(measure, APP_CONFIG.server.pingIntervalMs);
+    return () => window.clearInterval(id);
+  }, [status, windowHidden]);
+
+  const handleServerMessage = useCallback(async (msg: ServerToClientMessage) => {
+    const peerContext: PeerMessageContext = {
+      rtc: () => rtcRef.current,
+      you: () => roomRef.current?.peers.find((p) => p.clientId === profileRef.current?.clientId) ?? null,
+      peer: (clientId) => roomRef.current?.peers.find((p) => p.clientId === clientId) ?? null,
+      watched: () => watchedRef.current,
+      setRoom: (updater) => setRoom(updater),
+      setActiveView: (view) => setActiveView(view),
+      setFailedPeerIds: (updater) => setFailedPeerIds(updater),
+      requestWatch,
+      dropWatch,
+      resetLocalVoiceUi,
+      clearPeerTyping,
+    };
+    switch (msg.type) {
+      case "room-snapshot": {
+        const attempt = lastHelloRef.current;
+        restorePreviousRoomRef.current = false;
+        setPinPrompt(null);
+        setChannelPinError(null);
+        const isSameRoomReconnect = Boolean(
+          roomRef.current && roomRef.current.roomId === msg.snapshot.roomId
+        );
+        if (roomRef.current && !isSameRoomReconnect) {
+          clearAllTyping();
+          // Unread counts are per server; switching rooms must not clear other servers.
+          resetLocalVoiceUi();
+        }
+        setRoom(msg.snapshot);
+        // Anlık görüntüde artık yayında/beklemede olmayan eşler için birikmiş
+        // izleme niyeti kalmasın; geçici resume (`streamingPending`) korunur.
+        const resumable = new Set(
+          msg.snapshot.peers
+            .filter(
+              (p) =>
+                p.clientId !== msg.you.clientId &&
+                p.channelId === msg.you.channelId &&
+                (p.streaming || p.streamingPending)
+            )
+            .map((p) => p.clientId)
+        );
+        pruneWatches(resumable);
+        if (preserveErrorOnceRef.current) preserveErrorOnceRef.current = false;
+        else setErrorBanner(null);
+        const firstText = msg.snapshot.channels.find((c) => c.kind === "text")?.id || "txt-genel";
+        setActiveView((prev) =>
+          msg.snapshot.channels.some((c) => c.id === prev.channelId) ? prev : { kind: "text", channelId: firstText }
+        );
+        const srv = attempt?.serverUrl || settingsRef.current.serverUrl;
+        currentServerUrlRef.current = srv;
+        setSavedRooms(store.upsertSavedRoom({ roomId: msg.snapshot.roomId, name: msg.snapshot.name, inviteCode: msg.snapshot.inviteCode, serverUrl: srv, iconUrl: msg.snapshot.iconUrl, lastJoinedAt: Date.now() }));
+        setActiveRoomId(msg.snapshot.roomId);
+        store.saveActiveRoomId(msg.snapshot.roomId);
+        if (msg.you.channelId) {
+          await rtcRef.current?.joinVoiceChannel(
+            msg.snapshot.peers.filter((p) => p.channelId === msg.you.channelId),
+            isSameRoomReconnect
+          );
+          if (isSameRoomReconnect && attempt === lastHelloRef.current) {
+            // Sinyal koptuktan sonra dönen oturumda medya yolunu tazele:
+            // eş PeerConnection'ları eski kalmış olabilir.
+            await resyncVoiceSession({
+              rtc: rtcRef.current,
+              send: (m) => signalingRef.current?.send(m),
+              localStreaming: localStreamingRef.current,
+              streamConfig: streamConfigRef.current,
+              watchedPeerIds: watchedRef.current,
+            });
+          }
+        } else if (isSameRoomReconnect) {
+          await rtcRef.current?.leaveVoiceChannel();
+        }
+        break;
+      }
+      case "peer-joined":
+        handlePeerJoined(peerContext, msg.peer);
+        break;
+      case "peer-resumed":
+        handlePeerResumed(peerContext, msg.peer);
+        break;
+      case "peer-updated":
+        handlePeerUpdated(peerContext, msg.peer);
+        break;
+      case "peer-left":
+        handlePeerLeft(peerContext, msg.clientId);
+        break;
+      case "channels-updated":
+        setRoom((prev) => (prev ? { ...prev, channels: msg.channels } : prev));
+        break;
+      case "channel-unlocked": {
+        setChannelPinError(null);
+        setRoom((prev) => (prev ? { ...prev, messages: mergeChannelMessages(prev.messages, msg.messages) } : prev));
+        const pending = pendingUnlockRef.current;
+        if (pending && pending.channelId === msg.channelId) {
+          pendingUnlockRef.current = null;
+          const selectView = pending.selectView !== false;
+          if (selectView) setActiveView({ kind: pending.kind, channelId: msg.channelId });
+          if (selectView && pending.kind === "voice" && roomRef.current) {
+            const attempt = lastHelloRef.current;
+            await rtcRef.current?.joinVoiceChannel(roomRef.current.peers.filter((p) => p.channelId === msg.channelId));
+            if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId: msg.channelId });
+          }
+        }
+        break;
+      }
+      case "members-updated":
+        setRoom((prev) => (prev ? { ...prev, members: msg.members } : prev));
+        break;
+      case "room-updated":
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const srv = currentServerUrlRef.current || settingsRef.current.serverUrl;
+          setSavedRooms(store.upsertSavedRoom({ roomId: prev.roomId, name: msg.name, inviteCode: prev.inviteCode, serverUrl: srv, iconUrl: msg.iconUrl, lastJoinedAt: Date.now() }));
+          return { ...prev, name: msg.name, iconUrl: msg.iconUrl, hasPin: msg.hasPin ?? prev.hasPin };
+        });
+        break;
+      case "invite-rotated":
+        setRoom((prev) => {
+          if (!prev) return prev;
+          const srv = currentServerUrlRef.current || settingsRef.current.serverUrl;
+          setSavedRooms(store.upsertSavedRoom({ roomId: prev.roomId, name: prev.name, inviteCode: msg.inviteCode, serverUrl: srv, iconUrl: prev.iconUrl, lastJoinedAt: Date.now() }));
+          return { ...prev, inviteCode: msg.inviteCode };
+        });
+        break;
+      case "chat-message": {
+        clearPeerTyping(msg.message.clientId);
+        const me = profileRef.current;
+        const roomId = roomRef.current?.roomId;
+        if (me && roomId) {
+          recordIncomingMessage(
+            roomId,
+            msg.message, me.clientId, me.nickname,
+            activeViewRef.current, windowHiddenRef.current, me.presenceStatus ?? "online",
+            settingsRef.current
+          );
+        }
+        setRoom((prev) => (prev ? { ...prev, messages: [...prev.messages.slice(-149), msg.message] } : prev));
+        break;
+      }
+      case "chat-updated":
+        setRoom((prev) =>
+          prev ? { ...prev, messages: prev.messages.map((m) => (m.id === msg.message.id ? msg.message : m)) } : prev
+        );
+        break;
+      case "chat-deleted":
+        setRoom((prev) =>
+          prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== msg.messageId) } : prev
+        );
+        break;
+      case "peer-typing":
+        markTyping(msg.channelId, msg.clientId, msg.nickname);
+        break;
+      case "stream-watch-request":
+        soundEngine.play("viewer_join");
+        await rtcRef.current?.handleViewerWatchRequest(msg.viewerId);
+        break;
+      case "stream-unwatch-request":
+        soundEngine.play("viewer_leave");
+        rtcRef.current?.handleViewerUnwatchRequest(msg.viewerId);
+        break;
+      case "rtc-signal":
+        await rtcRef.current?.handleSignal(msg.fromPeerId, msg.payload);
+        break;
+      case "kicked":
+        await applyKickedSession(`Sunucudan çıkarıldın: ${msg.reason}`);
+        break;
+      case "error": {
+        if (msg.code.startsWith("CHANNEL_DELETE_")) {
+          emitChannelDeleteError({ message: msg.message, channelId: msg.channelId, requestId: msg.requestId });
+          break;
+        }
+        const isChannelPinFailure = msg.code === "CHANNEL_PIN_INVALID" || msg.code === "CHANNEL_PIN_REQUIRED" || (msg.code === "PIN_RATE_LIMITED" && Boolean(pendingUnlockRef.current));
+        if (isChannelPinFailure) { setChannelPinError(msg.message); break; }
+        if (msg.code === "KICKED") { await applyKickedSession(msg.message); break; }
+        setErrorBanner(msg.message);
+        if (msg.code === "PIN_REQUIRED" && lastHelloRef.current) {
+          setPinPrompt(lastHelloRef.current);
+          signalingRef.current?.disconnect();
+          break;
+        }
+        if (restorePreviousRoomRef.current) {
+          restorePreviousRoomRef.current = false;
+          signalingRef.current?.disconnect();
+          const curRoom = roomRef.current;
+          const curProfile = profileRef.current;
+          if (curRoom && curProfile) {
+            preserveErrorOnceRef.current = true;
+            void connectToRoomRef.current?.({
+              type: "hello", ...helloIdentity(curProfile), activity: activityRef.current,
+              action: "join", roomId: curRoom.roomId, inviteCode: curRoom.inviteCode,
+            }, currentServerUrlRef.current);
+          }
+        } else if (!signalingRef.current?.isRoomReady) {
+          signalingRef.current?.disconnect();
+        }
+        break;
+      }
+      case "pong":
+        setPingMs(Math.max(1, Date.now() - msg.ts));
+        break;
+    }
+  }, [clearAllTyping, clearPeerTyping, markTyping, resetLocalVoiceUi, dropWatch, requestWatch, applyKickedSession, recordIncomingMessage]);
+
+  const connectToRoom = useCallback(
+    (hello: RoomHello, overrideServerUrl?: string, roomNameHint?: string) => {
+      const srv = overrideServerUrl || settingsRef.current.serverUrl;
+      if (!srv) { setErrorBanner("Önce bir sunucu adresi bağlayın veya davet yapıştırın."); return; }
+      lastHelloRef.current = { hello, serverUrl: srv, roomName: roomNameHint };
+      pendingUnlockRef.current = null;
+      setPingMs(null);
+      // Sunucu değişiminde eski sokete açık çıkışı bildir.
+      if (youRef.current?.channelId) {
+        signalingRef.current?.send({ type: "join-channel", channelId: null });
+      }
+      if (roomRef.current) { clearAllTyping(); resetLocalVoiceUi(); }
+      const previousVoice = roomRef.current ? rtcRef.current?.leaveVoiceChannel() : undefined;
+      connectRoomSignaling(signalingRef.current, { serverUrl: srv, hello, onMessage: (m) => void handleServerMessage(m), onStatus: setStatus }, rtcRef.current, previousVoice);
+    },
+    [handleServerMessage, clearAllTyping, resetLocalVoiceUi]
+  );
+  connectToRoomRef.current = connectToRoom;
+
+  const connectWithProfile = (
+    p: UserProfile,
+    params: Omit<RoomHello, "type" | "clientId" | "nickname" | "avatarColor">,
+    overrideServerUrl?: string,
+    roomNameHint?: string
+  ) => {
+    connectToRoom({ type: "hello", ...helloIdentity(p), activity: activityRef.current, ...params }, overrideServerUrl, roomNameHint);
+  };
+
+  useEffect(() => {
+    if (profile && activeRoomId) {
+      const saved = savedRooms.find((r) => r.roomId === activeRoomId);
+      if (saved) connectWithProfile(profile, { action: "join", roomId: saved.roomId, inviteCode: saved.inviteCode }, saved.serverUrl);
+    }
+    return () => signalingRef.current?.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  return {
+    profile, savedRooms, activeRoomId, settings, streamConfig, peerVolumes,
+    pendingRoomId: status === "connecting" ? lastHelloRef.current?.hello.roomId : undefined,
+    room, you, activeView, setActiveView, status, pingMs, voicePingMs,
+    activeServerUrl: currentServerUrlRef.current || settings.serverUrl,
+    getTypingNames: (channelId: string) => getTypingNames(channelId, (clientId) =>
+      room?.peers.find((peer) => peer.clientId === clientId)?.nickname
+    ),
+    unreadByChannel, serverMentionCounts, markChannelRead,
+    errorBanner, setErrorBanner, pinPrompt, speakingIds, remoteStreams,
+    channelPinError,
+    clearChannelPinError: () => { pendingUnlockRef.current = null; setChannelPinError(null); },
+    submitPinPrompt: (pin: string) => {
+      if (!pinPrompt) return;
+      setErrorBanner(null); void connectToRoom({ ...pinPrompt.hello, pin: pin.trim() }, pinPrompt.serverUrl, pinPrompt.roomName);
+    },
+    cancelPinPrompt: () => { setPinPrompt(null); setErrorBanner(null); },
+    watchedPeerIds, localStreaming, localStream, localPreviewVisible, localViewerCount,
+    failedPeerIds,
+    sendSignalMessage: (msg: ClientToServerMessage) => {
+      if (msg.type === "chat-edit" || msg.type === "chat-delete") setRoom((p) => applyOptimisticChatEdit(p, msg));
+      signalingRef.current?.send(msg);
+    },
+    saveUserProfile: (nickname: string, avatarColor: string, avatarUrl?: string) => {
+      const nextUrl = avatarUrl === undefined ? profile?.avatarUrl : avatarUrl || undefined;
+      const next: UserProfile = { clientId: profile?.clientId || store.createClientId(), nickname, avatarColor, avatarUrl: nextUrl, presenceStatus: profile?.presenceStatus ?? "online" };
+      store.saveProfile(next); setProfile(next);
+      signalingRef.current?.send({ type: "update-profile", nickname, avatarColor, avatarUrl: nextUrl ?? "" });
+    },
+    updatePresenceStatus,
+    createRoom: (roomName: string, overrideServerUrl?: string) => {
+      if (!profile) return;
+      restorePreviousRoomRef.current = Boolean(roomRef.current);
+      connectWithProfile(profile, { action: "create", roomName }, overrideServerUrl);
+    },
+    joinByCode: (rawInput: string, pin?: string) => {
+      const parsed = parseInviteInput(rawInput);
+      if (!profile || !parsed) { setErrorBanner("Geçerli bir KRD-XXXX kodu veya kordon:// daveti girin."); return; }
+      restorePreviousRoomRef.current = true;
+      connectWithProfile(profile, { action: "join", inviteCode: parsed.inviteCode, pin: pin?.trim() || undefined }, parsed.serverUrl);
+    },
+    selectSavedRoom: (saved: SavedRoomRef) => {
+      if (!profile || (room?.roomId === saved.roomId && status === "connected")) return;
+      if (status === "connecting" && lastHelloRef.current?.hello.roomId === saved.roomId) return;
+      setPinPrompt(null);
+      restorePreviousRoomRef.current = Boolean(roomRef.current && roomRef.current.roomId !== saved.roomId);
+      connectWithProfile(profile, { action: "join", roomId: saved.roomId, inviteCode: saved.inviteCode }, saved.serverUrl, saved.name);
+    },
+    moveSavedRoom: (roomId: string, targetId: string, side: "before" | "after") =>
+      setSavedRooms(store.moveSavedRoom(roomId, targetId, side)),
+    leaveServer: (roomId: string) => {
+      setSavedRooms(store.removeSavedRoom(roomId));
+      clearUnreadRoom(roomId);
+      if (room?.roomId !== roomId) return;
+      if (youRef.current?.channelId) {
+        signalingRef.current?.send({ type: "join-channel", channelId: null });
+      }
+      resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnect();
+      setRoom(null); setActiveRoomId(null); store.saveActiveRoomId(null);
+    },
+    selectVoiceChannel: async (channelId: string) => {
+      if (!room || status !== "connected") return;
+      const ch = room.channels.find((c) => c.id === channelId);
+      if (ch?.hasPin && !ch?.unlocked) return;
+      setActiveView({ kind: "voice", channelId });
+      if (you?.channelId === channelId) return;
+      const attempt = lastHelloRef.current;
+      await rtcRef.current?.joinVoiceChannel(room.peers.filter((p) => p.channelId === channelId));
+      if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId });
+    },
+    unlockChannel: (channelId: string, kind: "text" | "voice", pin: string, options?: { selectView?: boolean }) => {
+      setChannelPinError(null);
+      pendingUnlockRef.current = { channelId, kind, selectView: options?.selectView !== false };
+      signalingRef.current?.send({ type: "channel-unlock", channelId, pin: pin.trim() });
+    },
+    leaveVoice: async () => {
+      resetLocalVoiceUi(); await rtcRef.current?.leaveVoiceChannel();
+      signalingRef.current?.send({ type: "join-channel", channelId: null });
+      signalingRef.current?.send({ type: "stream-state", streaming: false });
+      setActiveView({ kind: "text", channelId: room?.channels.find((c) => c.kind === "text")?.id || "txt-genel" });
+    },
+    toggleMute, toggleDeafen,
+    startStream: async (cfg: StreamConfig) => {
+      store.saveStreamConfig(cfg); setStreamConfig(cfg);
+      if (!(await rtcRef.current?.startScreenShare(cfg))) return;
+      setLocalStream(rtcRef.current?.getLocalStream() ?? null); setLocalPreviewVisible(true);
+      rtcRef.current?.setLocalPreviewActive(true); setLocalStreaming(true); soundEngine.play("stream_on", { force: true });
+      signalingRef.current?.send({ type: "stream-state", streaming: true, streamInfo: streamInfoOf(cfg) });
+    },
+    stopStream: async () => {
+      await rtcRef.current?.stopScreenShare();
+      setLocalStreaming(false); setLocalStream(null); rtcRef.current?.setLocalPreviewActive(false);
+      soundEngine.play("stream_off", { force: true }); signalingRef.current?.send({ type: "stream-state", streaming: false });
+    },
+    toggleLocalPreview: () => setLocalPreviewVisible((p) => { rtcRef.current?.setLocalPreviewActive(!p); return !p; }),
+    retryMicrophone: async () => { const ok = (await rtcRef.current?.retryMicrophone()) ?? false; if (ok) setErrorBanner(null); return ok; },
+    watchPeer,
+    retryWatchPeer,
+    unwatchPeer,
+    updateAppSettings: (next: AppSettings) => {
+      const serverChanged = next.serverUrl !== settings.serverUrl;
+      store.saveSettings(next); setSettings(next); void rtcRef.current?.updateSettings(next);
+      if (serverChanged && profile && roomRef.current) connectWithProfile(profile, { action: "join", roomId: roomRef.current.roomId, inviteCode: roomRef.current.inviteCode }, next.serverUrl);
+    },
+    updatePeerVolume: (peerId: string, pct: number) => { setPeerVolumes(store.savePeerVolume(peerId, pct)); rtcRef.current?.setPeerVolume(peerId, pct); },
+  };
+}

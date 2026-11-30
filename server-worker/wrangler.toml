@@ -1,0 +1,20 @@
+name = "kordon-worker"
+main = "src/index.ts"
+compatibility_date = "2025-02-01"
+
+[vars]
+CF_TURN_TOKEN_ID = "426145c93758886def7f3d6b2b6bb69d"
+
+[durable_objects]
+bindings = [
+  { name = "ROOM_HUB", class_name = "RoomHub" },
+  { name = "INVITE_REGISTRY", class_name = "InviteRegistry" }
+]
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RoomHub", "InviteRegistry"]

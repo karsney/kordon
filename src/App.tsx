@@ -1,0 +1,518 @@
+import { useMemo, useRef, useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
+import { open as shellOpen } from "@tauri-apps/plugin-shell";
+import { AlertTriangle, X } from "lucide-react";
+import type { HotkeyBinding } from "./types/protocol";
+import { loadLayoutWidths, saveLayoutWidths, type LayoutWidths } from "./lib/storage";
+import { useKordonSession } from "./hooks/useKordonSession";
+import { useAppUpdate } from "./hooks/useAppUpdate";
+import { useChannelDeleteFlow } from "./hooks/useChannelDeleteFlow";
+import { useChannelPinPrompt } from "./hooks/useChannelPinPrompt";
+import { useChannelMutes } from "./hooks/useChannelMutes";
+import { Titlebar } from "./components/Titlebar";
+import { WelcomeScreen } from "./components/WelcomeScreen";
+import { ServerRail } from "./components/ServerRail";
+import { ChannelSidebar } from "./components/ChannelSidebar";
+import { TextChannelView } from "./components/TextChannelView";
+import { VoiceStageView } from "./components/VoiceStageView";
+import { VoiceSideChat } from "./components/VoiceSideChat";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { DeleteChannelDialog } from "./components/DeleteChannelDialog";
+import { ResizeHandle } from "./components/ResizeHandle";
+import { ScreenShareModal } from "./components/ScreenShareModal";
+import { SettingsModal } from "./components/SettingsModal";
+import { ServerSetupGuideModal } from "./components/ServerSetupGuideModal";
+import { MemberListSidebar } from "./components/MemberListSidebar";
+import { PinPromptDialog, ChannelPinPromptDialog } from "./components/ChannelDialogs";
+
+const isTauriEnv =
+  typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+
+export default function App() {
+  const session = useKordonSession();
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [serverGuideOpen, setServerGuideOpen] = useState(false);
+  const [showMembers, setShowMembers] = useState(true);
+  const [showVoiceChat, setShowVoiceChat] = useState(false);
+  const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
+  const layoutRef = useRef(layoutWidths);
+  layoutRef.current = layoutWidths;
+  const clampWidth = (key: keyof LayoutWidths, dx: number, min: number, max: number) =>
+    setLayoutWidths((prev) => ({
+      ...prev,
+      [key]: Math.max(min, Math.min(max, prev[key] + dx)),
+    }));
+  const appUpdate = useAppUpdate(isTauriEnv);
+  const channelDelete = useChannelDeleteFlow(session.room?.channels, session.sendSignalMessage);
+  const { mutedChannelIds, toggleChannelMute } = useChannelMutes(session.room?.roomId ?? null);
+  const channelPin = useChannelPinPrompt({
+    channels: session.room?.channels,
+    clearError: session.clearChannelPinError,
+    unlockChannel: session.unlockChannel,
+  });
+
+  const handleCaptureHotkey = async (): Promise<HotkeyBinding | null> => {
+    if (!isTauriEnv) {
+      return new Promise((resolve) => {
+        const handler = (e: KeyboardEvent) => {
+          e.preventDefault();
+          window.removeEventListener("keydown", handler);
+          resolve({ vk: e.keyCode, name: e.code || e.key });
+        };
+        window.addEventListener("keydown", handler, { once: true });
+      });
+    }
+    try {
+      return await invoke<HotkeyBinding | null>("capture_hotkey");
+    } catch {
+      return null;
+    }
+  };
+
+  const handleCheckUpdates = (): Promise<string> => appUpdate.checkNow();
+
+  const handleOpenExternalUrl = (url: string) => {
+    if (isTauriEnv) {
+      void shellOpen(url).catch(() => {});
+    } else {
+      window.open(url, "_blank", "noopener,noreferrer");
+    }
+  };
+
+  const activeTextChannel = useMemo(() => {
+    if (!session.room) return null;
+    return (
+      session.room.channels.find(
+        (c) => c.kind === "text" && c.id === session.activeView.channelId
+      ) ||
+      session.room.channels.find((c) => c.kind === "text") ||
+      null
+    );
+  }, [session.room, session.activeView.channelId]);
+
+  const activeVoiceChannel = useMemo(() => {
+    if (!session.room) return null;
+    return (
+      session.room.channels.find(
+        (c) => c.kind === "voice" && c.id === session.activeView.channelId
+      ) || null
+    );
+  }, [session.room, session.activeView.channelId]);
+
+  const voiceChannelPeers = useMemo(() => {
+    if (!session.room || !activeVoiceChannel) return [];
+    return session.room.peers.filter((p) => p.channelId === activeVoiceChannel.id);
+  }, [session.room, activeVoiceChannel]);
+
+  const showWelcome =
+    !session.profile || (!session.room && session.savedRooms.length === 0);
+
+  const titlebarContext = useMemo(() => {
+    if (!session.room) return null;
+    if (session.activeView.kind === "voice" && activeVoiceChannel) {
+      return `${session.room.name} — ${activeVoiceChannel.name}`;
+    }
+    if (activeTextChannel) {
+      return `${session.room.name} — #${activeTextChannel.name}`;
+    }
+    return session.room.name;
+  }, [session.room, session.activeView.kind, activeVoiceChannel, activeTextChannel]);
+
+  return (
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#111214]">
+      <Titlebar contextLabel={titlebarContext} />
+
+      <div className="relative flex flex-1 overflow-hidden">
+        {showWelcome ? (
+          <WelcomeScreen
+            profile={session.profile}
+            serverUrl={session.settings.serverUrl}
+            onSaveProfile={session.saveUserProfile}
+            onCreateRoom={session.createRoom}
+            onJoinByCode={session.joinByCode}
+            onOpenServerGuide={() => setServerGuideOpen(true)}
+          />
+        ) : (
+          <>
+            <ServerRail
+              rooms={session.savedRooms}
+              activeRoomId={session.room?.roomId ?? session.activeRoomId}
+              pendingRoomId={session.pendingRoomId}
+              mentionCounts={session.serverMentionCounts}
+              showBadges={session.settings.showUnreadBadges !== false}
+              serverNotifications={session.settings.serverNotifications}
+              hasServerUrl={Boolean(session.settings.serverUrl)}
+              onSelectRoom={session.selectSavedRoom}
+              onMoveRoom={session.moveSavedRoom}
+              onSetServerNotifications={(roomId, preference) => session.updateAppSettings({
+                ...session.settings,
+                serverNotifications: { ...session.settings.serverNotifications, [roomId]: preference },
+              })}
+              onCreateRoom={session.createRoom}
+              onJoinByCode={session.joinByCode}
+              onOpenServerGuide={() => setServerGuideOpen(true)}
+            />
+
+            {session.room && session.profile ? (
+              <>
+                <ChannelSidebar
+                  room={session.room}
+                  activeServerUrl={session.activeServerUrl}
+                  width={layoutWidths.channelWidth}
+                  you={session.you}
+                  profile={session.profile}
+                  status={session.status}
+                  pingMs={session.pingMs}
+                  voicePingMs={session.voicePingMs}
+                  activeView={session.activeView}
+                  speakingIds={session.speakingIds}
+                  settings={session.settings}
+                  peerVolumes={session.peerVolumes}
+                  localStreaming={session.localStreaming}
+                  unreadByChannel={session.unreadByChannel}
+                  mutedChannelIds={mutedChannelIds}
+                  onSelectTextChannel={(cid) =>
+                    session.setActiveView({ kind: "text", channelId: cid })
+                  }
+                  onSelectVoiceChannel={(cid) =>
+                    void session.selectVoiceChannel(cid)
+                  }
+                  onLeaveVoice={() => void session.leaveVoice()}
+                  onToggleMute={session.toggleMute}
+                  onToggleDeafen={session.toggleDeafen}
+                  onToggleNoiseSuppression={() =>
+                    session.updateAppSettings({
+                      ...session.settings,
+                      noiseSuppression: !session.settings.noiseSuppression,
+                    })
+                  }
+                  onOpenShareModal={() => setShareModalOpen(true)}
+                  onStopStream={() => void session.stopStream()}
+                  onOpenSettings={() => setSettingsOpen(true)}
+                  onChangePresenceStatus={session.updatePresenceStatus}
+                  onCreateChannel={(name, kind, minRole, pin) =>
+                    session.sendSignalMessage({ type: "channel-create", name, kind, minRole, pin })
+                  }
+                  onUpdateChannel={(channelId, name, minRole, pin) =>
+                    session.sendSignalMessage({ type: "channel-update", channelId, name, minRole, pin })
+                  }
+                  onDeleteChannel={channelDelete.requestDelete}
+                  onUpdateRoomName={(name) =>
+                    session.sendSignalMessage({ type: "room-update", name })
+                  }
+                  onUpdateRoomIcon={(iconUrl) =>
+                    session.sendSignalMessage({ type: "room-update", iconUrl })
+                  }
+                  onUpdateRoomPin={(pin) =>
+                    session.sendSignalMessage({ type: "room-update", pin })
+                  }
+                  onSetMemberRole={(targetClientId, role) =>
+                    session.sendSignalMessage({ type: "member-set-role", targetClientId, role })
+                  }
+                  onRequestChannelUnlock={(ch) => channelPin.open(ch)}
+                  onMovePeer={(targetPeerId, targetChannelId) =>
+                    session.sendSignalMessage({ type: "move-peer", targetPeerId, targetChannelId })
+                  }
+                  onError={(msg) => session.setErrorBanner(msg)}
+                  onRotateInvite={() =>
+                    session.sendSignalMessage({ type: "rotate-invite" })
+                  }
+                  onLeaveServer={session.leaveServer}
+                  onKickPeer={(targetPeerId) =>
+                    session.sendSignalMessage({ type: "kick-peer", targetPeerId })
+                  }
+                  onDisconnectVoice={(targetPeerId) =>
+                    session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                  }
+                  onChangePeerVolume={session.updatePeerVolume}
+                  onToggleChannelMute={toggleChannelMute}
+                />
+                <ResizeHandle
+                  onDelta={(dx) => clampWidth("channelWidth", dx, 200, 340)}
+                  onCommit={() => saveLayoutWidths(layoutRef.current)}
+                />
+
+                {session.activeView.kind === "voice" && activeVoiceChannel ? (
+                  <>
+                    <VoiceStageView
+                      channel={activeVoiceChannel}
+                      peers={voiceChannelPeers}
+                      you={session.you}
+                      speakingIds={session.speakingIds}
+                      peerVolumes={session.peerVolumes}
+                      localStreaming={session.localStreaming}
+                      localStream={session.localStream}
+                      localPreviewVisible={session.localPreviewVisible}
+                      localViewerCount={session.localViewerCount}
+                      remoteStreams={session.remoteStreams}
+                      watchedPeerIds={session.watchedPeerIds}
+                      showSideChat={showVoiceChat}
+                      reconnecting={
+                        session.status !== "connected" && Boolean(session.you?.channelId)
+                      }
+                      hasUnreadChat={Boolean(
+                        activeTextChannel && session.unreadByChannel[activeTextChannel.id]?.total
+                      )}
+                      onToggleMute={session.toggleMute}
+                      onToggleDeafen={session.toggleDeafen}
+                      onOpenShareModal={() => setShareModalOpen(true)}
+                      onStopStream={() => void session.stopStream()}
+                      onToggleLocalPreview={session.toggleLocalPreview}
+                      onLeaveVoice={() => void session.leaveVoice()}
+                      onWatchPeer={session.watchPeer}
+                      onUnwatchPeer={session.unwatchPeer}
+                      onRetryWatch={session.retryWatchPeer}
+                      failedPeerIds={session.failedPeerIds}
+                      onChangePeerVolume={session.updatePeerVolume}
+                      onKickPeer={(targetPeerId) =>
+                        session.sendSignalMessage({ type: "kick-peer", targetPeerId })
+                      }
+                      onDisconnectVoice={(targetPeerId) =>
+                        session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                      }
+                      onOpenSettings={() => setSettingsOpen(true)}
+                      onToggleSideChat={() => setShowVoiceChat((v) => !v)}
+                    />
+                    {showVoiceChat && activeTextChannel && (
+                      <>
+                        <ResizeHandle
+                          onDelta={(dx) => clampWidth("voiceChatWidth", -dx, 260, 420)}
+                          onCommit={() => saveLayoutWidths(layoutRef.current)}
+                        />
+                        <VoiceSideChat
+                          roomId={session.room.roomId}
+                          serverUrl={session.settings.serverUrl}
+                          channel={activeTextChannel}
+                          channels={session.room.channels}
+                          messages={session.room.messages}
+                          peers={session.room.peers}
+                          members={session.room.members}
+                          you={session.you}
+                          youNickname={session.profile.nickname}
+                          peerVolumes={session.peerVolumes}
+                          width={layoutWidths.voiceChatWidth}
+                          connected={session.status === "connected"}
+                          typingNamesFor={session.getTypingNames}
+                          onSendMessage={(channelId, text, imageDataUrl, attachment, replyTo) =>
+                            session.sendSignalMessage({ type: "chat-send", channelId, text, imageDataUrl, attachment, replyTo })
+                          }
+                          onEditMessage={(messageId, text) =>
+                            session.sendSignalMessage({ type: "chat-edit", messageId, text })
+                          }
+                          onDeleteMessage={(messageId) =>
+                            session.sendSignalMessage({ type: "chat-delete", messageId })
+                          }
+                          onReactMessage={(messageId, emoji) =>
+                            session.sendSignalMessage({ type: "chat-react", messageId, emoji })
+                          }
+                          onTyping={(channelId) =>
+                            session.sendSignalMessage({ type: "typing", channelId })
+                          }
+                          onChangePeerVolume={session.updatePeerVolume}
+                          onKickPeer={(targetPeerId) =>
+                            session.sendSignalMessage({ type: "kick-peer", targetPeerId })
+                          }
+                          onDisconnectVoice={(targetPeerId) =>
+                            session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                          }
+                          onOpenSettings={() => setSettingsOpen(true)}
+                          onOpenExternalUrl={handleOpenExternalUrl}
+                          onError={(msg) => session.setErrorBanner(msg)}
+                          onChannelRead={session.markChannelRead}
+                          onRequestChannelUnlock={(ch, onResolved) =>
+                            channelPin.open(ch, { selectView: false, onResolved })
+                          }
+                          onClose={() => setShowVoiceChat(false)}
+                        />
+                      </>
+                    )}
+                  </>
+                ) : (
+                  activeTextChannel && (
+                    <>
+                      <TextChannelView
+                        roomId={session.room.roomId}
+                        serverUrl={session.settings.serverUrl}
+                        channel={activeTextChannel}
+                        messages={session.room.messages}
+                        peers={session.room.peers}
+                        members={session.room.members}
+                        channels={session.room.channels}
+                        you={session.you}
+                        youNickname={session.profile.nickname}
+                        peerVolumes={session.peerVolumes}
+                        typingNames={session.getTypingNames(activeTextChannel.id)}
+                        showMembers={showMembers}
+                        connected={session.status === "connected"}
+                        onSendMessage={(text, imageDataUrl, attachment, replyTo) =>
+                          session.sendSignalMessage({
+                            type: "chat-send",
+                            channelId: activeTextChannel.id,
+                            text,
+                            imageDataUrl,
+                            attachment,
+                            replyTo,
+                          })
+                        }
+                        onEditMessage={(messageId, text) =>
+                          session.sendSignalMessage({
+                            type: "chat-edit",
+                            messageId,
+                            text,
+                          })
+                        }
+                        onDeleteMessage={(messageId) =>
+                          session.sendSignalMessage({
+                            type: "chat-delete",
+                            messageId,
+                          })
+                        }
+                        onReactMessage={(messageId, emoji) =>
+                          session.sendSignalMessage({
+                            type: "chat-react",
+                            messageId,
+                            emoji,
+                          })
+                        }
+                        onTyping={() =>
+                          session.sendSignalMessage({
+                            type: "typing",
+                            channelId: activeTextChannel.id,
+                          })
+                        }
+                        onToggleMembers={() => setShowMembers((v) => !v)}
+                        onChangePeerVolume={session.updatePeerVolume}
+                        onKickPeer={(targetPeerId) =>
+                          session.sendSignalMessage({ type: "kick-peer", targetPeerId })
+                        }
+                        onDisconnectVoice={(targetPeerId) =>
+                          session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                        }
+                        onOpenSettings={() => setSettingsOpen(true)}
+                        onOpenExternalUrl={handleOpenExternalUrl}
+                        onError={(msg) => session.setErrorBanner(msg)}
+                      />
+                      {showMembers && (
+                        <>
+                          <ResizeHandle
+                            onDelta={(dx) => clampWidth("memberWidth", -dx, 190, 320)}
+                            onCommit={() => saveLayoutWidths(layoutRef.current)}
+                          />
+                          <MemberListSidebar
+                            peers={session.room.peers}
+                            width={layoutWidths.memberWidth}
+                            members={session.room.members}
+                          channels={session.room.channels}
+                          you={session.you}
+                          peerVolumes={session.peerVolumes}
+                          onChangePeerVolume={session.updatePeerVolume}
+                          onKickPeer={(targetPeerId) =>
+                            session.sendSignalMessage({ type: "kick-peer", targetPeerId })
+                          }
+                          onDisconnectVoice={(targetPeerId) =>
+                            session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                          }
+                            onOpenSettings={() => setSettingsOpen(true)}
+                          />
+                        </>
+                      )}
+                    </>
+                  )
+                )}
+              </>
+            ) : (
+              <div className="flex flex-1 items-center justify-center bg-[#1e1f22] text-sm text-[#80848e]">
+                {session.status === "connecting"
+                  ? "Bağlanılıyor..."
+                  : "Soldan bir sunucu seç"}
+              </div>
+            )}
+          </>
+        )}
+
+        <UpdateBanner
+          update={appUpdate.update}
+          errorVisible={Boolean(session.errorBanner)}
+          onDismiss={appUpdate.dismiss}
+        />
+
+        {session.errorBanner && (
+          <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-lg border border-kordon-red bg-[#232428] px-4 py-2.5 text-sm text-[#f2f3f5] shadow-2xl">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-kordon-red" />
+            <span>{session.errorBanner}</span>
+            {session.errorBanner.includes("Mikrofon") && (
+              <button
+                type="button"
+                onClick={() => void session.retryMicrophone()}
+                className="rounded-md bg-kordon-red px-2.5 py-1 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
+              >
+                Tekrar Dene
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => session.setErrorBanner(null)}
+              className="rounded p-0.5 text-[#80848e] hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+      </div>
+
+      <ScreenShareModal
+        open={shareModalOpen}
+        isStreaming={session.localStreaming}
+        initialConfig={session.streamConfig}
+        onClose={() => setShareModalOpen(false)}
+        onStartStream={(cfg) => void session.startStream(cfg)}
+      />
+
+      {settingsOpen && session.profile && (
+        <SettingsModal
+          profile={session.profile}
+          settings={session.settings}
+          onSaveProfile={session.saveUserProfile}
+          onSaveSettings={session.updateAppSettings}
+          onCaptureHotkey={handleCaptureHotkey}
+          onCheckUpdates={handleCheckUpdates}
+          onClose={() => setSettingsOpen(false)}
+        />
+      )}
+
+      <ServerSetupGuideModal
+        open={serverGuideOpen}
+        currentServerUrl={session.settings.serverUrl}
+        onClose={() => setServerGuideOpen(false)}
+        onSaveServerUrl={(url) =>
+          session.updateAppSettings({ ...session.settings, serverUrl: url })
+        }
+        onOpenExternalUrl={handleOpenExternalUrl}
+      />
+
+      <DeleteChannelDialog
+        channel={channelDelete.target}
+        error={channelDelete.error}
+        submitting={channelDelete.submitting}
+        onCancel={channelDelete.cancel}
+        onConfirm={channelDelete.confirm}
+      />
+
+      <ChannelPinPromptDialog
+        channel={channelPin.request?.channel ?? null}
+        errorMsg={channelPin.request ? session.channelPinError : null}
+        onCancel={channelPin.cancel}
+        onSubmit={(_channelId, pin) => channelPin.submit(pin)}
+      />
+
+      <PinPromptDialog
+        open={Boolean(session.pinPrompt)}
+        roomLabel={session.pinPrompt?.roomName}
+        errorMsg={session.pinPrompt ? session.errorBanner : null}
+        onCancel={session.cancelPinPrompt}
+        onSubmit={session.submitPinPrompt}
+      />
+    </div>
+  );
+}
