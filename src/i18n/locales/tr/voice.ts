@@ -46,6 +46,11 @@ export const voice: TranslationDict["voice"] = {
     liveResolution: "{height}p",
     liveFps: "{fps} FPS",
     liveBitrate: "{kbps} kbps",
+    encoderGpu: "GPU",
+    encoderCpu: "CPU",
+    limitCpu: "CPU sınırı",
+    limitBandwidth: "Bant genişliği",
+    limitOther: "Kalite sınırı",
   },
   sideChat: {
     closeAria: "Sohbeti Kapat",

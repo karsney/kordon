@@ -287,6 +287,47 @@ pub(crate) fn downscale_rgba_into<'a>(
     Some((src_w, src_h, &raw[..expected_len]))
 }
 
+fn encode_i420_band(
+    w: usize,
+    stride: usize,
+    uv_w: usize,
+    rgba_band: &[u8],
+    y_band: &mut [u8],
+    u_band: &mut [u8],
+    v_band: &mut [u8],
+) {
+    let band_pairs = u_band.len() / uv_w;
+    for row_pair in 0..band_pairs {
+        let y0_idx = row_pair * 2;
+        let y1_idx = y0_idx + 1;
+        let r0 = &rgba_band[y0_idx * stride..y0_idx * stride + w * 4];
+        let r1 = &rgba_band[y1_idx * stride..y1_idx * stride + w * 4];
+        let (y_row0, y_row1) = y_band[y0_idx * w..(y1_idx + 1) * w].split_at_mut(w);
+        let u_row = &mut u_band[row_pair * uv_w..(row_pair + 1) * uv_w];
+        let v_row = &mut v_band[row_pair * uv_w..(row_pair + 1) * uv_w];
+        for (((c0, c1), (y0, y1)), (u_dst, v_dst)) in r0
+            .chunks_exact(8)
+            .zip(r1.chunks_exact(8))
+            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2)))
+            .zip(u_row.iter_mut().zip(v_row.iter_mut()))
+        {
+            let (r00, g00, b00, r01, g01, b01) = (
+                c0[0] as i32, c0[1] as i32, c0[2] as i32, c0[4] as i32, c0[5] as i32, c0[6] as i32,
+            );
+            let (r10, g10, b10, r11, g11, b11) = (
+                c1[0] as i32, c1[1] as i32, c1[2] as i32, c1[4] as i32, c1[5] as i32, c1[6] as i32,
+            );
+            y0[0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
+            y0[1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
+            y1[0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
+            y1[1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
+            let (r_sum, g_sum, b_sum) = (r00 + r01 + r10 + r11, g00 + g01 + g10 + g11, b00 + b01 + b10 + b11);
+            *u_dst = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
+            *v_dst = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
+        }
+    }
+}
+
 /// Converts RGBA pixels into a binary WS packet:
 /// `[width: u32 LE, height: u32 LE, format: u32 LE (1 = I420), timestamp_us: u64 LE, Y..., U..., V...]`.
 /// Crops odd edge pixels by 1 so width and height are always even for I420.
@@ -306,14 +347,10 @@ pub(crate) fn encode_rgba_to_i420_packet(
     if rgba.len() < (src_h as usize) * stride {
         return false;
     }
-
     let y_size = w * h;
-    let uv_w = w / 2;
-    let uv_h = h / 2;
+    let (uv_w, uv_h) = (w / 2, h / 2);
     let uv_size = uv_w * uv_h;
-    let total = 20 + y_size + uv_size * 2;
-    out.resize(total, 0);
-
+    out.resize(20 + y_size + uv_size * 2, 0);
     out[0..4].copy_from_slice(&(w as u32).to_le_bytes());
     out[4..8].copy_from_slice(&(h as u32).to_le_bytes());
     out[8..12].copy_from_slice(&1u32.to_le_bytes());
@@ -321,59 +358,40 @@ pub(crate) fn encode_rgba_to_i420_packet(
 
     let (y_plane, uv_planes) = out[20..].split_at_mut(y_size);
     let (u_plane, v_plane) = uv_planes.split_at_mut(uv_size);
-
-    for row_pair in 0..uv_h {
-        let y0_idx = row_pair * 2;
-        let y1_idx = y0_idx + 1;
-        let r0 = &rgba[y0_idx * stride..y0_idx * stride + w * 4];
-        let r1 = &rgba[y1_idx * stride..y1_idx * stride + w * 4];
-        let (y_row0, y_row1) = y_plane[y0_idx * w..(y1_idx + 1) * w].split_at_mut(w);
-        let u_row = &mut u_plane[row_pair * uv_w..(row_pair + 1) * uv_w];
-        let v_row = &mut v_plane[row_pair * uv_w..(row_pair + 1) * uv_w];
-
-        for (((c0, c1), (y0, y1)), (u_dst, v_dst)) in r0
-            .chunks_exact(8)
-            .zip(r1.chunks_exact(8))
-            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2)))
-            .zip(u_row.iter_mut().zip(v_row.iter_mut()))
-        {
-            let (r00, g00, b00) = (c0[0] as i32, c0[1] as i32, c0[2] as i32);
-            let (r01, g01, b01) = (c0[4] as i32, c0[5] as i32, c0[6] as i32);
-            let (r10, g10, b10) = (c1[0] as i32, c1[1] as i32, c1[2] as i32);
-            let (r11, g11, b11) = (c1[4] as i32, c1[5] as i32, c1[6] as i32);
-
-            y0[0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
-            y0[1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
-            y1[0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
-            y1[1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
-
-            let r_sum = r00 + r01 + r10 + r11;
-            let g_sum = g00 + g01 + g10 + g11;
-            let b_sum = b00 + b01 + b10 + b11;
-
-            *u_dst = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
-            *v_dst = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
-        }
+    let rgba_rows = &rgba[..h * stride];
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 6);
+    if workers <= 1 || w * h < 65_536 || uv_h < workers {
+        encode_i420_band(w, stride, uv_w, rgba_rows, y_plane, u_plane, v_plane);
+    } else {
+        let pairs_per_band = uv_h.div_ceil(workers).max(1);
+        std::thread::scope(|s| {
+            let (mut rgba_r, mut y_r, mut u_r, mut v_r) = (rgba_rows, y_plane, u_plane, v_plane);
+            while !u_r.is_empty() {
+                let take = (u_r.len() / uv_w).min(pairs_per_band);
+                let (rgba_b, rgba_n) = rgba_r.split_at(take * 2 * stride);
+                let (y_b, y_n) = y_r.split_at_mut(take * 2 * w);
+                let (u_b, u_n) = u_r.split_at_mut(take * uv_w);
+                let (v_b, v_n) = v_r.split_at_mut(take * uv_w);
+                (rgba_r, y_r, u_r, v_r) = (rgba_n, y_n, u_n, v_n);
+                if u_r.is_empty() {
+                    encode_i420_band(w, stride, uv_w, rgba_b, y_b, u_b, v_b);
+                } else {
+                    s.spawn(move || encode_i420_band(w, stride, uv_w, rgba_b, y_b, u_b, v_b));
+                }
+            }
+        });
     }
-
     true
 }
 
 #[tauri::command]
 pub fn start_native_capture(
-    source_id: u32,
-    source_kind: String,
-    max_width: u32,
-    max_height: u32,
-    fps: u32,
+    source_id: u32, source_kind: String, max_width: u32, max_height: u32, fps: u32,
     state: State<'_, SharedCapture>,
 ) -> Result<CaptureEndpointInfo, String> {
     stop_native_capture_inner(&state);
     let transport = FrameTransportServer::start()?;
-    let endpoint = CaptureEndpointInfo {
-        port: transport.port(),
-        token: transport.token().to_string(),
-    };
+    let endpoint = CaptureEndpointInfo { port: transport.port(), token: transport.token().to_string() };
     CAPTURE_ACTIVE.store(true, Ordering::Release);
 
     let control = Arc::new(CaptureControl::new(transport.clone()));
@@ -400,18 +418,11 @@ pub fn start_native_capture(
             #[cfg(target_os = "windows")]
             if wgc_failures < 3 {
                 let flags = crate::wgc_capture::WgcFlags {
-                    control: thread_ctrl.clone(),
-                    max_width,
-                    max_height,
-                    frame_interval,
+                    control: thread_ctrl.clone(), max_width, max_height, frame_interval,
                     hdr_white_scale: crate::hdr_tonemap::detect_hdr_for_source(source_id, &source_kind),
                     transport: transport.clone(),
                 };
-                match crate::wgc_capture::run_wgc_until_paused_or_stopped(
-                    source_id,
-                    &source_kind,
-                    flags,
-                ) {
+                match crate::wgc_capture::run_wgc_until_paused_or_stopped(source_id, &source_kind, flags) {
                     Ok(()) => {
                         wgc_failures = 0;
                         continue;
@@ -506,4 +517,27 @@ pub fn stop_native_capture_inner(state: &SharedCapture) {
 #[tauri::command]
 pub fn stop_native_capture(state: State<'_, SharedCapture>) {
     stop_native_capture_inner(&state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parallel_i420_matches_single_band_reference() {
+        let (src_w, src_h) = (513u32, 361u32);
+        let rgba: Vec<u8> = (0..(src_w * src_h) as usize)
+            .flat_map(|i| [(i * 3) as u8, (i * 5) as u8, (i * 7) as u8, 255])
+            .collect();
+        let mut parallel_pkt = Vec::new();
+        assert!(encode_rgba_to_i420_packet(src_w, src_h, &rgba, 42, &mut parallel_pkt));
+        let (w, h) = ((src_w & !1) as usize, (src_h & !1) as usize);
+        let (uv_w, uv_h) = (w / 2, h / 2);
+        let mut ref_pkt = vec![0u8; parallel_pkt.len()];
+        ref_pkt[..20].copy_from_slice(&parallel_pkt[..20]);
+        let (y, uv) = ref_pkt[20..].split_at_mut(w * h);
+        let (u, v) = uv.split_at_mut(uv_w * uv_h);
+        encode_i420_band(w, src_w as usize * 4, uv_w, &rgba[..h * src_w as usize * 4], y, u, v);
+        assert_eq!(parallel_pkt, ref_pkt);
+    }
 }

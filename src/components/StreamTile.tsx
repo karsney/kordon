@@ -199,10 +199,23 @@ export function StreamTile({
     resolutionText && liveFps !== null
       ? t("voice.tile.liveQuality", { resolution: resolutionText, fps: liveFps })
       : resolutionText ?? (liveFps !== null ? t("voice.tile.liveFps", { fps: liveFps }) : null);
-  const liveBitrateTitle =
-    liveStats?.kbps !== null && liveStats?.kbps !== undefined
-      ? t("voice.tile.liveBitrate", { kbps: liveStats.kbps })
-      : undefined;
+  const tooltipParts: string[] = [];
+  if (liveStats?.kbps !== null && liveStats?.kbps !== undefined) {
+    tooltipParts.push(t("voice.tile.liveBitrate", { kbps: liveStats.kbps }));
+  }
+  if (liveStats?.encoder) {
+    tooltipParts.push(t(liveStats.encoder === "GPU" ? "voice.tile.encoderGpu" : "voice.tile.encoderCpu"));
+  }
+  if (liveStats?.limitation) {
+    const limitKey =
+      liveStats.limitation === "cpu"
+        ? "voice.tile.limitCpu"
+        : liveStats.limitation === "bandwidth"
+          ? "voice.tile.limitBandwidth"
+          : "voice.tile.limitOther";
+    tooltipParts.push(t(limitKey));
+  }
+  const liveBitrateTitle = tooltipParts.length > 0 ? tooltipParts.join(" · ") : undefined;
 
   return (
     <div

@@ -44,6 +44,11 @@ export const voice = {
     liveResolution: "{height}p",
     liveFps: "{fps} FPS",
     liveBitrate: "{kbps} kbps",
+    encoderGpu: "GPU",
+    encoderCpu: "CPU",
+    limitCpu: "CPU limit",
+    limitBandwidth: "Bandwidth limit",
+    limitOther: "Quality limited",
   },
   sideChat: {
     closeAria: "Close Chat",

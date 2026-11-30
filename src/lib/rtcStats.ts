@@ -5,7 +5,11 @@ export interface LiveStreamStats {
   width: number | null;
   height: number | null;
   kbps: number | null;
+  encoder?: "GPU" | "CPU";
+  limitation?: "cpu" | "bandwidth" | "other";
 }
+
+export type VideoStreamStats = LiveStreamStats;
 
 export interface StreamStatsSnapshot {
   local: LiveStreamStats | null;
@@ -19,6 +23,20 @@ interface PrevSample {
 }
 
 const STATS_INTERVAL_MS = 2000;
+const GPU_IMPL_RE = /externalencoder|mediafoundation|nvenc|amf|qsv|v4l2|videotoolbox|d3d11|dxva/i;
+const CPU_IMPL_RE = /libvpx|libaom|openh264|ffmpeg|software/i;
+
+function classifyImplementation(impl: unknown): "GPU" | "CPU" | undefined {
+  if (typeof impl !== "string" || !impl) return undefined;
+  if (GPU_IMPL_RE.test(impl)) return "GPU";
+  if (CPU_IMPL_RE.test(impl)) return "CPU";
+  return undefined;
+}
+
+function readLimitation(raw: unknown): "cpu" | "bandwidth" | "other" | undefined {
+  if (raw === "cpu" || raw === "bandwidth" || raw === "other") return raw;
+  return undefined;
+}
 
 function readVideoStats(
   reports: RTCStatsReport,
@@ -49,6 +67,9 @@ function readVideoStats(
   const width = typeof r.frameWidth === "number" && r.frameWidth > 0 ? Math.round(r.frameWidth) : null;
   const height = typeof r.frameHeight === "number" && r.frameHeight > 0 ? Math.round(r.frameHeight) : null;
   const reportedFps = typeof r.framesPerSecond === "number" && r.framesPerSecond > 0 ? Math.round(r.framesPerSecond) : null;
+  const implField = type === "outbound-rtp" ? "encoderImplementation" : "decoderImplementation";
+  const encoder = classifyImplementation(r[implField]);
+  const limitation = type === "outbound-rtp" ? readLimitation(r.qualityLimitationReason) : undefined;
 
   const prev = prevMap.get(key);
   prevMap.set(key, { tsMs, bytes, frames });
@@ -62,7 +83,15 @@ function readVideoStats(
       fps = Math.round(((frames - prev.frames) * 1000) / dtMs);
     }
   }
-  return width || height || fps !== null || kbps !== null ? { fps, width, height, kbps } : null;
+  if (!width && !height && fps === null && kbps === null) return null;
+  return {
+    fps,
+    width,
+    height,
+    kbps,
+    ...(encoder ? { encoder } : {}),
+    ...(limitation ? { limitation } : {}),
+  };
 }
 
 /** Periodically reads outbound/inbound video FPS, resolution, and bitrate from RTCPeerConnection stats. */

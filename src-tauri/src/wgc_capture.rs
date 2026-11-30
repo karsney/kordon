@@ -144,7 +144,6 @@ struct WgcHandlerFlags {
 struct WgcHandler {
     flags: WgcHandlerFlags,
     next_due: Option<Instant>,
-    scratch: Vec<u8>,
 }
 
 impl GraphicsCaptureApiHandler for WgcHandler {
@@ -155,7 +154,6 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         Ok(Self {
             flags: ctx.flags,
             next_due: None,
-            scratch: Vec::new(),
         })
     }
 
@@ -194,13 +192,20 @@ impl GraphicsCaptureApiHandler for WgcHandler {
             .map_err(|e| format!("Failed to read WGC frame buffer: {e}"))?;
         let src_w = buf.width();
         let src_h = buf.height();
-        let raw_slice = buf.as_nopadding_buffer(&mut self.scratch);
-        if raw_slice.is_empty() {
-            return Ok(());
-        }
         let mut raw_buf = self.flags.mailbox.take_recycle();
         raw_buf.clear();
-        raw_buf.extend_from_slice(raw_slice);
+        if buf.has_padding() {
+            let copied_len = buf.as_nopadding_buffer(&mut raw_buf).len();
+            raw_buf.truncate(copied_len);
+        } else {
+            let mut unused = Vec::new();
+            let raw_slice = buf.as_nopadding_buffer(&mut unused);
+            raw_buf.extend_from_slice(raw_slice);
+        }
+        if raw_buf.is_empty() {
+            self.flags.mailbox.recycle_buffer(raw_buf);
+            return Ok(());
+        }
 
         self.next_due = Some(next_due);
         self.flags.mailbox.push_latest(CapturedRawFrame {
@@ -287,9 +292,10 @@ fn find_wgc_window(source_id: u32) -> Result<WgcWindow, String> {
     Err(format!("WGC window not found or invalid: {source_id}"))
 }
 
-fn start_with_border<T>(
+fn start_with_settings<T>(
     item: T,
     border: DrawBorderSettings,
+    min_interval: MinimumUpdateIntervalSettings,
     flags: WgcHandlerFlags,
 ) -> Result<WgcSessionControl<WgcHandler, String>, GraphicsCaptureApiError<String>>
 where
@@ -305,12 +311,40 @@ where
         CursorCaptureSettings::Default,
         border,
         SecondaryWindowSettings::Default,
-        MinimumUpdateIntervalSettings::Default,
+        min_interval,
         DirtyRegionSettings::Default,
         color_format,
         flags,
     );
     WgcHandler::start_free_threaded(settings)
+}
+
+fn start_wgc_item<T>(
+    item: T,
+    kind_label: &str,
+    flags: WgcHandlerFlags,
+) -> Result<WgcSessionControl<WgcHandler, String>, String>
+where
+    T: TryInto<GraphicsCaptureItemType> + Clone + Send + 'static,
+{
+    let mut border = DrawBorderSettings::WithoutBorder;
+    let mut min_interval = MinimumUpdateIntervalSettings::Custom(Duration::from_millis(1));
+    loop {
+        match start_with_settings(item.clone(), border, min_interval, flags.clone()) {
+            Ok(ctrl) => return Ok(ctrl),
+            Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
+                WgcApiError::BorderConfigUnsupported,
+            )) if border != DrawBorderSettings::Default => {
+                border = DrawBorderSettings::Default;
+            }
+            Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
+                WgcApiError::MinimumUpdateIntervalUnsupported,
+            )) if min_interval != MinimumUpdateIntervalSettings::Default => {
+                min_interval = MinimumUpdateIntervalSettings::Default;
+            }
+            Err(e) => return Err(format!("Failed to start WGC {kind_label} capture: {e}")),
+        }
+    }
 }
 
 fn launch_wgc_session(
@@ -320,24 +354,10 @@ fn launch_wgc_session(
 ) -> Result<WgcSessionControl<WgcHandler, String>, String> {
     if source_kind == "monitor" {
         let mon = find_wgc_monitor(source_id)?;
-        match start_with_border(mon, DrawBorderSettings::WithoutBorder, flags.clone()) {
-            Ok(ctrl) => Ok(ctrl),
-            Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
-                WgcApiError::BorderConfigUnsupported,
-            )) => start_with_border(mon, DrawBorderSettings::Default, flags)
-                .map_err(|e| format!("Failed to start WGC monitor capture: {e}")),
-            Err(e) => Err(format!("Failed to start WGC monitor capture: {e}")),
-        }
+        start_wgc_item(mon, "monitor", flags)
     } else {
         let win = find_wgc_window(source_id)?;
-        match start_with_border(win, DrawBorderSettings::WithoutBorder, flags.clone()) {
-            Ok(ctrl) => Ok(ctrl),
-            Err(GraphicsCaptureApiError::GraphicsCaptureApiError(
-                WgcApiError::BorderConfigUnsupported,
-            )) => start_with_border(win, DrawBorderSettings::Default, flags)
-                .map_err(|e| format!("Failed to start WGC window capture: {e}")),
-            Err(e) => Err(format!("Failed to start WGC window capture: {e}")),
-        }
+        start_wgc_item(win, "window", flags)
     }
 }
 

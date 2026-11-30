@@ -162,6 +162,49 @@ pub fn tonemap_rgba16f_to_rgba8(src: &[u8], white_scale: f32, out: &mut Vec<u8>)
     true
 }
 
+#[derive(Clone, Copy)]
+struct ScaledTonemapCtx<'a> {
+    src: &'a [u8],
+    src_h: usize,
+    src_stride: usize,
+    dst_w: usize,
+    scale_y: f32,
+    max_sy: f32,
+    x_taps: &'a [(usize, usize, f32)],
+    lut: &'a [f32],
+    srgb: &'a [u8],
+    inv_scale: f32,
+    exposure: f32,
+}
+
+impl ScaledTonemapCtx<'_> {
+    fn process_band(&self, start_dy: usize, band: &mut [u8]) {
+        for (local_dy, dst_row) in band.chunks_exact_mut(self.dst_w * 4).enumerate() {
+            let dy = start_dy + local_dy;
+            let sy = ((dy as f32 + 0.5) * self.scale_y - 0.5).clamp(0.0, self.max_sy);
+            let y0 = sy as usize;
+            let y1 = (y0 + 1).min(self.src_h - 1);
+            let wy = sy - y0 as f32;
+            let wy0 = 1.0 - wy;
+            let row0 = &self.src[y0 * self.src_stride..(y0 + 1) * self.src_stride];
+            let row1 = &self.src[y1 * self.src_stride..(y1 + 1) * self.src_stride];
+
+            for (&(x0_off, x1_off, wx), dst_px) in self.x_taps.iter().zip(dst_row.chunks_exact_mut(4)) {
+                let wx0 = 1.0 - wx;
+                let (r00, g00, b00) = read_linear_rgb(row0, x0_off, self.lut, self.inv_scale);
+                let (r01, g01, b01) = read_linear_rgb(row0, x1_off, self.lut, self.inv_scale);
+                let (r10, g10, b10) = read_linear_rgb(row1, x0_off, self.lut, self.inv_scale);
+                let (r11, g11, b11) = read_linear_rgb(row1, x1_off, self.lut, self.inv_scale);
+
+                let r = (r00 * wx0 + r01 * wx) * wy0 + (r10 * wx0 + r11 * wx) * wy;
+                let g = (g00 * wx0 + g01 * wx) * wy0 + (g10 * wx0 + g11 * wx) * wy;
+                let b = (b00 * wx0 + b01 * wx) * wy0 + (b10 * wx0 + b11 * wx) * wy;
+                dst_px.copy_from_slice(&tonemap_pixel(r, g, b, self.exposure, self.srgb));
+            }
+        }
+    }
+}
+
 /// Downscales `Rgba16F` in linear space directly to the target `(dst_w, dst_h)` dimensions
 /// before tonemapping so full-resolution HDR buffers are never tonemapped and resized twice.
 pub fn tonemap_rgba16f_to_rgba8_scaled(
@@ -199,12 +242,8 @@ pub fn tonemap_rgba16f_to_rgba8_scaled(
     let src_h_usize = src_h as usize;
     let dst_w_usize = dst_w as usize;
     let dst_h_usize = dst_h as usize;
-    let src_stride = src_w_usize * 8;
     let scale_x = src_w as f32 / dst_w as f32;
-    let scale_y = src_h as f32 / dst_h as f32;
     let max_sx = (src_w_usize - 1) as f32;
-    let max_sy = (src_h_usize - 1) as f32;
-
     let x_taps: Vec<(usize, usize, f32)> = (0..dst_w_usize)
         .map(|dx| {
             let sx = ((dx as f32 + 0.5) * scale_x - 0.5).clamp(0.0, max_sx);
@@ -214,28 +253,44 @@ pub fn tonemap_rgba16f_to_rgba8_scaled(
         })
         .collect();
 
+    let ctx = ScaledTonemapCtx {
+        src: src_slice,
+        src_h: src_h_usize,
+        src_stride: src_w_usize * 8,
+        dst_w: dst_w_usize,
+        scale_y: src_h as f32 / dst_h as f32,
+        max_sy: (src_h_usize - 1) as f32,
+        x_taps: &x_taps,
+        lut,
+        srgb,
+        inv_scale,
+        exposure,
+    };
+
     out.resize(dst_w_usize * dst_h_usize * 4, 255);
-    for (dy, dst_row) in out.chunks_exact_mut(dst_w_usize * 4).enumerate() {
-        let sy = ((dy as f32 + 0.5) * scale_y - 0.5).clamp(0.0, max_sy);
-        let y0 = sy as usize;
-        let y1 = (y0 + 1).min(src_h_usize - 1);
-        let wy = sy - y0 as f32;
-        let wy0 = 1.0 - wy;
-        let row0 = &src_slice[y0 * src_stride..(y0 + 1) * src_stride];
-        let row1 = &src_slice[y1 * src_stride..(y1 + 1) * src_stride];
-
-        for (&(x0_off, x1_off, wx), dst_px) in x_taps.iter().zip(dst_row.chunks_exact_mut(4)) {
-            let wx0 = 1.0 - wx;
-            let (r00, g00, b00) = read_linear_rgb(row0, x0_off, lut, inv_scale);
-            let (r01, g01, b01) = read_linear_rgb(row0, x1_off, lut, inv_scale);
-            let (r10, g10, b10) = read_linear_rgb(row1, x0_off, lut, inv_scale);
-            let (r11, g11, b11) = read_linear_rgb(row1, x1_off, lut, inv_scale);
-
-            let r = (r00 * wx0 + r01 * wx) * wy0 + (r10 * wx0 + r11 * wx) * wy;
-            let g = (g00 * wx0 + g01 * wx) * wy0 + (g10 * wx0 + g11 * wx) * wy;
-            let b = (b00 * wx0 + b01 * wx) * wy0 + (b10 * wx0 + b11 * wx) * wy;
-            dst_px.copy_from_slice(&tonemap_pixel(r, g, b, exposure, srgb));
-        }
+    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 6);
+    let row_bytes = dst_w_usize * 4;
+    if workers <= 1 || dst_w_usize * dst_h_usize < 65_536 || dst_h_usize < workers {
+        ctx.process_band(0, out.as_mut_slice());
+    } else {
+        let rows_per_band = dst_h_usize.div_ceil(workers).max(1);
+        let chunk_bytes = rows_per_band * row_bytes;
+        std::thread::scope(|s| {
+            let mut rest = out.as_mut_slice();
+            let mut start_dy = 0usize;
+            while !rest.is_empty() {
+                let take = rest.len().min(chunk_bytes);
+                let (band, next) = rest.split_at_mut(take);
+                rest = next;
+                let dy = start_dy;
+                start_dy += band.len() / row_bytes;
+                if rest.is_empty() {
+                    ctx.process_band(dy, band);
+                } else {
+                    s.spawn(move || ctx.process_band(dy, band));
+                }
+            }
+        });
     }
 
     Some((dst_w, dst_h))
@@ -422,5 +477,37 @@ mod tests {
         assert_eq!(dims, Some((2, 2)));
         assert_eq!(scaled.len(), 2 * 2 * 4);
         assert_eq!(&scaled[0..4], &full[0..4]);
+    }
+
+    #[test]
+    fn parallel_scaled_tonemap_matches_single_band() {
+        let pixels: Vec<(f32, f32, f32)> = (0..(512 * 512))
+            .map(|i| ((i % 97) as f32 * 0.04, (i % 53) as f32 * 0.05, (i % 31) as f32 * 0.06))
+            .collect();
+        let src = make_rgba16f(&pixels);
+        let mut par_out = Vec::new();
+        assert_eq!(
+            tonemap_rgba16f_to_rgba8_scaled(512, 512, &src, 256, 256, 2.0, &mut par_out),
+            Some((256, 256))
+        );
+
+        let (lut, srgb, inv_scale) = (f16_lut(), srgb_lut(), 0.5);
+        let exposure = 0.85 / (1.0 + 0.22 * (sample_peak_luminance(&src, lut, inv_scale) - 1.6).clamp(0.0, 4.0));
+        let scale_x = 512.0 / 256.0;
+        let x_taps: Vec<_> = (0..256)
+            .map(|dx| {
+                let sx = ((dx as f32 + 0.5) * scale_x - 0.5).clamp(0.0, 511.0);
+                let x0 = sx as usize;
+                (x0 * 8, (x0 + 1).min(511) * 8, sx - x0 as f32)
+            })
+            .collect();
+        let ctx = ScaledTonemapCtx {
+            src: &src, src_h: 512, src_stride: 512 * 8, dst_w: 256,
+            scale_y: 512.0 / 256.0, max_sy: 511.0, x_taps: &x_taps,
+            lut, srgb, inv_scale, exposure,
+        };
+        let mut seq_out = vec![255u8; 256 * 256 * 4];
+        ctx.process_band(0, &mut seq_out);
+        assert_eq!(par_out, seq_out);
     }
 }
