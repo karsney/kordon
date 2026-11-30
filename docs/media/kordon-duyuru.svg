@@ -29,5 +29,5 @@
   <image href="sesli-sohbet.png" x="75" y="574" width="930" height="523.125" clip-path="url(#screen-frame)"/>
   <path d="M 75 1175 H 1005" stroke="#43353D"/>
   <text x="75" y="1248" fill="#F6F3F3" font-family="Segoe UI, Arial, sans-serif" font-size="34" font-weight="600">github.com/karsney/kordon</text>
-  <text x="1005" y="1248" text-anchor="end" fill="#D5CBD0" font-family="Segoe UI, Arial, sans-serif" font-size="26">Tarayıcı ve Windows</text>
+  <text x="1005" y="1248" text-anchor="end" fill="#D5CBD0" font-family="Segoe UI, Arial, sans-serif" font-size="26">Windows · Linux/macOS yakında</text>
 </svg>

@@ -8,7 +8,7 @@
 Hesap açmadan, reklamsız. Bir kişi sunucuyu kurar; herkes `KRD-XXXX` davet koduyla katılır.
 
 [![Sürüm](https://img.shields.io/badge/s%C3%BCr%C3%BCm-0.12.15-DC2626?style=flat-square)](https://github.com/karsney/kordon/releases)
-[![Platform](https://img.shields.io/badge/platform-taray%C4%B1c%C4%B1%20%2B%20Windows-23A55A?style=flat-square)](#platformlar)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%2FmacOS%20planl%C4%B1-23A55A?style=flat-square)](#platformlar)
 [![Lisans](https://img.shields.io/badge/lisans-MIT-23A55A?style=flat-square)](LICENSE)
 [![Teknoloji](https://img.shields.io/badge/stack-React%20%C2%B7%20TypeScript%20%C2%B7%20WebRTC%20%C2%B7%20Cloudflare-2B2D31?style=flat-square)](#mimari)
 
@@ -20,7 +20,7 @@ Hesap açmadan, reklamsız. Bir kişi sunucuyu kurar; herkes `KRD-XXXX` davet ko
 
 Kordon, arkadaş grupları için yazılmış açık kaynak bir iletişim uygulamasıdır. Discord ve TeamSpeak’in aksine arada bir platform yok: sunucu, senin Cloudflare hesabında çalışır; mesaj geçmişi ve üyelik senin elindedir. Ses ve görüntü doğrudan cihazlar arasında akar, sunucu yalnızca eşleşmeyi kurar ve gerekirse TURN üzerinden aktarır.
 
-Arayüz tarayıcıda çalışır. Windows için imzalı masaüstü paketi, uygulama seçici, sistem sesi ve otomatik güncelleme gibi ekstraları getirir.
+Masaüstü uygulamasıdır: Windows için imzalı kurulum ve otomatik güncelleme hazır; Linux ve macOS yol haritasında.
 
 ## Neden Kordon?
 
@@ -127,28 +127,15 @@ Gruptan **bir kişinin** kurması yeterli:
 
 </details>
 
-### Tarayıcıda çalıştır
-```bash
-npm ci
-npm run dev
-```
-Uygulama `http://localhost:5173` adresinde açılır. Ekran paylaşımı ve mikrofon için tarayıcı izinleri gerekir. Dağıtmak istersen:
-```bash
-npm run build
-# dist/ klasörünü Cloudflare Pages, Netlify veya herhangi bir statik sunucuya yükle
-```
-
 ## Platformlar
 
 | Platform | Durum | Notlar |
 |---|:---:|---|
-| **Web** (Chrome, Edge) | ✅ | Ses, sohbet ve ekran paylaşımı (tarayıcının kendi seçicisi) |
-| **Windows 10/11 x64** | ✅ | Tüm özellikler + uygulama seçici, sistem sesi, HDR→SDR, tepsi, imzalı güncelleme |
+| **Windows 10/11 x64** | ✅ | Uygulama seçici, sistem sesi, HDR→SDR, tepsi, imzalı güncelleme |
 | **Linux** | 🚧 | Planlı; ekran yakalama katmanı Windows’a özel |
 | **macOS** | 🚧 | Planlı |
-| **iOS / Android** | 🚧 | Planlı |
 
-Web sürümü kendi dağıtımınla çalışır; herkese açık bir demo adresi henüz yok. Masaüstüne özel özellikler (uygulama seçici, sistem sesi, global kısayollar, otomatik güncelleme) tarayıcıda bulunmaz.
+Masaüstü özellikleri (uygulama seçici, sistem sesi, global kısayollar, otomatik güncelleme) tüm platformlarda hedeflenir; şu an yalnızca Windows paketi doğrulandı.
 
 ## Mimari
 
@@ -183,6 +170,8 @@ npm run verify
 ```
 
 `npm run verify` altı kalite kapısını çalıştırır: sabit değer denetimi, arayüz denetimi, modül boyutu, TypeScript + Vite derlemesi, Worker tip kontrolü ve protokol/depolama duman testi.
+
+Masaüstü uygulamasını geliştirme modunda açmak için `npm run tauri dev` kullanılır.
 
 Ek testler: `npm run test:rtc`, `npm run test:unread`, `npm run test:update-state`.
 

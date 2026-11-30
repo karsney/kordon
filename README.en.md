@@ -8,7 +8,7 @@
 No accounts, no ads. One person deploys the server; everyone joins with a `KRD-XXXX` invite code.
 
 [![Version](https://img.shields.io/badge/version-0.12.15-DC2626?style=flat-square)](https://github.com/karsney/kordon/releases)
-[![Platform](https://img.shields.io/badge/platform-browser%20%2B%20Windows-23A55A?style=flat-square)](#platforms)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%C2%B7%20Linux%2FmacOS%20planned-23A55A?style=flat-square)](#platforms)
 [![License](https://img.shields.io/badge/license-MIT-23A55A?style=flat-square)](LICENSE)
 [![Stack](https://img.shields.io/badge/stack-React%20%C2%B7%20TypeScript%20%C2%B7%20WebRTC%20%C2%B7%20Cloudflare-2B2D31?style=flat-square)](#architecture)
 
@@ -20,7 +20,7 @@ No accounts, no ads. One person deploys the server; everyone joins with a `KRD-X
 
 Kordon is an open-source communication app for small friend groups. Unlike Discord or TeamSpeak, there is no platform in the middle: the server runs in your own Cloudflare account, and message history and membership stay with you. Media flows directly between peers; the server only brokers the connection and falls back to TURN when needed.
 
-The interface runs in the browser. The Windows desktop package adds an app/window picker, system audio capture, and signed auto-updates.
+It is a desktop app: Windows has a signed installer and automatic updates today; Linux and macOS are on the roadmap.
 
 ## Why Kordon?
 
@@ -127,28 +127,15 @@ One person in the group sets it up:
 
 </details>
 
-### Run in the browser
-```bash
-npm ci
-npm run dev
-```
-The app opens at `http://localhost:5173`. Screen sharing and the microphone require browser permissions. To publish it:
-```bash
-npm run build
-# deploy the dist/ folder to Cloudflare Pages, Netlify, or any static host
-```
-
 ## Platforms
 
 | Platform | Status | Notes |
 |---|:---:|---|
-| **Web** (Chrome, Edge) | ✅ | Voice, chat, and screen sharing via the browser picker |
-| **Windows 10/11 x64** | ✅ | Everything, plus app picker, system audio, HDR→SDR, tray, signed updates |
+| **Windows 10/11 x64** | ✅ | App picker, system audio, HDR→SDR, tray, signed updates |
 | **Linux** | 🚧 | Planned; the capture layer is Windows-specific |
 | **macOS** | 🚧 | Planned |
-| **iOS / Android** | 🚧 | Planned |
 
-The web build runs on your own deployment; there is no public demo URL yet. Desktop-only features (app picker, system audio, global hotkeys, auto-update) are not available in the browser.
+Desktop features (app picker, system audio, global hotkeys, auto-update) are targeted on every platform; only the Windows package is verified today.
 
 ## Architecture
 
@@ -183,6 +170,8 @@ npm run verify
 ```
 
 `npm run verify` runs six gates: hard-coded value audit, UI audit, module size, TypeScript + Vite build, Worker type check, and a protocol/storage smoke test.
+
+To open the desktop app in development, use `npm run tauri dev`.
 
 Additional tests: `npm run test:rtc`, `npm run test:unread`, `npm run test:update-state`.
 

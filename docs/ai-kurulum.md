@@ -2,13 +2,13 @@
 
 Canonical repository: [karsney/kordon](https://github.com/karsney/kordon).
 
-Kordon is a browser-based app that also ships as a Windows desktop client, built for small groups that want voice chat, text chat, and screen sharing on a server they control. The client uses React and WebRTC; the Windows desktop shell adds Rust/Tauri capture and updates. The signaling and chat service is a separate TypeScript Worker. The code is licensed under MIT.
+Kordon is a Windows desktop app built for small groups that want voice chat, text chat, and screen sharing on a server they control. The client uses React, TypeScript, and WebRTC inside a Rust/Tauri shell that adds native capture and updates. The signaling and chat service is a separate TypeScript Worker. The code is licensed under MIT.
 
 ## Choose the setup path
 
 | Goal | Start here | Requirements |
 | --- | --- | --- |
-| Join a friend's room | [Join a room](#join-a-room) | A Chromium browser or Windows x64, and a Kordon invite. |
+| Join a friend's room | [Join a room](#join-a-room) | Windows 10/11 x64 and a Kordon invite. |
 | Host a new room | [Host a server](#host-a-server) | A Cloudflare account and access to the Worker sources. |
 | Build or troubleshoot source | [Develop locally](#develop-locally) | Node.js 22 and npm; Windows MSVC/Rust tooling only for the desktop build. |
 
