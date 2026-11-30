@@ -287,96 +287,66 @@ pub(crate) fn downscale_rgba_into<'a>(
     Some((src_w, src_h, &raw[..expected_len]))
 }
 
-fn encode_i420_band(
-    w: usize,
-    stride: usize,
-    uv_w: usize,
-    rgba_band: &[u8],
-    y_band: &mut [u8],
-    u_band: &mut [u8],
-    v_band: &mut [u8],
-) {
-    let band_pairs = u_band.len() / uv_w;
-    for row_pair in 0..band_pairs {
-        let y0_idx = row_pair * 2;
-        let y1_idx = y0_idx + 1;
+fn encode_nv12_band(w: usize, stride: usize, rgba_band: &[u8], y_band: &mut [u8], uv_band: &mut [u8]) {
+    for row_pair in 0..(uv_band.len() / w) {
+        let (y0_idx, y1_idx) = (row_pair * 2, row_pair * 2 + 1);
         let r0 = &rgba_band[y0_idx * stride..y0_idx * stride + w * 4];
         let r1 = &rgba_band[y1_idx * stride..y1_idx * stride + w * 4];
         let (y_row0, y_row1) = y_band[y0_idx * w..(y1_idx + 1) * w].split_at_mut(w);
-        let u_row = &mut u_band[row_pair * uv_w..(row_pair + 1) * uv_w];
-        let v_row = &mut v_band[row_pair * uv_w..(row_pair + 1) * uv_w];
-        for (((c0, c1), (y0, y1)), (u_dst, v_dst)) in r0
-            .chunks_exact(8)
-            .zip(r1.chunks_exact(8))
-            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2)))
-            .zip(u_row.iter_mut().zip(v_row.iter_mut()))
+        let uv_row = &mut uv_band[row_pair * w..(row_pair + 1) * w];
+        for (((c0, c1), (y0, y1)), uv_dst) in r0.chunks_exact(8).zip(r1.chunks_exact(8))
+            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2))).zip(uv_row.chunks_exact_mut(2))
         {
-            let (r00, g00, b00, r01, g01, b01) = (
-                c0[0] as i32, c0[1] as i32, c0[2] as i32, c0[4] as i32, c0[5] as i32, c0[6] as i32,
-            );
-            let (r10, g10, b10, r11, g11, b11) = (
-                c1[0] as i32, c1[1] as i32, c1[2] as i32, c1[4] as i32, c1[5] as i32, c1[6] as i32,
-            );
+            let (r00, g00, b00, r01, g01, b01) = (c0[0] as i32, c0[1] as i32, c0[2] as i32, c0[4] as i32, c0[5] as i32, c0[6] as i32);
+            let (r10, g10, b10, r11, g11, b11) = (c1[0] as i32, c1[1] as i32, c1[2] as i32, c1[4] as i32, c1[5] as i32, c1[6] as i32);
             y0[0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
             y0[1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
             y1[0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
             y1[1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
             let (r_sum, g_sum, b_sum) = (r00 + r01 + r10 + r11, g00 + g01 + g10 + g11, b00 + b01 + b10 + b11);
-            *u_dst = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
-            *v_dst = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
+            uv_dst[0] = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
+            uv_dst[1] = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
         }
     }
 }
 
 /// Converts RGBA pixels into a binary WS packet:
-/// `[width: u32 LE, height: u32 LE, format: u32 LE (1 = I420), timestamp_us: u64 LE, Y..., U..., V...]`.
-/// Crops odd edge pixels by 1 so width and height are always even for I420.
-pub(crate) fn encode_rgba_to_i420_packet(
-    src_w: u32,
-    src_h: u32,
-    rgba: &[u8],
-    timestamp_us: u64,
-    out: &mut Vec<u8>,
+/// `[width: u32 LE, height: u32 LE, format: u32 LE (2 = NV12), timestamp_us: u64 LE, Y..., interleaved UV...]`.
+/// Crops odd edge pixels by 1 so width and height are always even for NV12.
+pub(crate) fn encode_rgba_to_nv12_packet(
+    src_w: u32, src_h: u32, rgba: &[u8], timestamp_us: u64, out: &mut Vec<u8>,
 ) -> bool {
-    let w = (src_w & !1) as usize;
-    let h = (src_h & !1) as usize;
-    if w < 2 || h < 2 {
-        return false;
-    }
+    let (w, h) = ((src_w & !1) as usize, (src_h & !1) as usize);
     let stride = (src_w as usize) * 4;
-    if rgba.len() < (src_h as usize) * stride {
+    if w < 2 || h < 2 || rgba.len() < (src_h as usize) * stride {
         return false;
     }
-    let y_size = w * h;
-    let (uv_w, uv_h) = (w / 2, h / 2);
-    let uv_size = uv_w * uv_h;
-    out.resize(20 + y_size + uv_size * 2, 0);
+    let (y_size, uv_h) = (w * h, h / 2);
+    out.resize(20 + y_size + w * uv_h, 0);
     out[0..4].copy_from_slice(&(w as u32).to_le_bytes());
     out[4..8].copy_from_slice(&(h as u32).to_le_bytes());
-    out[8..12].copy_from_slice(&1u32.to_le_bytes());
+    out[8..12].copy_from_slice(&2u32.to_le_bytes());
     out[12..20].copy_from_slice(&timestamp_us.to_le_bytes());
 
-    let (y_plane, uv_planes) = out[20..].split_at_mut(y_size);
-    let (u_plane, v_plane) = uv_planes.split_at_mut(uv_size);
+    let (y_plane, uv_plane) = out[20..].split_at_mut(y_size);
     let rgba_rows = &rgba[..h * stride];
     let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 6);
     if workers <= 1 || w * h < 65_536 || uv_h < workers {
-        encode_i420_band(w, stride, uv_w, rgba_rows, y_plane, u_plane, v_plane);
+        encode_nv12_band(w, stride, rgba_rows, y_plane, uv_plane);
     } else {
         let pairs_per_band = uv_h.div_ceil(workers).max(1);
         std::thread::scope(|s| {
-            let (mut rgba_r, mut y_r, mut u_r, mut v_r) = (rgba_rows, y_plane, u_plane, v_plane);
-            while !u_r.is_empty() {
-                let take = (u_r.len() / uv_w).min(pairs_per_band);
+            let (mut rgba_r, mut y_r, mut uv_r) = (rgba_rows, y_plane, uv_plane);
+            while !uv_r.is_empty() {
+                let take = (uv_r.len() / w).min(pairs_per_band);
                 let (rgba_b, rgba_n) = rgba_r.split_at(take * 2 * stride);
                 let (y_b, y_n) = y_r.split_at_mut(take * 2 * w);
-                let (u_b, u_n) = u_r.split_at_mut(take * uv_w);
-                let (v_b, v_n) = v_r.split_at_mut(take * uv_w);
-                (rgba_r, y_r, u_r, v_r) = (rgba_n, y_n, u_n, v_n);
-                if u_r.is_empty() {
-                    encode_i420_band(w, stride, uv_w, rgba_b, y_b, u_b, v_b);
+                let (uv_b, uv_n) = uv_r.split_at_mut(take * w);
+                (rgba_r, y_r, uv_r) = (rgba_n, y_n, uv_n);
+                if uv_r.is_empty() {
+                    encode_nv12_band(w, stride, rgba_b, y_b, uv_b);
                 } else {
-                    s.spawn(move || encode_i420_band(w, stride, uv_w, rgba_b, y_b, u_b, v_b));
+                    s.spawn(move || encode_nv12_band(w, stride, rgba_b, y_b, uv_b));
                 }
             }
         });
@@ -465,7 +435,7 @@ pub fn start_native_capture(
                     &mut resizer,
                     &mut resize_scratch,
                 ) {
-                    if encode_rgba_to_i420_packet(w, h, rgba_slice, timestamp_us, &mut packet_buf)
+                    if encode_rgba_to_nv12_packet(w, h, rgba_slice, timestamp_us, &mut packet_buf)
                         && transport.send_binary_frame(&packet_buf).is_err()
                     {
                         break;
@@ -524,20 +494,38 @@ mod tests {
     use super::*;
 
     #[test]
-    fn parallel_i420_matches_single_band_reference() {
+    fn single_band_nv12_encodes_header_y_and_interleaved_uv() {
+        let rgba: Vec<u8> = [[255u8, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]]
+            .into_iter().chain([[10, 20, 30, 255]; 4]).flatten().collect();
+        let mut pkt = Vec::new();
+        assert!(encode_rgba_to_nv12_packet(4, 2, &rgba, 99, &mut pkt));
+        assert_eq!(pkt.len(), 20 + (4 * 2 * 3) / 2);
+        assert_eq!(&pkt[0..12], &[4, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0]);
+        assert_eq!(u64::from_le_bytes(pkt[12..20].try_into().unwrap()), 99);
+        assert_eq!(&pkt[20..28], &[82, 144, 41, 235, 32, 32, 32, 32]);
+        let uv = |r: i32, g: i32, b: i32| [
+            (((-38 * r - 74 * g + 112 * b + 512) >> 10) + 128) as u8,
+            (((112 * r - 94 * g - 18 * b + 512) >> 10) + 128) as u8,
+        ];
+        assert_eq!(&pkt[28..30], &uv(275, 295, 60));
+        assert_eq!(&pkt[30..32], &uv(275, 295, 570));
+    }
+
+    #[test]
+    fn parallel_nv12_matches_single_band_reference() {
         let (src_w, src_h) = (513u32, 361u32);
         let rgba: Vec<u8> = (0..(src_w * src_h) as usize)
             .flat_map(|i| [(i * 3) as u8, (i * 5) as u8, (i * 7) as u8, 255])
             .collect();
         let mut parallel_pkt = Vec::new();
-        assert!(encode_rgba_to_i420_packet(src_w, src_h, &rgba, 42, &mut parallel_pkt));
+        assert!(encode_rgba_to_nv12_packet(src_w, src_h, &rgba, 42, &mut parallel_pkt));
         let (w, h) = ((src_w & !1) as usize, (src_h & !1) as usize);
-        let (uv_w, uv_h) = (w / 2, h / 2);
+        assert_eq!(parallel_pkt.len(), 20 + (w * h * 3) / 2);
+        assert_eq!(u32::from_le_bytes(parallel_pkt[8..12].try_into().unwrap()), 2);
         let mut ref_pkt = vec![0u8; parallel_pkt.len()];
         ref_pkt[..20].copy_from_slice(&parallel_pkt[..20]);
         let (y, uv) = ref_pkt[20..].split_at_mut(w * h);
-        let (u, v) = uv.split_at_mut(uv_w * uv_h);
-        encode_i420_band(w, src_w as usize * 4, uv_w, &rgba[..h * src_w as usize * 4], y, u, v);
+        encode_nv12_band(w, src_w as usize * 4, &rgba[..h * src_w as usize * 4], y, uv);
         assert_eq!(parallel_pkt, ref_pkt);
     }
 }

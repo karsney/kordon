@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { RefreshCw, Monitor, AppWindow, X } from "lucide-react";
+import { RefreshCw, Monitor, AppWindow, X, Zap } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type {
@@ -114,21 +114,23 @@ export function ScreenShareModal({
     }
   };
 
-  const handleStart = () => {
-    if (isTauriEnv && !selected) return;
+  const handleStart = (captureMode: "native" | "gpu" = "native") => {
+    if (captureMode === "native" && isTauriEnv && !selected) return;
     const res = RESOLUTIONS[preset];
     const autoBitrate = APP_CONFIG.stream.autoBitrateMbps[preset][fps];
+    const isGpu = captureMode === "gpu";
     const nextConfig: StreamConfig = {
-      sourceId: selected?.id ?? 0,
-      sourceKind: selected?.kind ?? "monitor",
-      sourceTitle: selected?.title ?? t("modals.screenShare.defaultScreen"),
-      sourcePid: selected?.pid ?? null,
+      sourceId: isGpu ? 0 : (selected?.id ?? 0),
+      sourceKind: isGpu ? "monitor" : (selected?.kind ?? "monitor"),
+      sourceTitle: isGpu ? t("modals.screenShare.defaultScreen") : (selected?.title ?? t("modals.screenShare.defaultScreen")),
+      sourcePid: isGpu ? null : (selected?.pid ?? null),
       shareAudio,
       preset,
       width: res.width,
       height: res.height,
       fps,
       bitrateMbps: autoBitrate,
+      captureMode,
     };
     onStartStream(nextConfig);
     onClose();
@@ -209,6 +211,15 @@ export function ScreenShareModal({
               {isStreaming ? t("modals.screenShare.titleStreaming") : t("modals.screenShare.title")}
             </DialogTitle>
             <div className="flex shrink-0 items-center gap-1">
+              <button
+                type="button"
+                onClick={() => handleStart("gpu")}
+                title={t("modals.screenShare.directGpuHint")}
+                className="flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#1e2024] px-2 text-[11px] font-medium text-[#dbdee1] transition-colors hover:border-white/[0.16] hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
+              >
+                <Zap className="h-3 w-3 text-kordon-red" />
+                {t("modals.screenShare.directGpu")}
+              </button>
               <button
                 type="button"
                 onClick={() => void loadSources()}
@@ -312,7 +323,7 @@ export function ScreenShareModal({
             </button>
             <button
               type="button"
-              onClick={handleStart}
+              onClick={() => handleStart("native")}
               disabled={isTauriEnv && !selected}
               className="h-8 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white transition-all hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
             >

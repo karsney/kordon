@@ -16,7 +16,7 @@ use windows_capture::settings::{
 };
 use windows_capture::window::Window as WgcWindow;
 
-use crate::capture::{downscale_rgba_into, encode_rgba_to_i420_packet, CaptureControl};
+use crate::capture::{downscale_rgba_into, encode_rgba_to_nv12_packet, CaptureControl};
 use crate::frame_transport::FrameTransportServer;
 use crate::hdr_tonemap::tonemap_rgba16f_to_rgba8_scaled;
 
@@ -241,7 +241,7 @@ fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
                 white_scale,
                 &mut tonemap_scratch,
             ) {
-                encode_rgba_to_i420_packet(w, h, &tonemap_scratch, frame.timestamp_us, &mut packet_buf)
+                encode_rgba_to_nv12_packet(w, h, &tonemap_scratch, frame.timestamp_us, &mut packet_buf)
             } else {
                 false
             }
@@ -254,7 +254,7 @@ fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
             &mut resizer,
             &mut resize_scratch,
         ) {
-            encode_rgba_to_i420_packet(w, h, rgba_slice, frame.timestamp_us, &mut packet_buf)
+            encode_rgba_to_nv12_packet(w, h, rgba_slice, frame.timestamp_us, &mut packet_buf)
         } else {
             false
         };

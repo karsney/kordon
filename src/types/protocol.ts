@@ -83,6 +83,7 @@ export interface StreamConfig {
   height: number;
   fps: 30 | 60;
   bitrateMbps: number;
+  captureMode?: "native" | "gpu";
 }
 
 export interface CaptureSource {

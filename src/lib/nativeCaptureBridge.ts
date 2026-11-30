@@ -20,6 +20,7 @@ export class NativeCaptureBridge {
   private nativeCanvasCtx: CanvasRenderingContext2D | null = null;
   private frameSocket: WebSocket | null = null;
   private lastVideoTimestampUs = -1;
+  private usingNativeCapture = false;
 
   private enqueueVideoFrame(frame: VideoFrame): void {
     if (!this.nativeWriter) {
@@ -74,7 +75,7 @@ export class NativeCaptureBridge {
     const payload = new Uint8Array(buffer, PACKET_HEADER_BYTES);
 
     if (
-      fmt === 1 &&
+      (fmt === 1 || fmt === 2) &&
       this.nativeWriter &&
       typeof VideoFrame !== "undefined" &&
       payload.byteLength === (width * height * 3) / 2
@@ -83,7 +84,7 @@ export class NativeCaptureBridge {
         return;
       }
       const frame = new VideoFrame(payload, {
-        format: "I420",
+        format: fmt === 2 ? "NV12" : "I420",
         codedWidth: width,
         codedHeight: height,
         timestamp: this.nextMonotonicTimestampUs(rawTsUs),
@@ -192,7 +193,8 @@ export class NativeCaptureBridge {
   ): Promise<MediaStream | null> {
     await this.stop();
 
-    if (isTauriEnv) {
+    if (isTauriEnv && config.captureMode !== "gpu") {
+      this.usingNativeCapture = true;
       const createdTracks: MediaStreamTrack[] = [];
       try {
         type TrackGenCtor = new (opts: {
@@ -300,12 +302,19 @@ export class NativeCaptureBridge {
     }
 
     try {
+      this.usingNativeCapture = false;
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getDisplayMedia) {
+        throw new Error("Display capture is unavailable in this environment");
+      }
+      const videoConstraints: MediaTrackConstraints = {
+        frameRate: { ideal: config.fps, max: config.fps },
+      };
+      if (config.width > 0 && config.height > 0) {
+        videoConstraints.width = { ideal: config.width, max: config.width };
+        videoConstraints.height = { ideal: config.height, max: config.height };
+      }
       const displayMedia = await navigator.mediaDevices.getDisplayMedia({
-        video: {
-          width: { ideal: config.width, max: config.width },
-          height: { ideal: config.height, max: config.height },
-          frameRate: { ideal: config.fps, max: config.fps },
-        },
+        video: videoConstraints,
         audio: config.shareAudio,
       });
 
@@ -325,14 +334,22 @@ export class NativeCaptureBridge {
       this.stream = displayMedia;
       this.setPaused(true);
       return this.stream;
-    } catch {
+    } catch (err) {
+      const name = err instanceof DOMException || err instanceof Error ? err.name : "";
+      if (name !== "AbortError" && name !== "NotAllowedError") {
+        onError(
+          t("errors.screenCaptureFailed", {
+            reason: err instanceof Error ? err.message : t("errors.unknownError"),
+          })
+        );
+      }
       return null;
     }
   }
 
   setPaused(paused: boolean): void {
     if (!this.stream) return;
-    if (isTauriEnv) {
+    if (isTauriEnv && this.usingNativeCapture) {
       void invoke("set_capture_paused", { paused }).catch(() => {});
       void invoke("set_audio_capture_paused", { paused }).catch(() => {});
     }
@@ -347,6 +364,7 @@ export class NativeCaptureBridge {
   async stop(): Promise<void> {
     this.closeFrameSocket();
     this.lastVideoTimestampUs = -1;
+    this.usingNativeCapture = false;
     if (isTauriEnv) {
       await invoke("stop_native_capture").catch(() => {});
       await invoke("stop_native_audio_capture").catch(() => {});
