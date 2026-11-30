@@ -84,7 +84,7 @@ export const common: TranslationDict["common"] = {
     joinServerTitle: "Sunucuya Katıl",
     inviteCodeLabel: "Davet kodu",
     inviteCodePlaceholder: "KRD-4F8A",
-    serverPinLabel: "Sunucu PIN'i (varsa)",
-    serverPinPlaceholder: "PIN (varsa)",
+    serverPinLabel: "Sunucu PIN",
+    serverPinPlaceholder: "İsteğe bağlı",
   },
 };

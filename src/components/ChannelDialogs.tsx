@@ -205,8 +205,12 @@ export function RenameChannelDialog({
           <div className="space-y-1.5">
             <div className="flex items-center justify-between gap-3">
               <label className="text-xs font-semibold text-[#b2b5be]">
-                {t("modals.channel.pinLabel")}{" "}
-                {channel?.hasPin ? `(${t("modals.channel.pinEnabled")})` : ""}
+                {t("modals.channel.pinLabel")}
+                {channel?.hasPin && (
+                  <span className="ml-1.5 font-normal text-[#828694]">
+                    · {t("modals.channel.pinEnabled")}
+                  </span>
+                )}
               </label>
               {channel?.hasPin && (
                 <button

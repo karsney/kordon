@@ -50,7 +50,7 @@ export const chat = {
     cancelReplyAria: "Cancel Reply",
   },
   text: {
-    edited: "(edited)",
+    edited: "edited",
   },
   reactions: {
     countTitleOne: "{count} reaction",

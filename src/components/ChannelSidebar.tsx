@@ -146,11 +146,10 @@ export function ChannelSidebar({
           <button
             type="button"
             onClick={() => void copyInvite()}
-            className={`${SERVER_MENU_ACTION_CLASS} h-auto min-h-12 py-2 text-left`}
+            className={SERVER_MENU_ACTION_CLASS}
           >
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span aria-live="polite">{copied ? t("voice.sidebar.inviteCopied") : t("voice.sidebar.copyInvite")}</span>
-              <span className="font-mono text-xs tracking-wide text-[#c7c9d2]">{room.inviteCode}</span>
+            <span aria-live="polite" className="truncate">
+              {copied ? t("voice.sidebar.inviteCopied") : t("voice.sidebar.copyInvite")}
             </span>
             {copied ? (
               <Check className="h-3.5 w-3.5 shrink-0" />

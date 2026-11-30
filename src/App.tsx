@@ -113,10 +113,10 @@ export default function App() {
   const titlebarContext = useMemo(() => {
     if (!session.room) return null;
     if (session.activeView.kind === "voice" && activeVoiceChannel) {
-      return `${session.room.name} — ${activeVoiceChannel.name}`;
+      return `${session.room.name} · ${activeVoiceChannel.name}`;
     }
     if (activeTextChannel) {
-      return `${session.room.name} — #${activeTextChannel.name}`;
+      return `${session.room.name} · #${activeTextChannel.name}`;
     }
     return session.room.name;
   }, [session.room, session.activeView.kind, activeVoiceChannel, activeTextChannel]);

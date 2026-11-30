@@ -52,7 +52,7 @@ export const chat: TranslationDict["chat"] = {
     cancelReplyAria: "Yanıtı İptal Et",
   },
   text: {
-    edited: "(düzenlendi)",
+    edited: "düzenlendi",
   },
   reactions: {
     countTitleOne: "{count} tepki",

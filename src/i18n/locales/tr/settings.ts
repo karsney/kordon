@@ -69,7 +69,7 @@ export const settings: TranslationDict["settings"] = {
     checkingUpdates: "Denetleniyor...",
     languageLabel: "Dil",
     languageDesc: "Arayüz dilini seç",
-    languageAuto: "Otomatik (Sistem)",
+    languageAuto: "Sistem Varsayılanı",
     autostartLabel: "Windows ile başlat",
     autostartDesc: "Bilgisayar açıldığında arka planda tepside başlat",
   },

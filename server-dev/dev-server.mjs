@@ -99,6 +99,13 @@ function normalizeRoom(room) {
 const INVITE_CODE_PATTERN = /^[A-Z0-9]{3}-[A-Z0-9]{4}$/;
 const INVITE_ALLOCATION_ATTEMPTS = 10;
 
+function sanitizePresence(raw) {
+  if (raw === "online" || raw === "idle" || raw === "dnd" || raw === "invisible") {
+    return raw;
+  }
+  return "online";
+}
+
 function generateInviteCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = crypto.randomBytes(4);
@@ -584,6 +591,7 @@ export function createKordonDevServer(options = {}) {
           clientId,
           nickname,
           avatarColor,
+          presenceStatus: sanitizePresence(msg.presenceStatus),
           channelId: restoredChannelId,
           muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : Boolean(pendingResume?.muted),
           deafened:
@@ -636,6 +644,15 @@ export function createKordonDevServer(options = {}) {
           peer.nickname = String(msg.nickname || peer.nickname).slice(0, 24);
           if (typeof msg.avatarColor === "string") {
             peer.avatarColor = msg.avatarColor.slice(0, 16);
+          }
+          broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
+          break;
+        case "presence-update":
+          if ("presenceStatus" in msg) {
+            peer.presenceStatus = sanitizePresence(msg.presenceStatus);
+          }
+          if ("activity" in msg) {
+            peer.activity = msg.activity && typeof msg.activity === "object" ? msg.activity : null;
           }
           broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
           break;

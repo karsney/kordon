@@ -1,6 +1,7 @@
-import { Crown, HeadphoneOff, MicOff, Shield } from "lucide-react";
+import { HeadphoneOff, MicOff } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
+import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
 
@@ -78,10 +79,8 @@ export function ChannelMemberItem({
             className="pointer-events-none"
           />
           <span className="truncate">{member.nickname}</span>
-          {member.isOwner && <Crown className="h-3 w-3 shrink-0 text-[#f0b232]" />}
-          {!member.isOwner && member.role === "admin" && (
-            <Shield className="h-3 w-3 shrink-0 text-kordon-red" />
-          )}
+          {(member.isOwner || member.role === "owner") && <RoleBadgeIcon role="owner" />}
+          {!member.isOwner && member.role === "admin" && <RoleBadgeIcon role="admin" />}
         </div>
 
         <div className="flex shrink-0 items-center gap-1 text-[#828694]">

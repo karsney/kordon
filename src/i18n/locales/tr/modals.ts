@@ -34,7 +34,7 @@ export const modals: TranslationDict["modals"] = {
     tabs: {
       general: "Genel",
       security: "Güvenlik ve Davet",
-      roles: "Roller ({count})",
+      roles: "Roller · {count}",
     },
     iconHint: "Sunucu simgesini değiştir veya kırp",
     changeIcon: "Görsel değiştir",
@@ -80,7 +80,7 @@ export const modals: TranslationDict["modals"] = {
     pinEnabled: "açık",
     keepPin: "Kilit kalsın",
     removePin: "PIN'i kaldır",
-    pinPlaceholder: "4 haneli PIN (isteğe bağlı)",
+    pinPlaceholder: "4 haneli PIN, isteğe bağlı",
     pinChangePlaceholder: "Değiştirmek için yeni 4 haneli PIN",
     pinInvalid: "PIN tam 4 rakam olmalı.",
     pinCreateHint: "Boş bırakırsan kanal şifresiz açılır.",
@@ -88,13 +88,13 @@ export const modals: TranslationDict["modals"] = {
   },
   serverPin: {
     title: "Sunucu PIN'i",
-    titleWithRoom: "{room} — PIN gerekli",
+    titleWithRoom: "{room} · PIN gerekli",
     description: "Bu sunucuya ilk kez katılırken PIN istenir.",
     placeholder: "PIN kodunu gir",
   },
   channelPin: {
     title: "Kanal PIN'i",
-    titleWithChannel: "{channel} — Kilitli kanal",
+    titleWithChannel: "{channel} · Kilitli kanal",
     description:
       "PIN'i bir kez girdikten sonra bu kanala tekrar girmeden erişebilirsin.",
     placeholder: "Kanal PIN kodu",
@@ -131,8 +131,8 @@ export const modals: TranslationDict["modals"] = {
     mutedSuffix: ", bildirimler kapalı",
     unreadMentionsSuffixOne: ", {count} okunmamış etiket",
     unreadMentionsSuffixOther: ", {count} okunmamış etiket",
-    tooltipWithUnreadOne: "{room} — {count} okunmamış etiket",
-    tooltipWithUnreadOther: "{room} — {count} okunmamış etiket",
+    tooltipWithUnreadOne: "{room} · {count} okunmamış etiket",
+    tooltipWithUnreadOther: "{room} · {count} okunmamış etiket",
   },
   deleteChannel: {
     title: "Kanalı sil",

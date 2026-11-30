@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { Crown, ImagePlus, KeyRound, RefreshCw, Shield } from "lucide-react";
+import { ImagePlus, KeyRound, RefreshCw } from "lucide-react";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
+import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { UserAvatar } from "./UserAvatar";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { ConfirmActions } from "./ui/confirm-actions";
@@ -49,7 +50,7 @@ export function ServerSettingsModal({
   const combinedMembers = [
     ...room.peers.map((p) => ({
       clientId: p.clientId, nickname: p.nickname, avatarColor: p.avatarColor, avatarUrl: p.avatarUrl,
-      role: (p.role ?? (p.isOwner ? "owner" : "member")) as RoleId, online: true,
+      role: (p.role ?? (p.isOwner ? "owner" : "member")) as RoleId, online: p.presenceStatus !== "invisible",
     })),
     ...(room.members || [])
       .filter((m) => !room.peers.some((p) => p.clientId === m.clientId))
@@ -146,7 +147,7 @@ export function ServerSettingsModal({
                 <span>
                   {t("modals.serverSettings.pinTitle")}{" "}
                   <span className="text-xs font-normal text-[#828694]">
-                    ({room.hasPin ? t("modals.serverSettings.pinEnabled") : t("modals.serverSettings.pinDisabled")})
+                    · {room.hasPin ? t("modals.serverSettings.pinEnabled") : t("modals.serverSettings.pinDisabled")}
                   </span>
                 </span>
               </div>
@@ -241,8 +242,7 @@ export function ServerSettingsModal({
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="truncate text-sm font-medium text-[#f4f4f6]">{m.nickname}</span>
-                      {m.role === "owner" && <Crown className="h-3.5 w-3.5 text-[#f0b232]" />}
-                      {m.role === "admin" && <Shield className="h-3.5 w-3.5 text-kordon-red" />}
+                      {(m.role === "owner" || m.role === "admin") && <RoleBadgeIcon role={m.role} />}
                     </div>
                     <div className="text-[11px] text-[#828694]">
                       {t(`modals.serverSettings.roles.${m.role}`)} •{" "}

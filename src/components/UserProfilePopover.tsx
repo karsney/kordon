@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
-import { Crown, Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, UserX, Volume2, X } from "lucide-react";
+import { Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, UserX, Volume2, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
 import { formatElapsedMinutes, formatGameActivityDetail } from "../hooks/useGameActivity";
+import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { PRESENCE_META, UserAvatar } from "./UserAvatar";
 import { Dialog, DialogContent } from "./ui/dialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -103,9 +104,8 @@ export function UserProfilePopover({
               <span className="truncate text-base font-bold text-[#f2f3f5]">
                 {peer.nickname}
               </span>
-              {peer.isOwner && (
-                <Crown className="h-3.5 w-3.5 shrink-0 text-[#f0b232]" />
-              )}
+              {(peer.isOwner || peer.role === "owner") && <RoleBadgeIcon role="owner" />}
+              {!peer.isOwner && peer.role === "admin" && <RoleBadgeIcon role="admin" />}
             </div>
 
             {!offline && voiceChannelName && (
@@ -134,7 +134,7 @@ export function UserProfilePopover({
             )}
 
             <div className="mt-1.5 text-[11px] text-[#80848e]">
-              {offline
+              {offline || (!isSelf && peer.presenceStatus === "invisible")
                 ? (statusLabel ?? t("common.presence.offline"))
                 : t(PRESENCE_META[peer.presenceStatus ?? "online"].labelKey)}
             </div>

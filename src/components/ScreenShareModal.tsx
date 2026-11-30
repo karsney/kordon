@@ -31,6 +31,11 @@ const isTauriEnv =
 
 const RESOLUTIONS = APP_CONFIG.stream.presets;
 
+function formatSourceTitle(title: string): string {
+  const cleaned = title.replace(/\s*\(\d+\s*[x\u00d7]\s*\d+\)\s*$/i, "").trim();
+  return cleaned || title;
+}
+
 export function ScreenShareModal({
   open,
   isStreaming = false,
@@ -132,50 +137,51 @@ export function ScreenShareModal({
   const renderGrid = (items: CaptureSource[]) => {
     if (loading && items.length === 0) {
       return (
-        <div className="flex h-48 items-center justify-center text-sm text-[#80848e]">
+        <div className="flex h-36 items-center justify-center text-sm text-[#80848e]">
           {t("modals.screenShare.loading")}
         </div>
       );
     }
     if (items.length === 0) {
       return (
-        <div className="flex h-48 items-center justify-center text-sm text-[#80848e]">
+        <div className="flex h-36 items-center justify-center text-sm text-[#80848e]">
           {t("modals.screenShare.noSources")}
         </div>
       );
     }
 
     return (
-      <div className="grid max-h-[300px] grid-cols-2 gap-3 overflow-y-auto pr-1">
+      <div className="grid max-h-[268px] grid-cols-2 gap-2.5 overflow-y-auto pr-1">
         {items.map((src) => {
           const isSelected =
             selected?.id === src.id && selected?.kind === src.kind;
+          const displayTitle = formatSourceTitle(src.title);
           return (
             <button
               key={`${src.kind}-${src.id}`}
               type="button"
               onClick={() => setSelected(src)}
-              className={`flex flex-col overflow-hidden rounded-lg border text-left transition-all ${
+              className={`group flex flex-col overflow-hidden rounded-lg border text-left transition-all ${
                 isSelected
-                  ? "border-kordon-red bg-kordon-red/15 ring-1 ring-kordon-red"
-                  : "border-[#2c2e33] bg-[#18191c] hover:border-[#4e5058]"
+                  ? "border-kordon-red bg-kordon-red/12 ring-1 ring-kordon-red"
+                  : "border-[#2c2e33] bg-[#18191c] hover:border-[#4e5058] hover:bg-[#1e2024]"
               }`}
             >
-              <div className="flex h-[124px] w-full shrink-0 items-center justify-center overflow-hidden bg-[#111214]">
+              <div className="flex h-24 w-full shrink-0 items-center justify-center overflow-hidden bg-[#111214]">
                 {src.thumbnailDataUrl && (
                   <img
                     src={src.thumbnailDataUrl}
-                    alt={src.title}
+                    alt={displayTitle}
                     className="max-h-full max-w-full object-contain"
                   />
                 )}
               </div>
-              <div className="border-t border-[#2c2e33]/70 px-2.5 py-2">
+              <div className="border-t border-[#2c2e33]/70 px-2.5 py-1.5">
                 <div className="truncate text-xs font-semibold text-[#f2f3f5]">
-                  {src.title}
+                  {displayTitle}
                 </div>
-                <div className="truncate text-[11px] text-[#80848e]">
-                  {src.width}x{src.height}
+                <div className="truncate text-[11px] tabular-nums text-[#80848e]">
+                  {src.width}×{src.height}
                 </div>
               </div>
             </button>
@@ -192,35 +198,35 @@ export function ScreenShareModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-2xl" hideClose>
-        <DialogHeader>
+      <DialogContent className="flex max-w-[540px] flex-col gap-3 p-4" hideClose>
+        <DialogHeader className="mb-0">
           <div className="flex items-center justify-between gap-3">
-            <DialogTitle className="min-w-0 truncate">
+            <DialogTitle className="min-w-0 truncate text-base">
               {isStreaming ? t("modals.screenShare.titleStreaming") : t("modals.screenShare.title")}
             </DialogTitle>
             <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 onClick={() => void loadSources()}
-                className="flex h-8 w-8 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
                 aria-label={t("modals.screenShare.refreshAria")}
               >
                 <RefreshCw
-                  className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+                  className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`}
                 />
               </button>
               <DialogClose
-                className="flex h-8 w-8 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
                 aria-label={t("common.actions.close")}
               >
-                <X className="h-4 w-4" />
+                <X className="h-3.5 w-3.5" />
               </DialogClose>
             </div>
           </div>
         </DialogHeader>
 
         <Tabs value={tab} onValueChange={handleTabChange} className="w-full">
-          <TabsList className="mb-3 grid w-full grid-cols-2">
+          <TabsList className="mb-2.5 grid w-full grid-cols-2">
             <TabsTrigger value="windows">
               <AppWindow className="mr-1.5 inline h-3.5 w-3.5" />
               {t("modals.screenShare.appsTab")}
@@ -235,22 +241,22 @@ export function ScreenShareModal({
           <TabsContent value="monitors">{renderGrid(monitors)}</TabsContent>
         </Tabs>
 
-        <div className="mt-4 grid gap-3 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
-          <div>
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[#2c2e33] bg-[#18191c] px-3 py-2">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium text-[#949ba4]">
               {t("modals.screenShare.resolution")}
-            </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            </span>
+            <div className="inline-flex items-center rounded-md border border-[#2c2e33] bg-[#111214] p-0.5">
               {(Object.keys(RESOLUTIONS) as StreamPresetId[]).map((id) => (
                 <button
                   key={id}
                   type="button"
                   aria-pressed={preset === id}
                   onClick={() => setPreset(id)}
-                  className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                  className={`h-7 rounded px-2.5 text-xs font-medium transition-colors ${
                     preset === id
                       ? "bg-kordon-red text-white"
-                      : "bg-[#232428] text-[#b5bac1] hover:bg-[#313338] hover:text-white"
+                      : "text-[#b5bac1] hover:text-white"
                   }`}
                 >
                   {id === "source" ? t("modals.screenShare.presetSource") : RESOLUTIONS[id].label}
@@ -259,21 +265,21 @@ export function ScreenShareModal({
             </div>
           </div>
 
-          <div>
-            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-medium text-[#949ba4]">
               {t("modals.screenShare.frameRate")}
-            </div>
-            <div className="grid grid-cols-2 gap-1.5">
+            </span>
+            <div className="inline-flex items-center rounded-md border border-[#2c2e33] bg-[#111214] p-0.5">
               {APP_CONFIG.stream.fpsOptions.map((val) => (
                 <button
                   key={val}
                   type="button"
                   aria-pressed={fps === val}
                   onClick={() => setFps(val)}
-                  className={`h-8 rounded-md text-xs font-medium transition-colors ${
+                  className={`h-7 rounded px-2.5 text-xs font-medium transition-colors ${
                     fps === val
                       ? "bg-kordon-red text-white"
-                      : "bg-[#232428] text-[#b5bac1] hover:bg-[#313338] hover:text-white"
+                      : "text-[#b5bac1] hover:text-white"
                   }`}
                 >
                   {t("modals.screenShare.fpsOption", { fps: val })}
@@ -283,8 +289,8 @@ export function ScreenShareModal({
           </div>
         </div>
 
-        <div className="mt-4 flex items-center justify-between">
-          <label className="flex items-center gap-2.5 text-xs font-medium text-[#dbdee1]">
+        <div className="flex items-center justify-between gap-3 pt-0.5">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[#dbdee1]">
             <Switch
               checked={shareAudio}
               onCheckedChange={setShareAudio}
@@ -292,11 +298,11 @@ export function ScreenShareModal({
             {audioLabel}
           </label>
 
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onClose}
-              className="rounded-md px-4 py-2 text-sm text-[#b5bac1] hover:text-white"
+              className="h-8 rounded-md px-3 text-xs font-medium text-[#b5bac1] transition-colors hover:bg-[#313338] hover:text-white"
             >
               {t("common.actions.cancel")}
             </button>
@@ -304,7 +310,7 @@ export function ScreenShareModal({
               type="button"
               onClick={handleStart}
               disabled={isTauriEnv && !selected}
-              className="rounded-md bg-kordon-red px-5 py-2 text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
+              className="h-8 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white transition-all hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
             >
               {isStreaming ? t("modals.screenShare.updateStream") : t("modals.screenShare.startStream")}
             </button>

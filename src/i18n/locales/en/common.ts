@@ -82,7 +82,7 @@ export const common = {
     joinServerTitle: "Join Server",
     inviteCodeLabel: "Invite code",
     inviteCodePlaceholder: "KRD-4F8A",
-    serverPinLabel: "Server PIN (optional)",
-    serverPinPlaceholder: "PIN (optional)",
+    serverPinLabel: "Server PIN",
+    serverPinPlaceholder: "Optional",
   },
 } as const;

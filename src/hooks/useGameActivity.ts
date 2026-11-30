@@ -47,6 +47,14 @@ export function formatGameActivityDetail(
     tailLabel = translateFn("voice.gameActivity.endedScore", {
       score: rawTail.slice(0, -" (Bitti)".length),
     });
+  } else if (rawTail.endsWith(" · Ended")) {
+    tailLabel = translateFn("voice.gameActivity.endedScore", {
+      score: rawTail.slice(0, -" · Ended".length),
+    });
+  } else if (rawTail.endsWith(" · Bitti")) {
+    tailLabel = translateFn("voice.gameActivity.endedScore", {
+      score: rawTail.slice(0, -" · Bitti".length),
+    });
   }
   return `${modeLabel} • ${mapLabel} • ${tailLabel}`;
 }

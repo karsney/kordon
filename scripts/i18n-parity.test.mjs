@@ -183,6 +183,19 @@ test("runtime helpers resolveLocale, getDateLocale, and plural work via registry
   );
 });
 
+test("no registered locale value contains em-dash or en-dash", () => {
+  const forbidden = /[\u2014\u2013]/;
+  const hits = [];
+  for (const { entry, keys } of flatLocales) {
+    for (const [key, value] of keys) {
+      if (typeof value === "string" && forbidden.test(value)) {
+        hits.push(`${entry.code}.${key}: ${value}`);
+      }
+    }
+  }
+  assert.deepEqual(hits, [], `Disallowed dash characters found:\n  ${hits.join("\n  ")}`);
+});
+
 const failed = results.filter((r) => !r.ok).length;
 console.log(
   `\nI18N PARITY (${SUPPORTED_LOCALES.length} locales, ${baseKeys.size} keys) ${results.length - failed}/${results.length} PASS`

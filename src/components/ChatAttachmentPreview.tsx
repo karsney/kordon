@@ -82,7 +82,8 @@ export function MessageAttachments({
               className="flex items-center gap-1 text-xs text-[#00a8fc] hover:underline"
             >
               <Download className="h-3.5 w-3.5" />
-              {attachment.name} ({formatBytes(attachment.size)})
+              <span>{attachment.name}</span>
+              <span className="text-[#80848e]">· {formatBytes(attachment.size)}</span>
             </button>
           </div>
         ) : (
@@ -136,7 +137,7 @@ export function PendingAttachmentBar({
           <FileText className="h-4 w-4 text-kordon-red" />
           <span className="truncate">{pendingAttachment?.name}</span>
           <span className="text-xs text-[#80848e]">
-            ({formatBytes(pendingAttachment?.size || 0)})
+            · {formatBytes(pendingAttachment?.size || 0)}
           </span>
         </div>
       )}

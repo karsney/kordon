@@ -1,8 +1,9 @@
-import { Crown, Gamepad2, HeadphoneOff, MicOff, Shield, Users } from "lucide-react";
+import { Gamepad2, HeadphoneOff, MicOff, Users } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import type { ChannelInfo, PeerState, RoomMember } from "../types/protocol";
 import { formatElapsedMinutes, formatGameActivityDetail } from "../hooks/useGameActivity";
 import { useI18n } from "../i18n";
+import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { UserProfilePopover } from "./UserProfilePopover";
 import { UserAvatar } from "./UserAvatar";
 
@@ -41,17 +42,17 @@ export function MemberListSidebar({
     );
 
   const onlinePeers = sortPeers(
-    peers.filter((p) => p.clientId === you?.clientId || p.presenceStatus !== "invisible")
+    peers.filter((p) => p.presenceStatus !== "invisible")
   );
   const onlineIds = new Set(onlinePeers.map((p) => p.clientId));
-  const invisibleRemotePeers = peers.filter(
-    (p) => p.clientId !== you?.clientId && p.presenceStatus === "invisible"
+  const invisiblePeers = peers.filter(
+    (p) => p.presenceStatus === "invisible"
   );
 
   const offlineMembers: PeerState[] = sortPeers([
-    ...invisibleRemotePeers.map((p) => ({ ...p, channelId: null, streaming: false })),
+    ...invisiblePeers.map((p) => ({ ...p, channelId: null, streaming: false })),
     ...members
-      .filter((m) => !onlineIds.has(m.clientId) && !invisibleRemotePeers.some((p) => p.clientId === m.clientId))
+      .filter((m) => !onlineIds.has(m.clientId) && !invisiblePeers.some((p) => p.clientId === m.clientId))
       .map((m) => ({
         clientId: m.clientId,
         nickname: m.nickname,
@@ -108,8 +109,8 @@ export function MemberListSidebar({
             <div className="min-w-0">
               <div className="flex items-center gap-1">
                 <span className="truncate text-[13px] font-medium">{peer.nickname}</span>
-                {peer.isOwner && <Crown className="h-3 w-3 shrink-0 text-[#f0b232]" />}
-                {!peer.isOwner && peer.role === "admin" && <Shield className="h-3 w-3 shrink-0 text-kordon-red" />}
+                {(peer.isOwner || peer.role === "owner") && <RoleBadgeIcon role="owner" />}
+                {!peer.isOwner && peer.role === "admin" && <RoleBadgeIcon role="admin" />}
               </div>
               {!offline && peer.activity ? (
                 <div className="flex items-center gap-1 truncate text-[11px] text-[#949ba4]">

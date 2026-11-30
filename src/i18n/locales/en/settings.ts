@@ -67,7 +67,7 @@ export const settings = {
     checkingUpdates: "Checking...",
     languageLabel: "Language",
     languageDesc: "Select display language",
-    languageAuto: "Auto (System)",
+    languageAuto: "System Default",
     autostartLabel: "Start with Windows",
     autostartDesc: "Launch minimized to system tray on startup",
   },
