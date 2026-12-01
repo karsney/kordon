@@ -220,10 +220,11 @@ function syncVoiceTimers(room: PersistedRoom, peers: Iterable<PeerState>): boole
 }
 
 function defaultChannels(locale?: unknown): ChannelInfo[] {
-  const isEnglish = typeof locale === "string" && locale.toLowerCase().startsWith("en");
+  const isTurkish =
+    typeof locale !== "string" || !locale.trim() || locale.toLowerCase().startsWith("tr");
   return [
-    { id: "txt-genel", name: isEnglish ? "general" : "genel", kind: "text", order: 0 },
-    { id: "vc-genel", name: isEnglish ? "General" : "Genel", kind: "voice", order: 1 },
+    { id: "txt-genel", name: isTurkish ? "genel" : "general", kind: "text", order: 0 },
+    { id: "vc-genel", name: isTurkish ? "Genel" : "General", kind: "voice", order: 1 },
   ];
 }
 
