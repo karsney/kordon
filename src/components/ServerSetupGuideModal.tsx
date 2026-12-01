@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ExternalLink, LoaderCircle } from "lucide-react";
+import { ExternalLink, Eye, EyeOff, LoaderCircle } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n, type TranslationKey } from "../i18n";
 import { parseSetupServerUrl, probeSetupServer } from "../lib/serverSetup";
@@ -23,12 +23,12 @@ type ProbeErrorState = Extract<ProbeState, "invalid" | "unreachable" | "incompat
 type ReadyState = { url: string; kind: "deployed" | "updated" | "verified" };
 
 const isTauriEnv = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-const CARD_CLASS = "space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5";
-const TAB_BODY_CLASS = "mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 text-xs text-[#b5bac1]";
+const CARD_CLASS = "space-y-2 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3";
+const TAB_BODY_CLASS = "mt-2.5 min-h-0 flex-1 space-y-2.5 overflow-y-auto text-xs text-[#b5bac1]";
 const INPUT_CLASS =
-  "h-10 rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-[#f2f3f5] outline-none focus:border-kordon-red";
+  "h-9 rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-[#f2f3f5] outline-none focus:border-kordon-red";
 const RED_BTN_CLASS =
-  "flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white transition-colors hover:bg-[#a51919] disabled:opacity-50";
+  "flex h-9 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white transition-colors hover:bg-[#a51919] disabled:opacity-50";
 
 function mapDeployErrorKey(err: unknown): TranslationKey {
   const code = String(err ?? "").trim();
@@ -49,6 +49,7 @@ export function ServerSetupGuideModal({
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<SetupTab>("auto");
   const [apiToken, setApiToken] = useState("");
+  const [showToken, setShowToken] = useState(false);
   const [deploying, setDeploying] = useState(false);
   const [deployErrorKey, setDeployErrorKey] = useState<TranslationKey | null>(null);
   const [rawUrl, setRawUrl] = useState(currentServerUrl);
@@ -65,6 +66,7 @@ export function ServerSetupGuideModal({
     if (open && !wasOpenRef.current) {
       setActiveTab("auto");
       setApiToken("");
+      setShowToken(false);
       setDeploying(false);
       setDeployErrorKey(null);
       setRawUrl(initialUrlRef.current);
@@ -75,6 +77,7 @@ export function ServerSetupGuideModal({
       checking.current?.abort();
       deployAttempt.current += 1;
       setApiToken("");
+      setShowToken(false);
     }
     wasOpenRef.current = open;
   }, [open]);
@@ -108,6 +111,7 @@ export function ServerSetupGuideModal({
       const result = await invoke<CfDeployResult>("deploy_cloudflare_worker", { apiToken: token });
       if (attempt !== deployAttempt.current) return;
       setApiToken("");
+      setShowToken(false);
       const normalizedUrl = parseSetupServerUrl(result.server_url) || result.server_url;
       onSaveServerUrl(normalizedUrl);
       setRawUrl(normalizedUrl);
@@ -208,9 +212,9 @@ export function ServerSetupGuideModal({
     );
 
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) { setApiToken(""); onClose(); } }}>
-      <DialogContent className="kordon-setup-entrance flex h-[min(90dvh,560px)] w-[min(92vw,520px)] max-w-[520px] flex-col overflow-hidden">
-        <DialogHeader className="mb-3 shrink-0 pr-8">
+    <Dialog open={open} onOpenChange={(v) => { if (!v) { setApiToken(""); setShowToken(false); onClose(); } }}>
+      <DialogContent className="kordon-setup-entrance flex h-[min(92dvh,640px)] w-[min(92vw,520px)] max-w-[520px] flex-col overflow-hidden p-4 sm:p-5">
+        <DialogHeader className="mb-2.5 shrink-0 pr-8">
           <DialogTitle>{t("modals.serverSetup.title")}</DialogTitle>
           <DialogDescription>{t("modals.serverSetup.description")}</DialogDescription>
         </DialogHeader>
@@ -236,7 +240,7 @@ export function ServerSetupGuideModal({
                   >
                     {t("modals.serverSetup.getCloudflareToken")} <ExternalLink aria-hidden="true" className="h-4 w-4" />
                   </button>
-                  <ol className="space-y-1 text-xs leading-relaxed text-[#b5bac1]">
+                  <ol className="space-y-1 text-xs leading-snug text-[#b5bac1]">
                     <li>{t("modals.serverSetup.autoStep1Line1")}</li>
                     <li>{t("modals.serverSetup.autoStep1Line2")}</li>
                     <li>{t("modals.serverSetup.autoStep1Line3")}</li>
@@ -250,19 +254,31 @@ export function ServerSetupGuideModal({
                       {t("modals.serverSetup.autoStep2Title")}
                     </label>
                   </div>
-                  <input
-                    id="setup-cf-token"
-                    type="password"
-                    value={apiToken}
-                    onChange={(e) => { setApiToken(e.target.value); if (deployErrorKey) setDeployErrorKey(null); }}
-                    autoComplete="off"
-                    spellCheck={false}
-                    disabled={deploying}
-                    aria-invalid={Boolean(deployErrorKey)}
-                    aria-describedby={deployErrorKey ? "setup-deploy-error" : undefined}
-                    placeholder={t("modals.serverSetup.tokenPlaceholder")}
-                    className={`w-full text-xs disabled:opacity-60 ${INPUT_CLASS}`}
-                  />
+                  <div className="relative">
+                    <input
+                      id="setup-cf-token"
+                      type={showToken ? "text" : "password"}
+                      value={apiToken}
+                      onChange={(e) => { setApiToken(e.target.value); if (deployErrorKey) setDeployErrorKey(null); }}
+                      autoComplete="off"
+                      spellCheck={false}
+                      disabled={deploying}
+                      aria-invalid={Boolean(deployErrorKey)}
+                      aria-describedby={deployErrorKey ? "setup-deploy-error" : undefined}
+                      placeholder={t("modals.serverSetup.tokenPlaceholder")}
+                      className={`w-full pr-10 text-xs disabled:opacity-60 ${INPUT_CLASS}`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowToken((v) => !v)}
+                      disabled={deploying}
+                      aria-label={showToken ? t("modals.serverSetup.hideToken") : t("modals.serverSetup.showToken")}
+                      aria-pressed={showToken}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#949ba4] transition-colors hover:text-[#f2f3f5] disabled:opacity-50"
+                    >
+                      {showToken ? <EyeOff aria-hidden="true" className="h-4 w-4" /> : <Eye aria-hidden="true" className="h-4 w-4" />}
+                    </button>
+                  </div>
                   <p className="text-[11px] text-[#949ba4]">
                     {t("modals.serverSetup.tokenPrivacyHint")}
                   </p>
@@ -304,7 +320,7 @@ export function ServerSetupGuideModal({
                   <button
                     type="submit"
                     disabled={probeState === "checking"}
-                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#35373e] disabled:opacity-50"
+                    className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#35373e] disabled:opacity-50"
                   >
                     {probeState === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
                     {probeState === "checking" ? t("modals.serverSetup.testingConnection") : t("modals.serverSetup.testConnection")}

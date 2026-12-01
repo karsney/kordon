@@ -69,10 +69,11 @@ function syncVoiceTimers(room, roomMap) {
   return changed;
 }
 
-function defaultChannels() {
+function defaultChannels(locale) {
+  const isEnglish = typeof locale === "string" && locale.toLowerCase().startsWith("en");
   return [
-    { id: "txt-genel", name: "genel", kind: "text", order: 0 },
-    { id: "vc-genel", name: "Genel", kind: "voice", order: 1 },
+    { id: "txt-genel", name: isEnglish ? "general" : "genel", kind: "text", order: 0 },
+    { id: "vc-genel", name: isEnglish ? "General" : "Genel", kind: "voice", order: 1 },
   ];
 }
 
@@ -676,7 +677,7 @@ export function createKordonDevServer(options = {}) {
             name: String(msg.roomName || "Sunucu").slice(0, 32),
             inviteCode,
             ownerId: clientId,
-            channels: defaultChannels(),
+            channels: defaultChannels(msg.locale),
             messages: [],
           };
           state.rooms[roomId] = room;

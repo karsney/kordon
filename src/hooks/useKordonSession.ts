@@ -439,7 +439,7 @@ export function useKordonSession() {
     createRoom: (roomName: string, overrideServerUrl?: string) => {
       if (!profile) return;
       restorePreviousRoomRef.current = Boolean(roomRef.current);
-      connectWithProfile(profile, { action: "create", roomName }, overrideServerUrl);
+      connectWithProfile(profile, { action: "create", roomName, locale: sessionLocale }, overrideServerUrl);
     },
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);

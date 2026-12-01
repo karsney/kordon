@@ -1508,6 +1508,58 @@ try {
     }
   }
 
+  // --- Locale-aware default channels (en -> general/General, tr -> genel/Genel) ---
+  {
+    const localeDataFile = path.join(os.tmpdir(), `kordon-smoke-locale-${Date.now()}.json`);
+    const localeServer = createKordonDevServer({ dataFile: localeDataFile });
+    await new Promise((res) => localeServer.listen(0, "127.0.0.1", res));
+    const localeAddr = localeServer.address();
+    const localePort = typeof localeAddr === "object" && localeAddr ? localeAddr.port : 8787;
+    const localeUrl = `ws://127.0.0.1:${localePort}/ws`;
+    try {
+      const enOwner = await connectClient(localeUrl);
+      enOwner.send({
+        type: "hello",
+        clientId: "locale-en-owner",
+        nickname: "EnOwner",
+        action: "create",
+        roomName: "English Room",
+        locale: "en",
+      });
+      const enSnap = await enOwner.nextOfType("room-snapshot");
+      assert.deepEqual(
+        enSnap.snapshot.channels.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
+        [
+          { id: "txt-genel", name: "general", kind: "text" },
+          { id: "vc-genel", name: "General", kind: "voice" },
+        ]
+      );
+      enOwner.close();
+
+      const trOwner = await connectClient(localeUrl);
+      trOwner.send({
+        type: "hello",
+        clientId: "locale-tr-owner",
+        nickname: "TrOwner",
+        action: "create",
+        roomName: "Turkce Oda",
+        locale: "tr",
+      });
+      const trSnap = await trOwner.nextOfType("room-snapshot");
+      assert.deepEqual(
+        trSnap.snapshot.channels.map((c) => ({ id: c.id, name: c.name, kind: c.kind })),
+        [
+          { id: "txt-genel", name: "genel", kind: "text" },
+          { id: "vc-genel", name: "Genel", kind: "voice" },
+        ]
+      );
+      trOwner.close();
+    } finally {
+      localeServer.close();
+      if (fs.existsSync(localeDataFile)) fs.unlinkSync(localeDataFile);
+    }
+  }
+
   console.log("ALL SMOKE TESTS PASSED");
 } finally {
   server.close();

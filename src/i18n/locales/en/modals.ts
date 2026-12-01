@@ -9,10 +9,12 @@ export const modals = {
     autoStep1Title: "Get your Cloudflare token",
     getCloudflareToken: "Get Cloudflare Token",
     autoStep1Line1: "1. Sign in to Cloudflare, click Create Token, select Edit Cloudflare Workers, and enter a name in Token name.",
-    autoStep1Line2: "2. Click Continue to summary. Under Edit Zone policy choose All zones, under Edit Account policy choose All accounts, then click Continue to summary and Create Token.",
+    autoStep1Line2: "2. Click Continue to summary. Under Edit Zone policy select All zones and click Continue to summary again, then under Edit Account policy select All accounts and complete Continue to summary and Create Token.",
     autoStep1Line3: "3. Copy the generated token and paste it below.",
     autoStep2Title: "Paste token and deploy",
     tokenPlaceholder: "Paste your Cloudflare API token",
+    showToken: "Show token",
+    hideToken: "Hide token",
     tokenPrivacyHint:
       "Used once in memory to deploy your server and never saved.",
     deployServerAuto: "Deploy Server Automatically",

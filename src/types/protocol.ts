@@ -225,6 +225,7 @@ export type ClientToServerMessage =
       inviteCode?: string;
       roomId?: string;
       pin?: string;
+      locale?: string;
       voiceChannelId?: string | null;
       /** Yeniden bağlanmada yerel mute/deafen durumunu korur (eski istemcide yok). */
       muted?: boolean;

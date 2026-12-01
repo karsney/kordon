@@ -25,12 +25,7 @@ struct PttPayload {
 pub type SharedHotkeys = Arc<Mutex<HotkeyBindings>>;
 
 pub fn create_shared_hotkeys() -> SharedHotkeys {
-    Arc::new(Mutex::new(HotkeyBindings {
-        ptt_vk: Some(0x05),    // Mouse 4
-        mute_vk: Some(0x77),   // F8
-        deafen_vk: Some(0x78), // F9
-        ptt_enabled: true,
-    }))
+    Arc::new(Mutex::new(HotkeyBindings::default()))
 }
 
 #[cfg(target_os = "windows")]
@@ -86,6 +81,9 @@ pub fn start_poller(app: AppHandle, shared: SharedHotkeys) {
                         was_ptt = down;
                         let _ = app.emit("hotkey://ptt", PttPayload { active: down });
                     }
+                } else if was_ptt {
+                    was_ptt = false;
+                    let _ = app.emit("hotkey://ptt", PttPayload { active: false });
                 }
             } else if was_ptt {
                 was_ptt = false;

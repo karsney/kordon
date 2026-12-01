@@ -11,10 +11,12 @@ export const modals: TranslationDict["modals"] = {
     autoStep1Title: "Cloudflare anahtarını al",
     getCloudflareToken: "Cloudflare Anahtarı Al",
     autoStep1Line1: "1. Cloudflare'e giriş yapıp Create Token düğmesine tıklayın, Edit Cloudflare Workers şablonunu seçin ve Token name alanına bir ad yazın.",
-    autoStep1Line2: "2. Continue to summary düğmesine basın. Edit Zone policy alanında All zones, Edit Account policy alanında All accounts seçip Continue to summary ve Create Token adımlarını tamamlayın.",
+    autoStep1Line2: "2. Continue to summary düğmesine basın. Edit Zone policy alanında All zones seçip tekrar Continue to summary deyin, ardından Edit Account policy alanında All accounts seçip Continue to summary ve Create Token adımlarını tamamlayın.",
     autoStep1Line3: "3. Oluşturulan anahtarı kopyalayıp aşağıdaki alana yapıştırın.",
     autoStep2Title: "Anahtarı yapıştır ve kur",
     tokenPlaceholder: "Cloudflare API anahtarını yapıştır",
+    showToken: "Anahtarı göster",
+    hideToken: "Anahtarı gizle",
     tokenPrivacyHint:
       "Sunucunu kurmak için bellekte bir kez kullanılır ve asla kaydedilmez.",
     deployServerAuto: "Sunucuyu Otomatik Kur",

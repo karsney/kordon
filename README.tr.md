@@ -51,7 +51,7 @@ Gruptan yalnızca bir kişinin sunucu kurması yeterlidir:
 
 1. Kordon'da **Kendi Sunucunu Kur** penceresini açıp **Cloudflare Anahtarı Al** düğmesine tıkla.
 2. Cloudflare'e giriş yapıp **Create Token** düğmesine tıkla, **Edit Cloudflare Workers** şablonunu seç ve **Token name** alanına bir ad yaz.
-3. **Continue to summary** düğmesine bas. **Edit Zone policy** alanında **All zones**, **Edit Account policy** alanında **All accounts** seçip **Continue to summary** ve **Create Token** adımlarını tamamla.
+3. **Continue to summary** düğmesine bas. **Edit Zone policy** alanında **All zones** seçip tekrar **Continue to summary** de, ardından **Edit Account policy** alanında **All accounts** seçip **Continue to summary** ve **Create Token** adımlarını tamamla.
 4. Anahtarı Kordon'a yapıştırıp **Sunucuyu Otomatik Kur** düğmesine bas. Kordon sunucunu doğrudan Cloudflare hesabına kurar ve bağlantıyı hazırlar.
 5. Sunucuna ad ver, oluştur ve **Daveti Kopyala** ile aldığın davet bağlantısını arkadaşlarınla paylaş.
 

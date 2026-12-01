@@ -325,7 +325,7 @@ export function ServerRail({
           if (!next) setAddTab("create");
         }}
       >
-        <DialogContent className="w-[420px] max-w-[92vw]">
+        <DialogContent className="w-[min(92vw,520px)] max-w-[520px]">
           <DialogHeader>
             <DialogTitle>{t("modals.addServer.addServer")}</DialogTitle>
           </DialogHeader>
@@ -341,7 +341,7 @@ export function ServerRail({
             </TabsList>
 
             <TabsContent value="create">
-              <div className={`flex flex-col justify-between gap-3 ${hasServerUrl ? "h-[272px]" : "h-[316px]"}`}>
+              <div className="flex h-[284px] flex-col justify-between gap-3">
                 {!hasServerUrl ? (
                   <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
                     <p className="leading-relaxed">
@@ -412,7 +412,7 @@ export function ServerRail({
             </TabsContent>
 
             <TabsContent value="join">
-              <div className={`flex flex-col justify-between gap-3 ${hasServerUrl ? "h-[272px]" : "h-[316px]"}`}>
+              <div className="flex h-[284px] flex-col justify-between gap-3">
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -428,29 +428,20 @@ export function ServerRail({
                     <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
                       {t("common.welcome.inviteCodeLabel")}
                     </label>
-                    <textarea
+                    <input
                       id="server-rail-invite"
-                      rows={2}
+                      type="text"
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          e.currentTarget.form?.requestSubmit();
-                        }
-                      }}
-                      placeholder={hasServerUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
-                      autoCapitalize="characters"
+                      placeholder={t("common.welcome.inviteLinkPlaceholder")}
                       spellCheck={false}
                       maxLength={180}
                       required
-                      className="w-full resize-none break-all rounded-md border border-[#2c2e33] bg-[#111214] px-3 py-2 text-xs leading-relaxed text-[#f2f3f5] outline-none focus:border-kordon-red"
+                      className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
                     />
-                    {!hasServerUrl && (
-                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
-                        {t("common.welcome.inviteHintFirstJoin")}
-                      </p>
-                    )}
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
+                      {t("common.welcome.inviteHintFirstJoin")}
+                    </p>
                   </div>
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">

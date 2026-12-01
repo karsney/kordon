@@ -211,7 +211,7 @@ export function WelcomeScreen({
     <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
       {backupFileInput}
       {languageToggle}
-      <div className="w-full max-w-md rounded-xl border border-[#2c2e33] bg-[#232428] p-6 shadow-2xl">
+      <div className="w-[min(92vw,520px)] max-w-[520px] rounded-xl border border-[#2c2e33] bg-[#232428] p-6 shadow-2xl">
         {mode === "choose" && (
           <div className="flex flex-col gap-3">
             <div className="mb-1 flex flex-col items-center gap-2.5">
@@ -345,30 +345,21 @@ export function WelcomeScreen({
               >
                 {t("common.welcome.inviteCodeLabel")}
               </label>
-              <textarea
+              <input
                 id="welcome-invite"
-                rows={2}
+                type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    e.currentTarget.form?.requestSubmit();
-                  }
-                }}
-                placeholder={serverUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
-                autoCapitalize="characters"
+                placeholder={t("common.welcome.inviteLinkPlaceholder")}
                 spellCheck={false}
                 maxLength={180}
                 autoFocus
                 required
-                className="w-full resize-none break-all rounded-md border border-[#2c2e33] bg-[#111214] px-3 py-2 text-xs leading-relaxed text-[#f2f3f5] outline-none focus:border-kordon-red"
+                className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
               />
-              {!serverUrl && (
-                <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
-                  {t("common.welcome.inviteHintFirstJoin")}
-                </p>
-              )}
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
+                {t("common.welcome.inviteHintFirstJoin")}
+              </p>
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">

@@ -150,6 +150,30 @@ async fn resolve_or_create_subdomain(client: &Client, token: &str, account_id: &
     Err(last_err)
 }
 
+fn should_retry_without_migrations(status: StatusCode, errors: &[CfApiError]) -> bool {
+    if map_auth_status(status).is_some() {
+        return false;
+    }
+    is_migration_already_applied_error(errors) || status == StatusCode::BAD_REQUEST
+}
+
+async fn worker_script_exists(client: &Client, token: &str, account_id: &str) -> Result<bool, String> {
+    let url = format!("{CF_API_BASE}/accounts/{account_id}/workers/scripts/{WORKER_NAME}");
+    let resp = client.get(url).bearer_auth(token).send().await
+        .map_err(|e| format!("NETWORK_ERROR: {e}"))?;
+    let status = resp.status();
+    if let Some(auth_err) = map_auth_status(status) {
+        return Err(auth_err);
+    }
+    if status == StatusCode::OK {
+        return Ok(true);
+    }
+    if status == StatusCode::NOT_FOUND {
+        return Ok(false);
+    }
+    Err(format!("WORKER_LOOKUP_FAILED: HTTP {}", status.as_u16()))
+}
+
 async fn upload_worker_script(
     client: &Client, token: &str, account_id: &str, include_migrations: bool,
 ) -> Result<(), (StatusCode, Vec<CfApiError>, String)> {
@@ -195,10 +219,13 @@ pub async fn deploy_cloudflare_worker(api_token: String) -> Result<CfDeployResul
         .map_err(|e| format!("HTTP_CLIENT_ERROR: {e}"))?;
     let account_id = resolve_account_id(&client, token).await?;
     let subdomain = resolve_or_create_subdomain(&client, token, &account_id).await?;
+    let exists = worker_script_exists(&client, token, &account_id).await?;
 
-    let mut updated = false;
-    if let Err((_s, errors, err_msg)) = upload_worker_script(&client, token, &account_id, true).await {
-        if is_migration_already_applied_error(&errors) {
+    let mut updated = exists;
+    if exists {
+        upload_worker_script(&client, token, &account_id, false).await.map_err(|(_s, _e, m)| m)?;
+    } else if let Err((status, errors, err_msg)) = upload_worker_script(&client, token, &account_id, true).await {
+        if should_retry_without_migrations(status, &errors) {
             updated = true;
             upload_worker_script(&client, token, &account_id, false).await.map_err(|(_s, _e, m)| m)?;
         } else {
@@ -249,6 +276,20 @@ mod tests {
             message: Some("Authentication error: permission denied".into()),
         }];
         assert!(!is_migration_already_applied_error(&perm));
+    }
+
+    #[test]
+    fn retries_without_migrations_on_non_auth_bad_request_or_applied_error() {
+        let applied = vec![CfApiError {
+            code: Some(10073),
+            message: Some("Cannot apply new-sqlite-class migration: tag v1 already exists".into()),
+        }];
+        assert!(should_retry_without_migrations(StatusCode::BAD_REQUEST, &applied));
+        assert!(should_retry_without_migrations(StatusCode::CONFLICT, &applied));
+        assert!(should_retry_without_migrations(StatusCode::BAD_REQUEST, &[]));
+        assert!(!should_retry_without_migrations(StatusCode::UNAUTHORIZED, &applied));
+        assert!(!should_retry_without_migrations(StatusCode::FORBIDDEN, &[]));
+        assert!(!should_retry_without_migrations(StatusCode::INTERNAL_SERVER_ERROR, &[]));
     }
 
     #[test]
