@@ -2,7 +2,7 @@
 
 Canonical repository: [karsney/kordon](https://github.com/karsney/kordon) · [English README](../README.md) · [Türkçe README](../README.tr.md) · [Contributing](../CONTRIBUTING.md)
 
-Kordon is a self-hosted Windows desktop app built for friend groups that want voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware. In the v1.0.x architecture, the client runs React 19, TypeScript, and WebRTC inside a Rust and Tauri v2 shell that handles Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel. Signaling and room state run in a TypeScript Cloudflare Worker backed by Durable Objects. The code is licensed under MIT.
+Kordon is a self-hosted Windows desktop app built for friend groups that want voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware. In the v1.1.x architecture, the client runs React 19, TypeScript, and WebRTC inside a Rust and Tauri v2 shell that handles Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, WebCodecs decoding over an ordered `kordon-h264` DataChannel, and direct in-app Cloudflare Worker deployment. Signaling and room state run in a TypeScript Cloudflare Worker backed by Durable Objects with hibernation support. The code is licensed under MIT.
 
 ## Choose the setup path
 
@@ -15,7 +15,7 @@ Kordon is a self-hosted Windows desktop app built for friend groups that want vo
 ## Join a room
 
 1. Open [GitHub Releases](https://github.com/karsney/kordon/releases). If a published Windows x64 release exists, download its `_x64-setup.exe` installer. If the repository or release is private, use the installer shared by the host.
-2. Run the installer on Windows 10 or 11 x64. Because the installer is not yet signed with an Authenticode certificate, click **More info → Run anyway** on the Windows SmartScreen prompt.
+2. Run the installer on Windows 10 or 11 x64. Because the installer is not yet signed with a Windows Authenticode certificate, Windows SmartScreen may warn on first run; download only from official [GitHub Releases](https://github.com/karsney/kordon/releases) and verify with `SHA256SUMS.txt`.
 3. Open Kordon and choose a display name.
 4. Select **Join with Invite**, or **Davetle Katıl** in Turkish, and paste the invite. A short `KRD-XXXX` code works when Kordon already points to the host's server; for a separate self-hosted server, paste the full copied `kordon://` invite link.
 5. Enter the room PIN if the host set one. Press `Ctrl + K` anytime to switch rooms, channels, or connected servers.
@@ -26,8 +26,10 @@ Guests do not need a Cloudflare account or Node.js.
 
 Only one person in the group needs to deploy the Worker:
 
-1. In Kordon, open **Host Your Server → Deploy to Cloudflare**, or **Kendi Sunucunu Kur → Cloudflare'da Kur** in Turkish, when an eligible public repository build is available. Choose your Cloudflare account and approve deployment. Kordon never receives your Cloudflare or GitHub credentials.
-2. For manual CLI deployment, clone or download this repository and run the commands below from the repository root:
+1. In Kordon, open **Host Your Server**, or **Kendi Sunucunu Kur** in Turkish, and select **Get Cloudflare Token**.
+2. Sign in to Cloudflare, click **Create Token**, pick **Edit Cloudflare Workers**, enter any token name, choose **All zones** and **All accounts**, then click **Continue to summary** and **Create Token**.
+3. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon uses the token once in memory to deploy the bundled Worker to your Cloudflare account, verifies health, and never stores the token.
+4. For manual CLI deployment instead, clone or download this repository and run the commands below from the repository root:
 
 ```powershell
 cd server-worker
@@ -36,8 +38,7 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-3. Wrangler opens a browser login prompt and deploys the Worker along with the `RoomHub` and `InviteRegistry` Durable Objects defined in `server-worker/wrangler.toml`.
-4. Paste the printed `*.workers.dev` URL into Kordon's **Host Your Server** screen, click **Test Connection** or **Bağlantıyı Test Et**, create a room, and share the link from **Copy Invite** or **Daveti Kopyala**.
+5. For manual setup, paste the printed `https://*.workers.dev` URL into the **Existing Server** tab in Kordon, click **Test Connection** or **Bağlantıyı Test Et**, create a room, and share the link from **Copy Invite** or **Daveti Kopyala**.
 
 ## Add a new interface language
 
@@ -53,7 +54,7 @@ Kordon uses a modular locale registry so contributors and AI assistants can add 
 | Symptom | Check next |
 | --- | --- |
 | No installer appears under Releases | Check whether a release was published and whether you have access to the repository. A tag or draft alone does not expose a public installer. |
-| Deploy to Cloudflare button is unavailable | Use the manual `wrangler deploy` CLI commands in `server-worker/`. |
+| Automatic setup token fails | Confirm you picked **Edit Cloudflare Workers** with **All zones** and **All accounts** selected, or use the manual `wrangler deploy` CLI commands in `server-worker/`. |
 | Kordon cannot validate the Worker address | Confirm deployment succeeded, copy the full `https://*.workers.dev` URL, and check that your network allows WebSocket connections. |
 | A friend cannot join | Send the full `kordon://` invite link again, verify the room PIN if enabled, and confirm the Worker is reachable. |
 | In-app updates do not appear | Check that you are running the Windows desktop build and that the configured update endpoint serves `latest.json` and the Windows installer asset. |
