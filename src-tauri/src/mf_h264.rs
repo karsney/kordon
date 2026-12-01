@@ -52,6 +52,7 @@ pub struct MfH264Encoder {
     out_stream_id: u32,
     output_stream_info: MFT_OUTPUT_STREAM_INFO,
     pending_need_input: u32,
+    in_flight_frames: u32,
     pending_keyframe: bool,
     _mf_guard: MfRuntimeGuard,
 }
@@ -111,6 +112,7 @@ impl MfH264Encoder {
                         out_stream_id: mft.out_stream_id,
                         output_stream_info: mft.output_stream_info,
                         pending_need_input: 0,
+                        in_flight_frames: 0,
                         pending_keyframe: false,
                         _mf_guard: mf_guard,
                     });
@@ -156,21 +158,24 @@ impl MfH264Encoder {
         fallback_ts_100ns: i64,
         packets: &mut Vec<EncodedVideoPacket>,
     ) -> Result<(), String> {
-        loop {
-            if self.pending_need_input > 0 {
-                unsafe { self.transform.ProcessInput(self.in_stream_id, sample, 0) }
-                    .map_err(|e| format!("Async ProcessInput failed: {e}"))?;
-                self.pending_need_input -= 1;
-                break;
-            }
+        while self.pump_one_event(true, fallback_ts_100ns, packets)? {}
+        while self.pending_need_input == 0 {
             self.pump_one_event(false, fallback_ts_100ns, packets)?;
         }
 
-        // Wait for output or next input demand so low-latency frames flush immediately without deadlocking.
-        while packets.is_empty() && self.pending_need_input == 0 {
-            self.pump_one_event(false, fallback_ts_100ns, packets)?;
-        }
+        unsafe { self.transform.ProcessInput(self.in_stream_id, sample, 0) }
+            .map_err(|e| format!("Async ProcessInput failed: {e}"))?;
+        self.pending_need_input -= 1;
+        self.in_flight_frames += 1;
+
         while self.pump_one_event(true, fallback_ts_100ns, packets)? {}
+        if self.in_flight_frames >= 3 {
+            let before = packets.len();
+            while self.in_flight_frames >= 3 && packets.len() == before {
+                self.pump_one_event(false, fallback_ts_100ns, packets)?;
+            }
+            while self.pump_one_event(true, fallback_ts_100ns, packets)? {}
+        }
         Ok(())
     }
 
@@ -199,6 +204,7 @@ impl MfH264Encoder {
         } else if ev_type == METransformHaveOutput.0 as u32 {
             if let Some(pkt) = self.drain_one_output(fallback_ts_100ns)? {
                 packets.push(pkt);
+                self.in_flight_frames = self.in_flight_frames.saturating_sub(1);
             }
         }
         Ok(true)
@@ -494,5 +500,37 @@ mod tests {
             total_bytes,
             all_packets[0].data.len()
         );
+    }
+
+    #[test]
+    fn gpu_hardware_h264_1080p_120_frame_benchmark() {
+        let device = create_hw_d3d11_device();
+        let (w, h, fps) = (1920u32, 1080u32, 60u32);
+        let cfg = VideoEncoderConfig { width: w, height: h, fps, bitrate_bps: 10_000_000 };
+        let mut conv = D3D11Nv12Converter::new(device.clone(), w, h, w, h).expect("1080p converter");
+        let mut encoder = MfH264Encoder::new(device.clone(), cfg).expect("1080p encoder");
+        let bgra_ring: Vec<_> = (0..4u32).map(|i| create_synthetic_bgra_frame(&device, w, h, i)).collect();
+        let dur_100ns = 10_000_000i64 / fps as i64;
+        let mut all_packets = Vec::with_capacity(120);
+        let start = std::time::Instant::now();
+        for i in 0..120u32 {
+            let nv12 = conv
+                .convert_bgra_to_nv12_slot((i as usize) & 1, &bgra_ring[(i as usize) % 4], w, h)
+                .expect("1080p blt");
+            let pkts = encoder
+                .encode_nv12_texture(&nv12, (i as i64) * dur_100ns, dur_100ns)
+                .expect("1080p encode");
+            all_packets.extend(pkts);
+        }
+        let elapsed = start.elapsed();
+        let total_ms = elapsed.as_secs_f64() * 1000.0;
+        let ms_per_frame = total_ms / 120.0;
+        let actual_fps = 120.0 / elapsed.as_secs_f64();
+        println!(
+            "[GPU 1080p BENCH] backend='{}', frames=120, packets={}, total_ms={:.2}, ms_per_frame={:.2}, fps={:.2}",
+            encoder.stats().backend_name, all_packets.len(), total_ms, ms_per_frame, actual_fps
+        );
+        assert!(all_packets.len() >= 115, "expected >=115 packets, got {}", all_packets.len());
+        assert!(encoder.in_flight_frames <= 2, "pipeline depth must stay <= 2, got {}", encoder.in_flight_frames);
     }
 }

@@ -184,10 +184,11 @@ test("H264PeerChannel viewer sends READY on open, decodes chunked frames, and re
   viewer.close();
 });
 
-test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards bufferedAmount", () => {
+test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards bufferedAmount with 500ms keyframe throttle", () => {
   let readyCount = 0;
   let keyframeCount = 0;
   let unsupportedCount = 0;
+  let now = 1_000;
 
   const publisher = new H264PeerChannel({
     onDecodedTrack: () => {},
@@ -201,6 +202,7 @@ test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards 
     onPeerUnsupported: () => {
       unsupportedCount += 1;
     },
+    nowMs: () => now,
   });
 
   const ch = new FakeDataChannel("kordon-h264");
@@ -223,10 +225,29 @@ test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards 
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 1);
 
-  // Simulate SCTP buffer pressure -> delta frame dropped, keyframe still allowed
+  // 1 MB burst (within 2 MB budget) must NOT trigger congestion drop
   ch.bufferedAmount = 1024 * 1024;
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
-  assert.equal(ch.sent.length, 1);
+  assert.equal(ch.sent.length, 2);
+  assert.equal(keyframeCount, 1);
+
+  // > 2 MB SCTP buffer pressure -> delta frame dropped & immediate keyframe requested (500ms throttle)
+  ch.bufferedAmount = 2 * 1024 * 1024 + 1;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 2);
+  assert.equal(keyframeCount, 2);
+
+  // Subsequent drops within 500ms must be throttled
+  now += 200;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 2);
+  assert.equal(keyframeCount, 2);
+
+  // After >= 500ms while still congested, another keyframe request is allowed
+  now += 350;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 2);
+  assert.equal(keyframeCount, 3);
 
   const keyChunks = chunkH264Frame(
     { width: 1280, height: 720, timestampUs: 2000, isKeyframe: true, payload: new Uint8Array(2000) },
@@ -234,7 +255,7 @@ test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards 
     16000
   );
   assert.equal(publisher.sendChunks(keyChunks, true), true);
-  assert.equal(ch.sent.length, 2);
+  assert.equal(ch.sent.length, 3);
 
   ch.emitMessage("UNSUPPORTED");
   assert.equal(unsupportedCount, 1);
@@ -252,6 +273,7 @@ test("H264PublishCoordinator delivers H.264 DataChannel frames and falls back cl
   let detachVideoCalls = 0;
   const activeViewers = new Set(["v1"]);
   const createdChannels = [];
+  const createdChannelOpts = [];
 
   const peerCh = new H264PeerChannel({
     onDecodedTrack: () => {},
@@ -262,9 +284,10 @@ test("H264PublishCoordinator delivers H.264 DataChannel frames and falls back cl
   });
   const session = {
     pc: {
-      createDataChannel(label) {
+      createDataChannel(label, options) {
         const ch = new FakeDataChannel(label);
         createdChannels.push(ch);
+        createdChannelOpts.push(options);
         return ch;
       },
     },
@@ -298,6 +321,7 @@ test("H264PublishCoordinator delivers H.264 DataChannel frames and falls back cl
 
   await coord.attachViewer("v1");
   assert.equal(createdChannels.length, 1);
+  assert.deepEqual(createdChannelOpts[0], { ordered: true, maxRetransmits: 2 });
   assert.equal(localFallbackCalls, 0);
 
   // Viewer opens channel and sends READY -> no local fallback decode needed
@@ -479,4 +503,66 @@ test("H264PeerChannel viewer handles RESET by clearing reassembler, resetting de
 
   await viewer.setWatching(false);
   viewer.close();
+});
+
+test("H264PublishCoordinator requests capture keyframe immediately on congestionDropped with 500ms throttle", async () => {
+  let now = 5_000;
+  let keyframeRequests = 0;
+  const activeViewers = new Set(["v1"]);
+  const ch = new FakeDataChannel("kordon-h264");
+  const peerCh = new H264PeerChannel({
+    onDecodedTrack: () => {},
+    onDecodedTrackClosed: () => {},
+    onPeerReady: () => coord.onViewerReady("v1"),
+    onPeerNeedKeyframe: () => coord.onViewerKeyframeRequest("v1"),
+    onPeerUnsupported: () => coord.onViewerUnsupported("v1"),
+    nowMs: () => now,
+  });
+  const session = { pc: {}, screenVideoSender: null, h264: peerCh };
+  const coord = new H264PublishCoordinator({
+    getSession: (id) => (id === "v1" ? session : undefined),
+    isActiveViewer: (id) => activeViewers.has(id),
+    activeViewerIds: () => activeViewers,
+    getCaptureCodec: () => "h264",
+    getCaptureStream: () => ({ id: "screen-congestion" }),
+    ensureLocalVideoTrack: () => null,
+    releaseLocalFallbackVideo: () => {},
+    requestCaptureKeyframe: async () => {
+      keyframeRequests += 1;
+    },
+    attachLegacySenders: async () => {},
+    detachVideoSender: () => {},
+    nowMs: () => now,
+  });
+
+  peerCh.attachChannel(ch);
+  ch.emitOpen();
+  ch.emitMessage("READY");
+  assert.equal(keyframeRequests, 1);
+
+  const makeDelta = (tsUs) => {
+    const buf = new ArrayBuffer(24 + 512);
+    const dv = new DataView(buf);
+    dv.setUint32(0, 1920, true);
+    dv.setUint32(4, 1080, true);
+    dv.setUint32(8, 3, true);
+    dv.setBigUint64(12, BigInt(tsUs), true);
+    dv.setUint32(20, 0, true);
+    return buf;
+  };
+
+  ch.bufferedAmount = 2 * 1024 * 1024 + 1024;
+  coord.broadcastEncodedFrame(makeDelta(16_666));
+  assert.equal(keyframeRequests, 2);
+
+  now += 200;
+  coord.broadcastEncodedFrame(makeDelta(33_333));
+  assert.equal(keyframeRequests, 2);
+
+  now += 400;
+  coord.broadcastEncodedFrame(makeDelta(50_000));
+  assert.equal(keyframeRequests, 3);
+
+  coord.reset();
+  peerCh.close();
 });

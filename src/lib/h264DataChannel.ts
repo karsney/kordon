@@ -3,7 +3,12 @@ import { chunkH264Frame, H264FrameReassembler, parseH264LoopbackPacket } from ".
 import type { LiveStreamStats } from "./rtcStats";
 
 export const H264_DATA_CHANNEL_LABEL = "kordon-h264";
-const MAX_CHANNEL_BUFFERED_BYTES = 512 * 1024;
+export const DATA_CHANNEL_OPTIONS: RTCDataChannelInit = {
+  ordered: true,
+  maxRetransmits: 2,
+};
+const MAX_CHANNEL_BUFFERED_BYTES = 2 * 1024 * 1024;
+const CONGESTION_KEYFRAME_THROTTLE_MS = 500;
 const LEGACY_FALLBACK_TIMEOUT_MS = 1500;
 
 export interface H264PeerChannelCallbacks {
@@ -12,6 +17,7 @@ export interface H264PeerChannelCallbacks {
   onPeerReady: () => void;
   onPeerNeedKeyframe: () => void;
   onPeerUnsupported: () => void;
+  nowMs?: () => number;
 }
 
 /** Manages the encrypted WebRTC DataChannel, frame reassembly, and WebCodecs decode for one peer. */
@@ -21,12 +27,24 @@ export class H264PeerChannel {
   private peerUnsupported = false;
   private watching = false;
   private congestionDropped = false;
+  private lastCongestionKeyframeAt = -Infinity;
   private readonly reassembler = new H264FrameReassembler();
   private decoder: H264DecoderStream | null = null;
   private readonly callbacks: H264PeerChannelCallbacks;
+  private readonly nowMs: () => number;
 
   constructor(callbacks: H264PeerChannelCallbacks) {
     this.callbacks = callbacks;
+    this.nowMs = callbacks.nowMs ?? (() => Date.now());
+  }
+
+  private triggerCongestionKeyframe(): void {
+    const now = this.nowMs();
+    if (now - this.lastCongestionKeyframeAt < CONGESTION_KEYFRAME_THROTTLE_MS) {
+      return;
+    }
+    this.lastCongestionKeyframeAt = now;
+    this.callbacks.onPeerNeedKeyframe();
   }
 
   private sendControl(msg: "READY" | "KEYFRAME" | "UNSUPPORTED" | "RESET"): void {
@@ -70,6 +88,8 @@ export class H264PeerChannel {
     this.channel = ch;
     this.peerReady = false;
     this.peerUnsupported = false;
+    this.congestionDropped = false;
+    this.lastCongestionKeyframeAt = -Infinity;
     ch.binaryType = "arraybuffer";
 
     ch.onopen = () => {
@@ -98,6 +118,7 @@ export class H264PeerChannel {
           this.callbacks.onPeerUnsupported();
         } else if (event.data === "RESET") {
           this.congestionDropped = false;
+          this.lastCongestionKeyframeAt = -Infinity;
           this.reassembler.reset();
           if (this.watching) {
             this.decoder?.resetForStreamChange();
@@ -130,10 +151,7 @@ export class H264PeerChannel {
     if (this.channel && this.channel.readyState !== "closed") return;
     if (typeof pc.createDataChannel !== "function") return;
     try {
-      const ch = pc.createDataChannel(H264_DATA_CHANNEL_LABEL, {
-        ordered: false,
-        maxRetransmits: 1,
-      });
+      const ch = pc.createDataChannel(H264_DATA_CHANNEL_LABEL, DATA_CHANNEL_OPTIONS);
       this.attachChannel(ch);
     } catch {
       // Ignore if PeerConnection is closed
@@ -168,13 +186,9 @@ export class H264PeerChannel {
     if (!this.channel || this.channel.readyState !== "open" || !this.peerReady) {
       return false;
     }
-    if (this.channel.bufferedAmount > MAX_CHANNEL_BUFFERED_BYTES) {
-      if (!isKeyframe) {
-        this.congestionDropped = true;
-        return true;
-      }
-    }
-    if (this.congestionDropped && !isKeyframe) {
+    if (!isKeyframe && (this.congestionDropped || this.channel.bufferedAmount > MAX_CHANNEL_BUFFERED_BYTES)) {
+      this.congestionDropped = true;
+      this.triggerCongestionKeyframe();
       return true;
     }
     if (isKeyframe) {
@@ -211,6 +225,7 @@ export class H264PeerChannel {
     this.peerReady = false;
     this.peerUnsupported = false;
     this.congestionDropped = false;
+    this.lastCongestionKeyframeAt = -Infinity;
     this.reassembler.reset();
     const dec = this.decoder;
     this.decoder = null;

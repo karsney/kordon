@@ -54,10 +54,7 @@ pub fn compute_aspect_fit_rect(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -
     }
 }
 
-struct CachedInputView {
-    tex_ptr: usize,
-    view: ID3D11VideoProcessorInputView,
-}
+const MAX_CACHED_INPUT_VIEWS: usize = 8;
 
 /// Reusable GPU VideoProcessor converting BGRA8/RGBA16F textures into a 2-slot NV12 VRAM ring.
 pub struct D3D11Nv12Converter {
@@ -69,7 +66,7 @@ pub struct D3D11Nv12Converter {
     processor: ID3D11VideoProcessor,
     nv12_textures: [ID3D11Texture2D; 2],
     output_views: [ID3D11VideoProcessorOutputView; 2],
-    cached_input: Option<CachedInputView>,
+    cached_inputs: Vec<(usize, ID3D11VideoProcessorInputView)>,
     last_src_format: Option<DXGI_FORMAT>,
     src_w: u32,
     src_h: u32,
@@ -119,7 +116,7 @@ impl D3D11Nv12Converter {
             processor,
             nv12_textures,
             output_views,
-            cached_input: None,
+            cached_inputs: Vec::with_capacity(MAX_CACHED_INPUT_VIEWS),
             last_src_format: None,
             src_w,
             src_h,
@@ -248,7 +245,7 @@ impl D3D11Nv12Converter {
         self.enumerator = enumerator;
         self.processor = processor;
         self.output_views = output_views;
-        self.cached_input = None;
+        self.cached_inputs.clear();
         self.last_src_format = None;
         self.src_w = src_w;
         self.src_h = src_h;
@@ -260,10 +257,8 @@ impl D3D11Nv12Converter {
         src_tex: &ID3D11Texture2D,
     ) -> Result<ID3D11VideoProcessorInputView, String> {
         let tex_ptr = src_tex.as_raw() as usize;
-        if let Some(cached) = &self.cached_input {
-            if cached.tex_ptr == tex_ptr {
-                return Ok(cached.view.clone());
-            }
+        if let Some((_, view)) = self.cached_inputs.iter().find(|(ptr, _)| *ptr == tex_ptr) {
+            return Ok(view.clone());
         }
 
         let res: ID3D11Resource = src_tex
@@ -290,10 +285,10 @@ impl D3D11Nv12Converter {
         }
         .map_err(|e| format!("CreateVideoProcessorInputView failed: {e}"))?;
         let view = view.ok_or_else(|| "CreateVideoProcessorInputView returned null".to_string())?;
-        self.cached_input = Some(CachedInputView {
-            tex_ptr,
-            view: view.clone(),
-        });
+        if self.cached_inputs.len() >= MAX_CACHED_INPUT_VIEWS {
+            self.cached_inputs.remove(0);
+        }
+        self.cached_inputs.push((tex_ptr, view.clone()));
         Ok(view)
     }
 
@@ -529,5 +524,24 @@ mod tests {
         }
 
         assert!(conv.convert_bgra_to_nv12_slot(2, &src0, 640, 360).is_err());
+    }
+
+    #[test]
+    fn gpu_converter_caches_up_to_8_rotating_input_views() {
+        let Some(device) = create_test_video_device() else { return; };
+        let mut conv = D3D11Nv12Converter::new(device.clone(), 640, 360, 640, 360).expect("init");
+        let textures: Vec<_> = (0..10).map(|_| create_test_texture(&device, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM)).collect();
+        for tex in &textures[..4] {
+            conv.convert_bgra_to_nv12(tex, 640, 360).expect("blt");
+        }
+        assert_eq!(conv.cached_inputs.len(), 4);
+        for tex in &textures[..4] {
+            conv.convert_bgra_to_nv12(tex, 640, 360).expect("cached blt");
+        }
+        assert_eq!(conv.cached_inputs.len(), 4);
+        for tex in &textures[4..] {
+            conv.convert_bgra_to_nv12(tex, 640, 360).expect("evict blt");
+        }
+        assert_eq!(conv.cached_inputs.len(), 8);
     }
 }
