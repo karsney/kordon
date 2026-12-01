@@ -1,30 +1,33 @@
-# Kordon installation, roles, and troubleshooting
+# Kordon installation, architecture, and troubleshooting
 
-Canonical repository: [karsney/kordon](https://github.com/karsney/kordon) ([English README](../README.md) · [Türkçe README](../README.tr.md)).
+Canonical repository: [karsney/kordon](https://github.com/karsney/kordon) · [English README](../README.md) · [Türkçe README](../README.tr.md) · [Contributing](../CONTRIBUTING.md)
 
-Kordon is a Windows desktop app built for small groups that want voice chat, text chat, and 60 FPS screen sharing on a server they control. The client uses React, TypeScript, and WebRTC inside a Rust/Tauri v2 shell that adds native Windows capture. The signaling and chat service is a separate TypeScript Worker. The code is licensed under MIT.
+Kordon is a self-hosted Windows desktop app built for friend groups that want voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware. In the v0.15.x architecture, the client runs React 19, TypeScript, and WebRTC inside a Rust and Tauri v2 shell that handles Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel. Signaling and room state run in a TypeScript Cloudflare Worker backed by Durable Objects. The code is licensed under MIT.
 
 ## Choose the setup path
 
 | Goal | Start here | Requirements |
 | --- | --- | --- |
 | Join a friend's room | [Join a room](#join-a-room) | Windows 10/11 x64 and a Kordon invite. |
-| Host a new room | [Host a server](#host-a-server) | A Cloudflare account and access to the Worker sources. |
-| Build or troubleshoot source | [Develop locally](#develop-locally) | Node.js 22 and npm; Windows MSVC/Rust tooling only for the desktop build. |
+| Host a new room | [Host a server](#host-a-server) | A free Cloudflare account and access to the Worker sources. |
+| Add a language or develop locally | [Develop locally](#develop-locally) | Node.js 22 and npm; Windows MSVC and Rust tooling only for native desktop builds. |
 
 ## Join a room
 
-1. Open [GitHub Releases](https://github.com/karsney/kordon/releases). If a published, stable Windows x64 release exists, use its `_x64-setup.exe` asset. If the repository or release is private, use an installer provided by the project owner.
-2. Open Kordon and choose a display name.
-3. Select **Davetle Katıl** (Join by invite) and paste the invite. A short `KRD-XXXX` code works when Kordon is already configured to use the default or host’s server. For a self-hosted server, paste the full copied invite link that also carries the server address. Enter the room PIN if the host enabled one.
+1. Open [GitHub Releases](https://github.com/karsney/kordon/releases). If a published Windows x64 release exists, download its `_x64-setup.exe` installer. If the repository or release is private, use the installer shared by the host.
+2. Run the installer on Windows 10 or 11 x64. Because the installer is not yet signed with an Authenticode certificate, click **More info → Run anyway** on the Windows SmartScreen prompt.
+3. Open Kordon and choose a display name.
+4. Select **Join with Invite**, or **Davetle Katıl** in Turkish, and paste the invite. A short `KRD-XXXX` code works when Kordon already points to the host's server; for a separate self-hosted server, paste the full copied `kordon://` invite link.
+5. Enter the room PIN if the host set one. Press `Ctrl + K` anytime to switch rooms, channels, or connected servers.
 
-Windows 11 x64 is the verified platform. The guest does not need a Cloudflare account or Node.js. The initial Windows installer does not yet have a Windows Authenticode certificate, so a Windows SmartScreen warning on first install is expected (click **More info → Run anyway**).
+Guests do not need a Cloudflare account or Node.js.
 
 ## Host a server
 
-The app can launch Cloudflare’s official deployment page from **Kendi Sunucunu Kur → Cloudflare’da Kur** when an eligible public repository build is available. Choose your Cloudflare account and finish deployment there. Cloudflare may ask to connect your GitHub account. Kordon does not receive those credentials.
+Only one person in the group needs to deploy the Worker:
 
-For a manual deployment, download or clone this repository. Run these commands from its root in a terminal. Wrangler opens a browser for login. Confirm the Cloudflare account that will own this Worker before deploying.
+1. In Kordon, open **Host Your Server → Deploy to Cloudflare**, or **Kendi Sunucunu Kur → Cloudflare'da Kur** in Turkish, when an eligible public repository build is available. Choose your Cloudflare account and approve deployment. Kordon never receives your Cloudflare or GitHub credentials.
+2. For manual CLI deployment, clone or download this repository and run the commands below from the repository root:
 
 ```powershell
 cd server-worker
@@ -33,18 +36,28 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen. Select **Bağlantıyı Test Et**, name the room, and open it. From the room menu select **Daveti Kopyala** (Copy invite) and send the copied invite link (which carries the server address for self-hosted rooms). Deploying the Worker creates the required Durable Objects bindings from the included Wrangler configuration. Node.js and npm are needed for the terminal path.
+3. Wrangler opens a browser login prompt and deploys the Worker along with the `RoomHub` and `InviteRegistry` Durable Objects defined in `server-worker/wrangler.toml`.
+4. Paste the printed `*.workers.dev` URL into Kordon's **Host Your Server** screen, click **Test Connection** or **Bağlantıyı Test Et**, create a room, and share the link from **Copy Invite** or **Daveti Kopyala**.
+
+## Add a new interface language
+
+Kordon uses a modular locale registry so contributors and AI assistants can add a language in minutes:
+
+1. Copy `src/i18n/locales/en/` to `src/i18n/locales/<code>/` with all seven files: `chat.ts`, `common.ts`, `errors.ts`, `modals.ts`, `settings.ts`, `voice.ts`, and `index.ts`.
+2. Translate all string values while keeping every `{param}` placeholder identical and avoiding em-dash or en-dash characters.
+3. Import and register the new locale object in `SUPPORTED_LOCALES` inside `src/i18n/registry.ts` with `code`, `nativeLabel`, `shortCode`, `dateLocale`, and `messages`.
+4. Run `npm run test:i18n` to verify directory parity, key parity, placeholders, and formatting rules.
 
 ## Troubleshoot
 
 | Symptom | Check next |
 | --- | --- |
-| No installer appears under Releases | Check whether a stable release was actually published and whether the viewer can access the repository. A tag or draft by itself does not make an installer publicly available. |
-| Cloudflare button is missing | Use the manual deployment path. Deploy to Cloudflare needs an eligible source repository. |
-| Kordon cannot validate the Worker address | Use the deployed Worker host, check that deployment finished, and ensure the network permits WebSockets. The setup dialog verifies the Kordon signaling protocol before saving. |
-| A friend cannot join | Send the full `kordon://` link again, verify the room PIN if enabled, and check that the Worker is running. |
-| In-app updates do not appear | Use a Windows desktop build. Check the configured update channel and whether a newer published release contains `latest.json` and the Windows installer asset. |
-| Calls connect only on some networks | Verify that each client can reach the Worker. A host may configure their own TURN service with the optional Cloudflare TURN bindings when direct WebRTC paths fail. |
+| No installer appears under Releases | Check whether a release was published and whether you have access to the repository. A tag or draft alone does not expose a public installer. |
+| Deploy to Cloudflare button is unavailable | Use the manual `wrangler deploy` CLI commands in `server-worker/`. |
+| Kordon cannot validate the Worker address | Confirm deployment succeeded, copy the full `https://*.workers.dev` URL, and check that your network allows WebSocket connections. |
+| A friend cannot join | Send the full `kordon://` invite link again, verify the room PIN if enabled, and confirm the Worker is reachable. |
+| In-app updates do not appear | Check that you are running the Windows desktop build and that the configured update endpoint serves `latest.json` and the Windows installer asset. |
+| Calls connect only on some networks | Configure optional Cloudflare Calls TURN credentials via `CF_TURN_TOKEN_ID` and dashboard secrets when strict NAT blocks peer-to-peer WebRTC. |
 
 ## Develop locally
 
@@ -52,11 +65,11 @@ Paste the displayed Worker address into Kordon’s **Kendi Sunucunu Kur** screen
 npm ci
 npm --prefix server-worker ci
 npm run verify
-node --test scripts/server-setup.test.mjs
+npm run test:i18n
 ```
 
-Use `npm run dev:server` for a local signaling server. In a second PowerShell terminal, set `$env:VITE_KORDON_SERVER_URL = 'ws://127.0.0.1:8787/ws'` and run `npm run dev` for the web frontend. To compile a native Windows executable with the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/), run `npm run tauri -- build --no-bundle`.
+Run `npm run dev:server` in one PowerShell window for the local signaling server. In a second PowerShell window, set `$env:VITE_KORDON_SERVER_URL = 'ws://127.0.0.1:8787/ws'` and run `npm run dev` for the frontend. To build the native Windows binary with the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/), run `npm run tauri -- build --no-bundle`.
 
-Main paths: `src/` for the UI and WebRTC session logic, `src-tauri/` for the Windows host, `server-worker/` for Cloudflare deployment, and `server-dev/` for the development server. The Worker directory includes its own shared protocol files.
+Main directories: `src/` for React UI, i18n, and WebRTC session logic, `src-tauri/` for Rust native Windows capture and desktop integration, `server-worker/` for the Cloudflare Worker and `server-worker/shared/` protocol modules, and `server-dev/` for the local dev server and smoke tests.
 
-The deployed Worker stores room state and chat history in its owner’s Cloudflare Durable Objects. The current Worker keeps at most 150 messages and 20 uploaded attachments per room, with a 1,500,000-byte limit per uploaded attachment. The client keeps its local profile and settings on the device.
+Each room in the deployed Worker keeps up to 150 messages and 20 uploaded attachments with a 1,500,000-byte limit per attachment. Local profiles, settings, and server bookmarks stay on the user's device and can be exported or restored from Settings.

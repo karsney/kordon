@@ -1,21 +1,23 @@
 # Kordon
 
-> Kordon is a lightweight, self-hosted Windows desktop app for voice chat, text channels, and 60 FPS screen sharing over WebRTC and Cloudflare Workers. It is built for small friend groups who want to run their own private server without user accounts or recurring hosting fees.
+> Kordon is a self-hosted Windows desktop app for voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware, running over WebRTC and Cloudflare Workers. It is built for small friend groups who want private rooms without user accounts or recurring hosting fees.
 
-## Architecture summary
+## Architecture summary for v0.15.x
 
-- **Desktop client (`src/`, `src-tauri/`):** Tauri v2, React, TypeScript, and WebRTC with native Windows screen and audio capture.
-- **Signaling and state (`server-worker/`):** Cloudflare Workers and Durable Objects managing rooms, text history, invites, and WebSocket signaling.
-- **NAT traversal:** Direct peer-to-peer WebRTC media with optional Cloudflare Calls TURN fallback.
+- **Desktop client in `src/` and `src-tauri/`:** Tauri v2, React 19, TypeScript, Tailwind CSS v4, Radix UI, Sonner toasts, and WebRTC voice. Native Windows screen and system audio capture uses Windows Graphics Capture, D3D11 GPU NV12 conversion and scaling, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel.
+- **Signaling and state in `server-worker/`:** Cloudflare Workers with `RoomHub` and `InviteRegistry` Durable Objects plus static `ASSETS` binding and optional `CF_TURN_TOKEN_ID` for Cloudflare Calls TURN fallback. Rooms store up to 150 messages and 20 uploaded attachments with a 1,500,000-byte limit per attachment. Shared protocol modules live in `server-worker/shared/`.
+- **Key client features:** Multi-server connections, invite codes and `kordon://` invite links, optional room PINs, `Ctrl + K` Quick Switcher, local profile backup and restore, room ownership transfer, and automatic English and Turkish detection.
+- **Modular localization in `src/i18n/`:** `src/i18n/registry.ts` exports `SUPPORTED_LOCALES` as the single source of truth. Each locale under `src/i18n/locales/` splits strings across `chat.ts`, `common.ts`, `errors.ts`, `modals.ts`, `settings.ts`, `voice.ts`, and `index.ts`.
 
 ## Documentation and configuration
 
-- [README (English)](https://github.com/karsney/kordon/blob/main/README.md): Project overview, screenshots, and quick start.
-- [README (Türkçe)](https://github.com/karsney/kordon/blob/main/README.tr.md): Turkish project overview and quick start.
+- [README English](https://github.com/karsney/kordon/blob/main/README.md): Project overview, screenshots, and quick start.
+- [README Turkish](https://github.com/karsney/kordon/blob/main/README.tr.md): Turkish project overview and quick start.
 - [Self-hosting guide](https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md): Guest join steps, Cloudflare deployment, local development, and troubleshooting.
+- [Contributing guide](https://github.com/karsney/kordon/blob/main/CONTRIBUTING.md): Adding a new locale, local dev workflow, and verification gates.
 - [Worker configuration](https://github.com/karsney/kordon/blob/main/server-worker/wrangler.toml): Durable Objects and static asset bindings for Cloudflare deployment.
 
-## Quick deploy and verify
+## Quick deploy, i18n, and verify
 
 Deploy the signaling Worker to a Cloudflare account:
 
@@ -26,7 +28,13 @@ npx wrangler login
 npx wrangler deploy
 ```
 
-Verify the repository locally:
+Add a new language by copying `src/i18n/locales/en/` to `src/i18n/locales/<code>/`, translating the domain modules, registering the locale in `src/i18n/registry.ts`, and verifying parity:
+
+```bash
+npm run test:i18n
+```
+
+Verify the full repository locally:
 
 ```bash
 npm install
