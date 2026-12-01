@@ -439,6 +439,9 @@ mod tests {
     #[test]
     fn gpu_hardware_h264_encodes_synthetic_1280x720_nv12_stream() {
         let device = create_hw_d3d11_device();
+        if std::env::var_os("CI").is_some() && (!has_hardware_h264_encoder() || device.cast::<windows::Win32::Graphics::Direct3D11::ID3D11VideoDevice>().is_err()) {
+            return;
+        }
         let (w, h, fps) = (1280u32, 720u32, 60u32);
         let cfg = VideoEncoderConfig {
             width: w,
@@ -505,6 +508,9 @@ mod tests {
     #[test]
     fn gpu_hardware_h264_1080p_120_frame_benchmark() {
         let device = create_hw_d3d11_device();
+        if std::env::var_os("CI").is_some() && (!has_hardware_h264_encoder() || device.cast::<windows::Win32::Graphics::Direct3D11::ID3D11VideoDevice>().is_err()) {
+            return;
+        }
         let (w, h, fps) = (1920u32, 1080u32, 60u32);
         let cfg = VideoEncoderConfig { width: w, height: h, fps, bitrate_bps: 10_000_000 };
         let mut conv = D3D11Nv12Converter::new(device.clone(), w, h, w, h).expect("1080p converter");
