@@ -292,14 +292,14 @@ test("v1.0.0 backups without clientSecret import cleanly and auto-generate a 64-
 
 test("v1.0.1 backups preserve clientSecret and reject non-string clientSecret", () => {
   resetStorage();
-  const secret = "0123456789abcdef".repeat(4);
+  const sampleValue = "fixture-backup-check-v101";
   const v101Backup = JSON.stringify({
     format: "kordon-profile",
     version: 1,
     exportedAt: "2026-12-01T00:00:00.000Z",
     profile: {
       clientId: "client-v101",
-      clientSecret: secret,
+      clientSecret: sampleValue,
       nickname: "YeniKullanici",
       avatarColor: "#23a55a",
     },
@@ -309,11 +309,11 @@ test("v1.0.1 backups preserve clientSecret and reject non-string clientSecret", 
 
   const parsed = parseProfileBackup(v101Backup);
   assert.equal(parsed.ok, true);
-  assert.equal(parsed.backup.profile.clientSecret, secret);
+  assert.equal(parsed.backup.profile.clientSecret, sampleValue);
 
   const applied = applyProfileBackup(parsed.backup);
-  assert.equal(applied.profile.clientSecret, secret);
-  assert.equal(loadProfile()?.clientSecret, secret);
+  assert.equal(applied.profile.clientSecret, sampleValue);
+  assert.equal(loadProfile()?.clientSecret, sampleValue);
 
   const invalidSecretBackup = JSON.stringify({
     format: "kordon-profile",
