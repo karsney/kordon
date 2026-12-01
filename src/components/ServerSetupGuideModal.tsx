@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CircleCheck, Cloud, ExternalLink, LoaderCircle, ShieldCheck } from "lucide-react";
+import { ExternalLink, LoaderCircle } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n, type TranslationKey } from "../i18n";
 import { parseSetupServerUrl, probeSetupServer } from "../lib/serverSetup";
@@ -36,16 +36,6 @@ function mapDeployErrorKey(err: unknown): TranslationKey {
   if (code === "PERMISSION_DENIED") return "modals.serverSetup.errors.permissionDenied";
   if (code === "NO_ACCOUNT") return "modals.serverSetup.errors.noAccount";
   return "modals.serverSetup.errors.deployFailed";
-}
-
-function StepBadge({ step, tone }: { step: number; tone: "red" | "neutral" | "green" }) {
-  const toneClass =
-    tone === "red" ? "bg-kordon-red text-white" : tone === "green" ? "bg-kordon-green text-[#111214]" : "bg-[#2b2d31] text-[#f2f3f5]";
-  return (
-    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${toneClass}`}>
-      {step}
-    </span>
-  );
 }
 
 export function ServerSetupGuideModal({
@@ -170,16 +160,15 @@ export function ServerSetupGuideModal({
     readyState && (
       <form onSubmit={handleCreateRoomSubmit} className="kordon-setup-entrance space-y-3">
         <div role="status" className="space-y-1 rounded-lg border border-kordon-green/40 bg-kordon-green/10 p-3">
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-kordon-green">
-            <CircleCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <p className="text-xs font-semibold text-kordon-green">
             {readyStatusMessage}
           </p>
-          <p className="break-all font-mono text-[11px] text-[#e5e7eb]">{readyState.url}</p>
+          <p className="break-all text-[11px] text-[#e5e7eb]">{readyState.url}</p>
         </div>
 
         <div className={CARD_CLASS}>
-          <div className="flex items-center gap-2">
-            <StepBadge step={3} tone="green" />
+          <div className="flex items-baseline gap-1.5">
+            <span className="text-sm font-semibold text-[#949ba4]">3.</span>
             <label htmlFor="setup-server-name" className="text-sm font-semibold text-[#f2f3f5]">
               {t("modals.serverSetup.step3Title")}
             </label>
@@ -222,7 +211,7 @@ export function ServerSetupGuideModal({
     <Dialog open={open} onOpenChange={(v) => { if (!v) { setApiToken(""); onClose(); } }}>
       <DialogContent className="kordon-setup-entrance flex h-[min(90dvh,560px)] w-[min(92vw,520px)] max-w-[520px] flex-col overflow-hidden">
         <DialogHeader className="mb-3 shrink-0 pr-8">
-          <DialogTitle className="flex items-center gap-2"><Cloud className="h-5 w-5 text-kordon-red" />{t("modals.serverSetup.title")}</DialogTitle>
+          <DialogTitle>{t("modals.serverSetup.title")}</DialogTitle>
           <DialogDescription>{t("modals.serverSetup.description")}</DialogDescription>
         </DialogHeader>
 
@@ -236,8 +225,8 @@ export function ServerSetupGuideModal({
             {!readyState ? (
               <>
                 <div className={CARD_CLASS}>
-                  <div className="flex items-center gap-2">
-                    <StepBadge step={1} tone="red" />
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-sm font-semibold text-[#949ba4]">1.</span>
                     <span className="text-sm font-semibold text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Title")}</span>
                   </div>
                   <button
@@ -255,8 +244,8 @@ export function ServerSetupGuideModal({
                 </div>
 
                 <form onSubmit={handleAutoDeploy} className={CARD_CLASS}>
-                  <div className="flex items-center gap-2">
-                    <StepBadge step={2} tone="neutral" />
+                  <div className="flex items-baseline gap-1.5">
+                    <span className="text-sm font-semibold text-[#949ba4]">2.</span>
                     <label htmlFor="setup-cf-token" className="text-sm font-semibold text-[#f2f3f5]">
                       {t("modals.serverSetup.autoStep2Title")}
                     </label>
@@ -272,10 +261,9 @@ export function ServerSetupGuideModal({
                     aria-invalid={Boolean(deployErrorKey)}
                     aria-describedby={deployErrorKey ? "setup-deploy-error" : undefined}
                     placeholder={t("modals.serverSetup.tokenPlaceholder")}
-                    className={`w-full font-mono text-xs disabled:opacity-60 ${INPUT_CLASS}`}
+                    className={`w-full text-xs disabled:opacity-60 ${INPUT_CLASS}`}
                   />
-                  <p className="flex items-center gap-1.5 text-[11px] text-[#949ba4]">
-                    <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-kordon-green" />
+                  <p className="text-[11px] text-[#949ba4]">
                     {t("modals.serverSetup.tokenPrivacyHint")}
                   </p>
                   {deployErrorKey && <p id="setup-deploy-error" role="alert" className="text-xs text-red-300">{t(deployErrorKey)}</p>}
@@ -310,7 +298,7 @@ export function ServerSetupGuideModal({
                   aria-invalid={Boolean(probeError)}
                   aria-describedby={probeError ? "setup-server-error" : undefined}
                   placeholder={APP_CONFIG.server.exampleHost}
-                  className={`min-w-0 flex-1 font-mono text-xs ${INPUT_CLASS}`}
+                  className={`min-w-0 flex-1 text-xs ${INPUT_CLASS}`}
                 />
                 {!readyState && (
                   <button

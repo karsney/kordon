@@ -264,7 +264,7 @@ export class SignalingClient {
     }
   }
 
-  disconnect(): void {
+  private detachForDisconnect(): WebSocket | null {
     this.manualClose = true;
     this.roomReady = false;
     this.stopLiveness();
@@ -272,12 +272,12 @@ export class SignalingClient {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.ws) {
-      this.ws.onopen = null;
-      this.ws.onmessage = null;
-      this.ws.onclose = null;
-      this.ws.onerror = null;
-      this.ws.close();
+    const closingWs = this.ws;
+    if (closingWs) {
+      closingWs.onopen = null;
+      closingWs.onmessage = null;
+      closingWs.onclose = null;
+      closingWs.onerror = null;
       this.ws = null;
     }
     if (this.options) {
@@ -288,6 +288,38 @@ export class SignalingClient {
     }
     this.activeRoomId = null;
     this.iceServers = [];
+    return closingWs;
+  }
+
+  disconnect(): void {
+    const closingWs = this.detachForDisconnect();
+    if (closingWs) {
+      try {
+        closingWs.close();
+      } catch {
+        // Already closed
+      }
+    }
+  }
+
+  disconnectSoon(delayMs = 80): void {
+    const closingWs = this.detachForDisconnect();
+    if (!closingWs) return;
+    if (closingWs.readyState !== WebSocket.OPEN) {
+      try {
+        closingWs.close();
+      } catch {
+        // Already closed
+      }
+      return;
+    }
+    window.setTimeout(() => {
+      try {
+        closingWs.close();
+      } catch {
+        // Already closed
+      }
+    }, delayMs);
   }
 }
 

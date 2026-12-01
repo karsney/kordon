@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { BellOff, Cloud, Plus, Settings } from "lucide-react";
+import { BellOff, Cloud, LogOut, Plus, Settings } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
 import { parseInviteInput } from "../lib/inviteCode";
@@ -31,6 +31,7 @@ interface ServerRailProps {
   onJoinByCode: (inviteCode: string, pin?: string) => void;
   onOpenServerGuide: () => void;
   onOpenSettings?: () => void;
+  onLeaveServer?: (roomId: string) => void;
 }
 
 const NOTIFICATION_MODES = [
@@ -89,6 +90,7 @@ export function ServerRail({
   onJoinByCode,
   onOpenServerGuide,
   onOpenSettings,
+  onLeaveServer,
 }: ServerRailProps) {
   const { locale, plural, t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -246,6 +248,22 @@ export function ServerRail({
                           </SelectContent>
                         </Select>
                       </div>
+                      {onLeaveServer && (
+                        <>
+                          <div className="my-1.5 h-px bg-[#2c2e33]" />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setMenuRoomId(null);
+                              onLeaveServer(room.roomId);
+                            }}
+                            className="flex h-8 w-full items-center justify-between gap-2 rounded-md px-2 text-xs font-medium text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
+                          >
+                            <span>{t("voice.sidebar.leaveServer")}</span>
+                            <LogOut className="h-3.5 w-3.5" />
+                          </button>
+                        </>
+                      )}
                     </PopoverContent>
                   </Popover>
                   {notificationsOff && (
@@ -323,7 +341,7 @@ export function ServerRail({
             </TabsList>
 
             <TabsContent value="create">
-              <div className="flex min-h-[244px] flex-col justify-between gap-3">
+              <div className={`flex flex-col justify-between gap-3 ${hasServerUrl ? "h-[272px]" : "h-[316px]"}`}>
                 {!hasServerUrl ? (
                   <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
                     <p className="leading-relaxed">
@@ -394,7 +412,7 @@ export function ServerRail({
             </TabsContent>
 
             <TabsContent value="join">
-              <div className="flex min-h-[244px] flex-col justify-between gap-3">
+              <div className={`flex flex-col justify-between gap-3 ${hasServerUrl ? "h-[272px]" : "h-[316px]"}`}>
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -410,17 +428,23 @@ export function ServerRail({
                     <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
                       {t("common.welcome.inviteCodeLabel")}
                     </label>
-                    <input
+                    <textarea
                       id="server-rail-invite"
-                      type="text"
+                      rows={2}
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" && !e.shiftKey) {
+                          e.preventDefault();
+                          e.currentTarget.form?.requestSubmit();
+                        }
+                      }}
                       placeholder={hasServerUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
                       autoCapitalize="characters"
                       spellCheck={false}
                       maxLength={180}
                       required
-                      className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
+                      className="w-full resize-none break-all rounded-md border border-[#2c2e33] bg-[#111214] px-3 py-2 text-xs leading-relaxed text-[#f2f3f5] outline-none focus:border-kordon-red"
                     />
                     {!hasServerUrl && (
                       <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">

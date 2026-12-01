@@ -23,7 +23,7 @@ export const errors = {
     INVALID_SESSION:
       "Session verification failed for this server. If you restored an older backup or wiped your app data, ask the host or create a fresh profile in Settings.",
     INVITE_EXHAUSTED: "Could not generate an invite code. Please try again.",
-    ROOM_NOT_FOUND: "Server not found or invite code is invalid.",
+    ROOM_NOT_FOUND: "This server was deleted or no longer exists.",
     KICKED: "You were removed from the server. Use the invite code to rejoin.",
     KICKED_BY_MODERATOR: "Removed by a moderator.",
     PIN_REQUIRED: "This server requires a PIN.",

@@ -89,6 +89,7 @@ export const common: TranslationDict["common"] = {
       "İlk kez katılıyorsan arkadaşının gönderdiği tam davet bağlantısını yapıştır. KRD-XXXX gibi kısa kodlar aynı sunucuya bağlıyken çalışır.",
     serverPinLabel: "Sunucu PIN",
     serverPinPlaceholder: "İsteğe bağlı",
+    connectingServer: "Sunucuya bağlanılıyor...",
     restoreBackup: "Yedekten geri yükle",
   },
   serverUnreachable: {

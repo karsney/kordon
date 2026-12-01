@@ -25,7 +25,7 @@ export const errors: TranslationDict["errors"] = {
     INVALID_SESSION:
       "Bu sunucu için oturum doğrulanamadı. Eski bir yedek yüklediyseniz veya uygulamayı sıfırladıysanız Ayarlar üzerinden yeni hesap açabilir ya da sunucu sahibinden destek isteyebilirsiniz.",
     INVITE_EXHAUSTED: "Davet kodu üretilemedi. Lütfen tekrar deneyin.",
-    ROOM_NOT_FOUND: "Sunucu bulunamadı veya davet kodu geçersiz.",
+    ROOM_NOT_FOUND: "Bu sunucu silinmiş veya artık mevcut değil.",
     KICKED: "Sunucudan çıkarıldın. Yeniden katılmak için davet kodunu kullan.",
     KICKED_BY_MODERATOR: "Yetkili tarafından çıkarıldın.",
     PIN_REQUIRED: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",

@@ -50,9 +50,10 @@ Download the `_x64-setup.exe` installer from the official [GitHub Releases](http
 Only one person in the group needs to deploy a server:
 
 1. In Kordon, open **Host Your Own Server** and click **Get Cloudflare Token**.
-2. Sign in to Cloudflare, click **Create Token**, pick **Edit Cloudflare Workers**, enter any name, choose **All zones** and **All accounts**, then click **Continue to summary** and **Create Token**.
-3. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon deploys the server directly to your Cloudflare account and connects it for you.
-4. Name your server, create it, and share the invite link from **Copy Invite** with friends.
+2. Sign in to Cloudflare, click **Create Token**, select **Edit Cloudflare Workers**, and enter a name in **Token name**.
+3. Click **Continue to summary**. Under **Edit Zone policy** choose **All zones**, under **Edit Account policy** choose **All accounts**, then click **Continue to summary** and **Create Token**.
+4. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon deploys the server directly to your Cloudflare account and connects it for you.
+5. Name your server, create it, and share the invite link from **Copy Invite** with friends.
 
 If you already have a running Worker server, switch to the **Existing Server** tab to test and connect its `*.workers.dev` address. For troubleshooting and manual deployment details, see the [Self-hosting guide](docs/ai-kurulum.md).
 

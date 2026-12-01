@@ -368,8 +368,13 @@ export function useKordonSession() {
     if (roomRef.current?.roomId !== roomId && !isAttempt) return;
     if (lastHelloRef.current?.hello.roomId === roomId) lastHelloRef.current = null;
     resetReachability();
-    if (youRef.current?.channelId) signalingRef.current?.send({ type: "join-channel", channelId: null });
-    resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnect();
+    if (roomRef.current?.roomId === roomId) {
+      if (youRef.current?.channelId) signalingRef.current?.send({ type: "join-channel", channelId: null });
+      signalingRef.current?.send({ type: "leave-room" });
+      resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnectSoon(80);
+    } else {
+      resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnect();
+    }
     setRoom(null); setActiveRoomId(null); store.saveActiveRoomId(null);
   };
   const unreachableRoomId = lastHelloRef.current?.hello.roomId ?? room?.roomId ?? activeRoomId ?? null;

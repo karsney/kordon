@@ -8,9 +8,9 @@ export const modals = {
     },
     autoStep1Title: "Get your Cloudflare token",
     getCloudflareToken: "Get Cloudflare Token",
-    autoStep1Line1: "1. Sign in to Cloudflare, click Create Token, pick Edit Cloudflare Workers, and enter any name.",
-    autoStep1Line2: "2. Choose All zones and All accounts, then click Continue to summary and Create Token.",
-    autoStep1Line3: "3. Copy the token and paste it below.",
+    autoStep1Line1: "1. Sign in to Cloudflare, click Create Token, select Edit Cloudflare Workers, and enter a name in Token name.",
+    autoStep1Line2: "2. Click Continue to summary. Under Edit Zone policy choose All zones, under Edit Account policy choose All accounts, then click Continue to summary and Create Token.",
+    autoStep1Line3: "3. Copy the generated token and paste it below.",
     autoStep2Title: "Paste token and deploy",
     tokenPlaceholder: "Paste your Cloudflare API token",
     tokenPrivacyHint:
@@ -175,6 +175,13 @@ export const modals = {
     pinPlaceholder: "Enter PIN",
     pinHint: "This channel is PIN-protected. Enter the current PIN to delete it.",
     deleting: "Deleting...",
+  },
+  leaveServer: {
+    title: "Leave Server",
+    description: "Are you sure you want to leave {name}?",
+    lastMemberWarning:
+      "You are the last member in this server. Leaving will permanently delete the server and its invite link.",
+    confirm: "Leave Server",
   },
   avatarCrop: {
     title: "Adjust Profile Photo",

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Cloud, LogIn, Plus, Upload } from "lucide-react";
+import { Cloud, LoaderCircle, LogIn, Plus, Upload } from "lucide-react";
 import { SUPPORTED_LOCALES, useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { parseInviteInput } from "../lib/inviteCode";
@@ -11,6 +11,7 @@ import { KordonLogo } from "./KordonLogo";
 interface WelcomeScreenProps {
   profile: UserProfile | null;
   serverUrl: string;
+  connecting?: boolean;
   onSaveProfile: (nickname: string, avatarColor: string) => void;
   onCreateRoom: (roomName: string) => void;
   onJoinByCode: (inviteCode: string, pin?: string) => void;
@@ -21,6 +22,7 @@ interface WelcomeScreenProps {
 export function WelcomeScreen({
   profile,
   serverUrl,
+  connecting = false,
   onSaveProfile,
   onCreateRoom,
   onJoinByCode,
@@ -191,6 +193,20 @@ export function WelcomeScreen({
     );
   }
 
+  if (connecting) {
+    return (
+      <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+        {languageToggle}
+        <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[#2c2e33] bg-[#232428] p-8 text-center shadow-2xl">
+          <LoaderCircle aria-hidden="true" className="h-6 w-6 animate-spin text-kordon-red" />
+          <p className="text-sm font-medium text-[#f2f3f5]">
+            {t("common.welcome.connectingServer")}
+          </p>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
       {backupFileInput}
@@ -329,18 +345,24 @@ export function WelcomeScreen({
               >
                 {t("common.welcome.inviteCodeLabel")}
               </label>
-              <input
+              <textarea
                 id="welcome-invite"
-                type="text"
+                rows={2}
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
+                }}
                 placeholder={serverUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
                 autoCapitalize="characters"
                 spellCheck={false}
                 maxLength={180}
                 autoFocus
                 required
-                className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
+                className="w-full resize-none break-all rounded-md border border-[#2c2e33] bg-[#111214] px-3 py-2 text-xs leading-relaxed text-[#f2f3f5] outline-none focus:border-kordon-red"
               />
               {!serverUrl && (
                 <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">

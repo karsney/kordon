@@ -290,6 +290,105 @@ test("SignalingClient upgrades ICE on room-snapshot with mediaToken and clears a
   }
 });
 
+test("SignalingClient.disconnectSoon flushes outbound leave-room before closing without interfering with immediate reconnect", async () => {
+  clearRoomMediaAuth();
+  const originalWebSocket = globalThis.WebSocket;
+  const sockets = [];
+  class FakeWebSocket {
+    static OPEN = 1;
+    readyState = 1;
+    sent = [];
+    closed = false;
+    constructor(url) {
+      this.url = url;
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(data);
+    }
+    close() {
+      this.closed = true;
+      this.readyState = 3;
+    }
+  }
+  globalThis.WebSocket = FakeWebSocket;
+
+  try {
+    const statuses = [];
+    const client = new SignalingClient();
+    client.connect({
+      serverUrl: "wss://server-a.invalid/ws",
+      hello: {
+        type: "hello",
+        clientId: "cid-1",
+        nickname: "Ada",
+        action: "join",
+        inviteCode: "KRD-1111",
+      },
+      onMessage: () => {},
+      onStatus: (s) => statuses.push(s),
+    });
+
+    const firstWs = sockets[0];
+    firstWs.onmessage({
+      data: JSON.stringify({
+        type: "room-snapshot",
+        snapshot: {
+          roomId: "room-1",
+          name: "Room 1",
+          inviteCode: "KRD-1111",
+          ownerId: "cid-1",
+          channels: [],
+          peers: [],
+          messages: [],
+        },
+        you: {
+          clientId: "cid-1",
+          nickname: "Ada",
+          channelId: null,
+          muted: false,
+          deafened: false,
+          streaming: false,
+          isOwner: true,
+        },
+      }),
+    });
+
+    client.send({ type: "leave-room" });
+    assert.equal(firstWs.sent.length, 1);
+    assert.deepEqual(JSON.parse(firstWs.sent[0]), { type: "leave-room" });
+
+    client.disconnectSoon(30);
+    assert.equal(firstWs.closed, false);
+    assert.equal(statuses[statuses.length - 1], "disconnected");
+
+    // Reconnecting immediately must open a second socket that stays open when the first socket closes.
+    client.connect({
+      serverUrl: "wss://server-b.invalid/ws",
+      hello: {
+        type: "hello",
+        clientId: "cid-1",
+        nickname: "Ada",
+        action: "join",
+        inviteCode: "KRD-2222",
+      },
+      onMessage: () => {},
+      onStatus: (s) => statuses.push(s),
+    });
+    const secondWs = sockets[1];
+    assert.equal(secondWs.closed, false);
+
+    await new Promise((r) => setTimeout(r, 60));
+    assert.equal(firstWs.closed, true);
+    assert.equal(secondWs.closed, false);
+
+    client.disconnect();
+  } finally {
+    globalThis.WebSocket = originalWebSocket;
+    clearRoomMediaAuth();
+  }
+});
+
 test("uploadRoomAttachment sends auth headers and channelId, and triggerDownload toasts on non-ok response", async () => {
   clearRoomMediaAuth();
   setActiveLocale("en");

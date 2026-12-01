@@ -278,6 +278,7 @@ export type ClientToServerMessage =
   | { type: "voice-disconnect"; targetPeerId: string }
   | { type: "rotate-invite" }
   | { type: "kick-peer"; targetPeerId: string }
+  | { type: "leave-room" }
   | { type: "typing"; channelId: string }
   | { type: "ping"; ts: number };
 

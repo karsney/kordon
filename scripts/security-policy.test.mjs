@@ -344,6 +344,77 @@ async function run() {
     adminUser.close();
     member.close();
     realLegacyOwner.close();
+
+    // 2e. leave-room: owner leave transfers ownership (preferring admin) & last member leave deletes room
+    await sleep(100);
+    const leaveOwner = await connectClient(wsUrl);
+    leaveOwner.send({
+      type: "hello",
+      clientId: "sec-leave-owner",
+      clientSecret: "sec-leave-owner-secret",
+      nickname: "SecLeaveOwner",
+      action: "create",
+      roomName: "SecLeaveRoom",
+    });
+    const leaveOwnerSnap = await leaveOwner.nextOfType("room-snapshot");
+    const leaveInvite = leaveOwnerSnap.snapshot.inviteCode;
+
+    const leaveMember = await connectClient(wsUrl);
+    leaveMember.send({
+      type: "hello",
+      clientId: "sec-leave-member",
+      clientSecret: "sec-leave-member-secret",
+      nickname: "SecLeaveMember",
+      action: "join",
+      inviteCode: leaveInvite,
+    });
+    await leaveMember.nextOfType("room-snapshot");
+    await leaveOwner.nextOfType("peer-joined");
+
+    const leaveAdmin = await connectClient(wsUrl);
+    leaveAdmin.send({
+      type: "hello",
+      clientId: "sec-leave-admin",
+      clientSecret: "sec-leave-admin-secret",
+      nickname: "SecLeaveAdmin",
+      action: "join",
+      inviteCode: leaveInvite,
+    });
+    await leaveAdmin.nextOfType("room-snapshot");
+    leaveOwner.send({ type: "member-set-role", targetClientId: "sec-leave-admin", role: "admin" });
+    await leaveAdmin.nextOfType("members-updated");
+    await leaveMember.nextOfType("members-updated");
+    leaveAdmin.drain();
+    leaveMember.drain();
+
+    leaveOwner.send({ type: "leave-room" });
+    const leftOwnerPeer = await leaveAdmin.nextOfType("peer-left");
+    assert.equal(leftOwnerPeer.clientId, "sec-leave-owner");
+    const promotedAdmin = await leaveAdmin.nextOfType("peer-updated");
+    assert.equal(promotedAdmin.peer.clientId, "sec-leave-admin");
+    assert.equal(promotedAdmin.peer.isOwner, true);
+    assert.equal(promotedAdmin.peer.role, "owner");
+    const membersAfterLeave = await leaveMember.nextOfType("members-updated");
+    assert.equal(membersAfterLeave.members.some((m) => m.clientId === "sec-leave-owner"), false);
+    assert.equal(membersAfterLeave.members.find((m) => m.clientId === "sec-leave-admin")?.role, "owner");
+
+    // Remaining two members leave -> room & invite deleted
+    leaveMember.send({ type: "leave-room" });
+    await leaveAdmin.nextOfType("peer-left");
+    leaveAdmin.send({ type: "leave-room" });
+    await sleep(100);
+
+    const deletedJoin = await connectClient(wsUrl);
+    deletedJoin.send({
+      type: "hello",
+      clientId: "sec-deleted-join",
+      nickname: "DeletedCheck",
+      action: "join",
+      inviteCode: leaveInvite,
+    });
+    const deletedErr = await deletedJoin.nextOfType("error");
+    assert.equal(deletedErr.code, "ROOM_NOT_FOUND");
+    deletedJoin.close();
   } finally {
     server.close();
     if (fs.existsSync(dataFile)) fs.unlinkSync(dataFile);

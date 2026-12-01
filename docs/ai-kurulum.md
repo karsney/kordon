@@ -27,7 +27,7 @@ Guests do not need a Cloudflare account or Node.js.
 Only one person in the group needs to deploy the Worker:
 
 1. In Kordon, open **Host Your Server**, or **Kendi Sunucunu Kur** in Turkish, and select **Get Cloudflare Token**.
-2. Sign in to Cloudflare, click **Create Token**, pick **Edit Cloudflare Workers**, enter any token name, choose **All zones** and **All accounts**, then click **Continue to summary** and **Create Token**.
+2. Sign in to Cloudflare, click **Create Token**, select **Edit Cloudflare Workers**, and enter a name in **Token name**. Click **Continue to summary**, choose **All zones** under **Edit Zone policy** and **All accounts** under **Edit Account policy**, then click **Continue to summary** and **Create Token**.
 3. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon uses the token once in memory to deploy the bundled Worker to your Cloudflare account, verifies health, and never stores the token.
 4. For manual CLI deployment instead, clone or download this repository and run the commands below from the repository root:
 

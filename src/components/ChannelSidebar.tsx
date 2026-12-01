@@ -85,6 +85,7 @@ export function ChannelSidebar({
   onToggleChannelMute, onError,
 }: ChannelSidebarProps) {
   const { t } = useI18n();
+  const [serverMenuOpen, setServerMenuOpen] = useState(false);
   const [copied, setCopied] = useState(false);
   const [createKind, setCreateKind] = useState<"text" | "voice" | null>(null);
   const [renameTarget, setRenameTarget] = useState<ChannelInfo | null>(null);
@@ -133,7 +134,7 @@ export function ChannelSidebar({
       style={{ width: width ?? 256 }}
       className="flex h-full shrink-0 flex-col border-r border-[#282934] bg-[#121217]"
     >
-      <Popover>
+      <Popover open={serverMenuOpen} onOpenChange={setServerMenuOpen}>
         <PopoverTrigger asChild>
           <button
             type="button"
@@ -179,7 +180,10 @@ export function ChannelSidebar({
           <div className="my-1 h-px bg-[#2c2e33]" />
           <button
             type="button"
-            onClick={() => onLeaveServer(room.roomId)}
+            onClick={() => {
+              setServerMenuOpen(false);
+              onLeaveServer(room.roomId);
+            }}
             className={`${SERVER_MENU_ITEM_CLASS} text-kordon-red hover:bg-kordon-red hover:text-white`}
           >
             <span>{t("voice.sidebar.leaveServer")}</span>

@@ -10,9 +10,9 @@ export const modals: TranslationDict["modals"] = {
     },
     autoStep1Title: "Cloudflare anahtarını al",
     getCloudflareToken: "Cloudflare Anahtarı Al",
-    autoStep1Line1: "1. Cloudflare'e girip Create Token de, Edit Cloudflare Workers seç ve bir isim yaz.",
-    autoStep1Line2: "2. All zones ve All accounts seçip Continue to summary ardından Create Token de.",
-    autoStep1Line3: "3. Çıkan anahtarı kopyalayıp aşağıya yapıştır.",
+    autoStep1Line1: "1. Cloudflare'e giriş yapıp Create Token düğmesine tıklayın, Edit Cloudflare Workers şablonunu seçin ve Token name alanına bir ad yazın.",
+    autoStep1Line2: "2. Continue to summary düğmesine basın. Edit Zone policy alanında All zones, Edit Account policy alanında All accounts seçip Continue to summary ve Create Token adımlarını tamamlayın.",
+    autoStep1Line3: "3. Oluşturulan anahtarı kopyalayıp aşağıdaki alana yapıştırın.",
     autoStep2Title: "Anahtarı yapıştır ve kur",
     tokenPlaceholder: "Cloudflare API anahtarını yapıştır",
     tokenPrivacyHint:
@@ -179,6 +179,13 @@ export const modals: TranslationDict["modals"] = {
     pinHint:
       "Bu kanal PIN ile korunuyor. Silmek için mevcut PIN'i doğrula.",
     deleting: "Siliniyor...",
+  },
+  leaveServer: {
+    title: "Sunucudan Ayrıl",
+    description: "{name} sunucusundan ayrılmak istediğinize emin misiniz?",
+    lastMemberWarning:
+      "Bu sunucudaki son üyesiniz. Ayrıldığınızda sunucu ve davet bağlantısı kalıcı olarak silinir.",
+    confirm: "Sunucudan Ayrıl",
   },
   avatarCrop: {
     title: "Profil Fotoğrafını Ayarla",

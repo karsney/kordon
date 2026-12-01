@@ -87,6 +87,7 @@ export const common = {
       "First time joining? Paste the full invite link from your friend. Short codes like KRD-XXXX work after connecting to their server.",
     serverPinLabel: "Server PIN",
     serverPinPlaceholder: "Optional",
+    connectingServer: "Connecting to server...",
     restoreBackup: "Restore from backup",
   },
   serverUnreachable: {

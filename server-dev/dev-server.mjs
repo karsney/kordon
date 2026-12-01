@@ -1494,6 +1494,97 @@ export function createKordonDevServer(options = {}) {
           }
           break;
         }
+        case "leave-room": {
+          const rid = joinedRoomId;
+          const leavingId = peer.clientId;
+          joinedRoomId = null;
+
+          const leavingSockets = Array.from(roomMap.entries()).filter(([, p]) => p.clientId === leavingId);
+          for (const [targetSocket] of leavingSockets) {
+            roomMap.delete(targetSocket);
+            try {
+              targetSocket.end();
+            } catch {
+              // ignore
+            }
+          }
+          roomMap.delete(socket);
+
+          clearPendingLeave(rid, leavingId);
+          voiceRestoreBlockedSet.delete(leavingId);
+          getSecretMap(rid).delete(leavingId);
+
+          const remainingMembers = (room.members || []).filter((m) => m.clientId !== leavingId);
+          if (remainingMembers.length === 0) {
+            for (const [key, pending] of pendingLeaves.entries()) {
+              if (key.startsWith(`${rid}|`)) {
+                clearTimeout(pending.timer);
+                pendingLeaves.delete(key);
+              }
+            }
+            delete state.rooms[rid];
+            if (state.kicks?.[rid]) delete state.kicks[rid];
+            activeRooms.delete(rid);
+            roomMemberSecrets.delete(rid);
+            roomTokenKeys.delete(rid);
+            roomAttachments.delete(rid);
+            roomUploadLimits.delete(rid);
+            persist();
+            break;
+          }
+
+          room.members = remainingMembers;
+          room.adminIds = (room.adminIds || []).filter((id) => id !== leavingId);
+
+          broadcastRoom(rid, { type: "peer-left", clientId: leavingId });
+
+          let ownerChanged = false;
+          let previousOwnerId = "";
+          if (room.ownerId === leavingId) {
+            const remainingIds = new Set(remainingMembers.map((m) => m.clientId));
+            const nextOwnerId =
+              (room.adminIds || []).find((id) => remainingIds.has(id)) ||
+              remainingMembers[0].clientId;
+            previousOwnerId = room.ownerId;
+            room.ownerId = nextOwnerId;
+            room.adminIds = (room.adminIds || []).filter((id) => id !== nextOwnerId);
+            room.members = remainingMembers.map((m) =>
+              m.clientId === nextOwnerId ? { ...m, isOwner: true, role: "owner" } : m
+            );
+            ownerChanged = true;
+
+            for (const [, p] of roomMap.entries()) {
+              if (p.clientId === nextOwnerId) {
+                p.isOwner = true;
+                p.role = "owner";
+                broadcastRoom(rid, { type: "peer-updated", peer: p });
+              }
+            }
+            const pendingTarget = pendingLeaves.get(pendingKey(rid, nextOwnerId));
+            if (pendingTarget) {
+              pendingTarget.peer.isOwner = true;
+              pendingTarget.peer.role = "owner";
+            }
+          }
+
+          const timersChanged = syncVoiceTimers(room, roomPeers(rid));
+          persist();
+          if (ownerChanged) {
+            broadcastRoom(rid, {
+              type: "ownership-transferred",
+              ownerId: room.ownerId,
+              previousOwnerId,
+            });
+            broadcastChannels(rid);
+          } else if (timersChanged) {
+            broadcastChannels(rid);
+          }
+          broadcastRoom(rid, {
+            type: "members-updated",
+            members: room.members,
+          });
+          break;
+        }
       }
     };
 

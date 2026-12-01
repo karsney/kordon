@@ -1394,6 +1394,120 @@ try {
     }
   }
 
+  // --- leave-room: empty room deletion & owner promotion ---
+  {
+    const leaveDataFile = path.join(os.tmpdir(), `kordon-smoke-leave-${Date.now()}.json`);
+    const leaveServer = createKordonDevServer({ dataFile: leaveDataFile });
+    await new Promise((res) => leaveServer.listen(0, "127.0.0.1", res));
+    const leaveAddr = leaveServer.address();
+    const leavePort = typeof leaveAddr === "object" && leaveAddr ? leaveAddr.port : 8787;
+    const leaveUrl = `ws://127.0.0.1:${leavePort}/ws`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      // 1. Single/last member creates room and sends leave-room -> room & invite deleted
+      const solo = await connectClient(leaveUrl);
+      solo.send({
+        type: "hello",
+        clientId: "solo-owner",
+        clientSecret: "solo-secret",
+        nickname: "Solo",
+        action: "create",
+        roomName: "Solo Oda",
+      });
+      const soloSnap = await solo.nextOfType("room-snapshot");
+      const soloRoomId = soloSnap.snapshot.roomId;
+      const soloInvite = soloSnap.snapshot.inviteCode;
+
+      solo.send({ type: "leave-room" });
+      await sleep(100);
+
+      const joinDeletedByInvite = await connectClient(leaveUrl);
+      joinDeletedByInvite.send({
+        type: "hello",
+        clientId: "late-user",
+        nickname: "Late",
+        action: "join",
+        inviteCode: soloInvite,
+      });
+      const notFoundInvite = await joinDeletedByInvite.nextOfType("error");
+      assert.equal(notFoundInvite.code, "ROOM_NOT_FOUND");
+      joinDeletedByInvite.close();
+
+      const joinDeletedById = await connectClient(leaveUrl);
+      joinDeletedById.send({
+        type: "hello",
+        clientId: "late-user",
+        nickname: "Late",
+        action: "join",
+        roomId: soloRoomId,
+        inviteCode: soloInvite,
+      });
+      const notFoundId = await joinDeletedById.nextOfType("error");
+      assert.equal(notFoundId.code, "ROOM_NOT_FOUND");
+      joinDeletedById.close();
+
+      // 2. Room with 2 members: owner sends leave-room -> ownership transfers, peer-left & members-updated received
+      const owner2 = await connectClient(leaveUrl);
+      owner2.send({
+        type: "hello",
+        clientId: "owner-2",
+        clientSecret: "owner-2-secret",
+        nickname: "Owner2",
+        action: "create",
+        roomName: "Transfer Oda",
+      });
+      const snap2 = await owner2.nextOfType("room-snapshot");
+      const invite2 = snap2.snapshot.inviteCode;
+
+      const member2 = await connectClient(leaveUrl);
+      member2.send({
+        type: "hello",
+        clientId: "member-2",
+        clientSecret: "member-2-secret",
+        nickname: "Member2",
+        action: "join",
+        inviteCode: invite2,
+      });
+      await member2.nextOfType("room-snapshot");
+      await owner2.nextOfType("peer-joined");
+      member2.drain();
+
+      owner2.send({ type: "leave-room" });
+      const leftEvt = await member2.nextOfType("peer-left");
+      assert.equal(leftEvt.clientId, "owner-2");
+      const promotedPeer = await member2.nextOfType("peer-updated");
+      assert.equal(promotedPeer.peer.clientId, "member-2");
+      assert.equal(promotedPeer.peer.isOwner, true);
+      assert.equal(promotedPeer.peer.role, "owner");
+      const ownershipEvt = await member2.nextOfType("ownership-transferred");
+      assert.equal(ownershipEvt.ownerId, "member-2");
+      assert.equal(ownershipEvt.previousOwnerId, "owner-2");
+      const membersEvt = await member2.nextOfType("members-updated");
+      assert.equal(membersEvt.members.length, 1);
+      assert.equal(membersEvt.members[0].clientId, "member-2");
+      assert.equal(membersEvt.members[0].isOwner, true);
+      assert.equal(membersEvt.members[0].role, "owner");
+
+      // Last remaining member leaves -> room & invite deleted
+      member2.send({ type: "leave-room" });
+      await sleep(100);
+      const afterAllLeft = await connectClient(leaveUrl);
+      afterAllLeft.send({
+        type: "hello",
+        clientId: "check-empty",
+        nickname: "Check",
+        action: "join",
+        inviteCode: invite2,
+      });
+      const errAfterAll = await afterAllLeft.nextOfType("error");
+      assert.equal(errAfterAll.code, "ROOM_NOT_FOUND");
+      afterAllLeft.close();
+    } finally {
+      leaveServer.close();
+      if (fs.existsSync(leaveDataFile)) fs.unlinkSync(leaveDataFile);
+    }
+  }
+
   console.log("ALL SMOKE TESTS PASSED");
 } finally {
   server.close();

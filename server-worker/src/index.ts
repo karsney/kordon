@@ -326,6 +326,22 @@ export class InviteRegistry extends DurableObject<Env> {
     await this.ctx.storage.delete(inviteKey(inviteCode));
   }
 
+  async releaseInvite(inviteCode: string): Promise<void> {
+    const normalized = String(inviteCode || "").trim().toUpperCase();
+    if (!normalized) return;
+    await this.ctx.storage.transaction(async (txn) => {
+      const key = inviteKey(normalized);
+      const ownerRoomId = await txn.get<string>(key);
+      await txn.delete(key);
+      if (ownerRoomId) {
+        const currentCode = await txn.get<string>(roomInviteKey(ownerRoomId));
+        if (currentCode === normalized) {
+          await txn.delete(roomInviteKey(ownerRoomId));
+        }
+      }
+    });
+  }
+
   async resolveInvite(inviteCode: string): Promise<string | null> {
     const val = await this.ctx.storage.get<string>(inviteKey(inviteCode));
     return val ?? null;
@@ -1968,6 +1984,105 @@ export class RoomHub extends DurableObject<Env> {
           this.broadcast({ type: "members-updated", members: room.members });
         }
         if (timersChanged) this.broadcastChannels(room);
+        break;
+      }
+
+      case "leave-room": {
+        const leavingId = peer.clientId;
+        const leavingSockets = this.getActiveSockets().filter(([, p]) => p.clientId === leavingId);
+        for (const [targetWs] of leavingSockets) {
+          this.disconnectedSockets.add(targetWs);
+          this.setPeer(targetWs, null);
+          try {
+            targetWs.close(1000, "Left room");
+          } catch {
+            // ignore
+          }
+        }
+        this.disconnectedSockets.add(ws);
+        try {
+          this.setPeer(ws, null);
+        } catch {
+          // ignore
+        }
+
+        const remainingMembers = (room.members || []).filter((m) => m.clientId !== leavingId);
+        if (remainingMembers.length === 0) {
+          const reg = this.env.INVITE_REGISTRY.get(
+            this.env.INVITE_REGISTRY.idFromName("global-registry")
+          );
+          await reg.releaseInvite(room.inviteCode);
+          await this.ctx.storage.deleteAlarm();
+          await this.ctx.storage.deleteAll();
+          this.cachedRoom = null;
+          this.cachedMemberSecrets = null;
+          this.cachedRoomTokenKey = null;
+          this.cachedPendingLeaves = null;
+          this.cachedVoiceRestoreBlocked = null;
+          this.cachedPinLimits = null;
+          this.cachedUploadLimits = null;
+          this.kickedClients = null;
+          break;
+        }
+
+        await this.clearPendingLeave(leavingId);
+        await this.unblockVoiceRestore(leavingId);
+        const secrets = await this.loadMemberSecrets();
+        if (leavingId in secrets) {
+          const nextSecrets = { ...secrets };
+          delete nextSecrets[leavingId];
+          await this.saveMemberSecrets(nextSecrets);
+        }
+
+        room.members = remainingMembers;
+        room.adminIds = (room.adminIds || []).filter((id) => id !== leavingId);
+
+        this.broadcast({ type: "peer-left", clientId: leavingId });
+
+        let ownerChanged = false;
+        let previousOwnerId = "";
+        if (room.ownerId === leavingId) {
+          const remainingIds = new Set(remainingMembers.map((m) => m.clientId));
+          const nextOwnerId =
+            (room.adminIds || []).find((id) => remainingIds.has(id)) ||
+            remainingMembers[0].clientId;
+          previousOwnerId = room.ownerId;
+          room.ownerId = nextOwnerId;
+          room.adminIds = (room.adminIds || []).filter((id) => id !== nextOwnerId);
+          room.members = remainingMembers.map((m) =>
+            m.clientId === nextOwnerId ? { ...m, isOwner: true, role: "owner" as const } : m
+          );
+          ownerChanged = true;
+
+          for (const [sock, p] of this.getActiveSockets()) {
+            if (p.clientId === nextOwnerId) {
+              p.isOwner = true;
+              p.role = "owner";
+              this.setPeer(sock, p);
+              this.broadcast({ type: "peer-updated", peer: p });
+            }
+          }
+          const pendingEntries = await this.loadPendingLeaves();
+          if (pendingEntries[nextOwnerId]) {
+            pendingEntries[nextOwnerId].peer.isOwner = true;
+            pendingEntries[nextOwnerId].peer.role = "owner";
+            await this.savePendingLeaves(pendingEntries);
+          }
+        }
+
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
+        await this.saveRoom(room);
+        if (ownerChanged) {
+          this.broadcast({
+            type: "ownership-transferred",
+            ownerId: room.ownerId,
+            previousOwnerId,
+          });
+          this.broadcastChannels(room);
+        } else if (timersChanged) {
+          this.broadcastChannels(room);
+        }
+        this.broadcast({ type: "members-updated", members: room.members });
         break;
       }
     }
