@@ -107,7 +107,7 @@ export function ChatComposer({
     }
     setUploading(true);
     try {
-      setPendingAttachment(await uploadRoomAttachment(serverUrl, roomId, file));
+      setPendingAttachment(await uploadRoomAttachment(serverUrl, roomId, file, channel.id));
       setPendingImage(null);
     } catch (err) {
       onError(err instanceof Error ? err.message : t("errors.uploadFailed"));

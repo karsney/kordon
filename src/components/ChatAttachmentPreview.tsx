@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Check, Copy, Download, FileText, X } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { ChatAttachment } from "../types/protocol";
-import { copyImageToClipboard, formatBytes, triggerDownload } from "../lib/fileAttachment";
+import { copyImageToClipboard, formatBytes, triggerDownload, withMediaAuthUrl } from "../lib/fileAttachment";
 import { Dialog, DialogContent } from "./ui/dialog";
 
 interface MessageAttachmentsProps {
@@ -71,7 +71,7 @@ export function MessageAttachments({
           <div className="mt-1.5 flex flex-col items-start gap-1">
             <video
               controls
-              src={attachment.url}
+              src={withMediaAuthUrl(attachment.url)}
               className="max-h-72 max-w-md rounded-lg border border-[#2c2e33] bg-black"
             />
             <button

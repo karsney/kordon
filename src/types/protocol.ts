@@ -24,6 +24,7 @@ export interface GameActivity {
 
 export interface UserProfile {
   clientId: string;
+  clientSecret?: string;
   nickname: string;
   avatarColor: string;
   avatarUrl?: string;
@@ -212,6 +213,7 @@ export type ClientToServerMessage =
   | {
       type: "hello";
       clientId: string;
+      clientSecret?: string;
       nickname: string;
       avatarColor?: string;
       avatarUrl?: string;
@@ -279,7 +281,7 @@ export type ClientToServerMessage =
   | { type: "ping"; ts: number };
 
 export type ServerToClientMessage =
-  | { type: "room-snapshot"; snapshot: RoomSnapshot; you: PeerState }
+  | { type: "room-snapshot"; snapshot: RoomSnapshot; you: PeerState; mediaToken?: string }
   | { type: "room-updated"; name: string; iconUrl?: string; hasPin?: boolean }
   | { type: "ownership-transferred"; ownerId: string; previousOwnerId: string }
   | { type: "peer-joined"; peer: PeerState }

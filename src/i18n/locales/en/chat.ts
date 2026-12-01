@@ -44,6 +44,7 @@ export const chat = {
     copyImage: "Copy Image",
     defaultDownloadName: "kordon-image.webp",
   },
+  attachmentUnavailable: "This file is no longer available or could not be downloaded.",
   reply: {
     attachmentOrImage: "Attachment or image",
     replyingAttachmentOrImage: "Replying to attachment or image",

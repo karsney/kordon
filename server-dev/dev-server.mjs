@@ -3,18 +3,22 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  computeMediaToken,
+  consumeUploadQuota,
+  normalizeClientSecret,
+  sha256Hex,
+  verifyClientSecret,
+  verifyRoomMediaAuth,
+} from "../server-worker/shared/auth.js";
 import { pinMatches, resolveNewPin } from "../server-worker/shared/pin.js";
 import { bindChatMentions } from "../server-worker/shared/chatIdentities.js";
 import {
   PIN_ERROR_CODES,
-  PIN_RATE_LIMIT,
-  PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
-  hasPinLimitEntry,
+  evaluateDualPinAttempt,
   pinAttemptErrorPayload,
-  pinLimitCheck,
-  pinLimitFailure,
-  pinLimitSuccess,
+  pinRateLimitedMessage,
 } from "../server-worker/shared/pinRateLimit.js";
 import {
   canAccessChannel,
@@ -190,12 +194,36 @@ function decodeWsFrames(buffer) {
   return { messages, remaining: buffer.subarray(offset) };
 }
 
+const STUN_ONLY_SERVERS = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" },
+];
+
+function corsHeaders() {
+  return {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Kordon-Client-Id, X-Kordon-Media-Token",
+  };
+}
+
+function extractMediaAuth(req, url) {
+  const roomId = (url.searchParams.get("roomId") || String(req.headers["x-kordon-room-id"] || "")).trim();
+  const cid = (url.searchParams.get("cid") || String(req.headers["x-kordon-client-id"] || "")).trim();
+  const token = (url.searchParams.get("token") || String(req.headers["x-kordon-media-token"] || "")).trim();
+  return { roomId, cid, token };
+}
+
 export function createKordonDevServer(options = {}) {
   const dataFile = options.dataFile || DEFAULT_DATA_FILE;
   const inviteCodeGenerator =
     typeof options.inviteCodeGenerator === "function"
       ? options.inviteCodeGenerator
       : generateInviteCode;
+  const resolveClientIp =
+    typeof options.resolveClientIp === "function"
+      ? options.resolveClientIp
+      : (req) => req.socket.remoteAddress;
   let state = { rooms: {}, kicks: {} };
 
   if (fs.existsSync(dataFile)) {
@@ -243,7 +271,39 @@ export function createKordonDevServer(options = {}) {
    * otomatik reconnect eski ses kanalını geri yüklemez; açık katılım temizler.
    */
   const voiceRestoreBlockedSet = new Set();
+  const roomMemberSecrets = new Map();
+  const roomTokenKeys = new Map();
+  const roomAttachments = new Map();
+  const roomUploadLimits = new Map();
   let pinLimits = createPinLimitState();
+
+  const getSecretMap = (roomId) => {
+    let map = roomMemberSecrets.get(roomId);
+    if (!map) {
+      map = new Map();
+      roomMemberSecrets.set(roomId, map);
+    }
+    return map;
+  };
+
+  const getRoomTokenKey = (roomId) => roomTokenKeys.get(roomId) || null;
+
+  const getOrCreateRoomTokenKey = (roomId) => {
+    let key = roomTokenKeys.get(roomId);
+    if (!key) {
+      key = crypto.randomUUID() + crypto.randomUUID();
+      roomTokenKeys.set(roomId, key);
+    }
+    return key;
+  };
+
+  const deleteRoomAttachment = (roomId, attId) => {
+    if (!attId) return;
+    const store = roomAttachments.get(roomId);
+    if (!store) return;
+    store.items.delete(attId);
+    store.order = store.order.filter((id) => id !== attId);
+  };
 
   const limitKeyFor = (scope, roomId, address) => {
     const digest = crypto
@@ -265,6 +325,17 @@ export function createKordonDevServer(options = {}) {
     if (!map) return;
     for (const sock of map.keys()) {
       if (sock !== excludeSocket) {
+        sendJson(sock, obj);
+      }
+    }
+  };
+
+  const broadcastChannel = (roomId, room, channelId, obj, excludeSocket = null) => {
+    const ch = room.channels.find((c) => c.id === channelId);
+    const map = activeRooms.get(roomId);
+    if (!ch || !map) return;
+    for (const [sock, p] of map.entries()) {
+      if (sock !== excludeSocket && canAccessChannel(room, p.clientId, ch)) {
         sendJson(sock, obj);
       }
     }
@@ -363,23 +434,151 @@ export function createKordonDevServer(options = {}) {
     pendingLeaves.set(key, { peer, timer });
   };
 
-  const server = http.createServer((req, res) => {
-    if (req.url === "/api/ice-servers") {
+  const server = http.createServer(async (req, res) => {
+    if (req.method === "OPTIONS") {
+      res.writeHead(204, corsHeaders());
+      res.end();
+      return;
+    }
+    const url = new URL(req.url || "/", "http://localhost");
+    const uploadMatch = /^\/api\/rooms\/([^/]+)\/upload$/.exec(url.pathname);
+    if (req.method === "POST" && uploadMatch) {
+      const roomId = decodeURIComponent(uploadMatch[1]);
+      const room = state.rooms[roomId] || null;
+      const { cid, token } = extractMediaAuth(req, url);
+      if (!(await verifyRoomMediaAuth(room, getRoomTokenKey(roomId), cid, token))) {
+        res.writeHead(401, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "UNAUTHORIZED", error: "Oturum doğrulaması gerekli." }));
+        return;
+      }
+      const channelId = (url.searchParams.get("channelId") || "").trim();
+      if (channelId) {
+        const ch = room.channels.find((c) => c.id === channelId);
+        if (!ch || !canAccessChannel(room, cid, ch)) {
+          res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
+          res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }));
+          return;
+        }
+      }
+      let limits = roomUploadLimits.get(roomId);
+      if (!limits) {
+        limits = {};
+        roomUploadLimits.set(roomId, limits);
+      }
+      const quota = consumeUploadQuota(limits, cid);
+      if (!quota.allowed) {
+        res.writeHead(429, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "UPLOAD_RATE_LIMITED", error: "Çok fazla dosya yükleme isteği." }));
+        return;
+      }
+      const chunks = [];
+      for await (const chunk of req) chunks.push(chunk);
+      const buf = Buffer.concat(chunks);
+      if (buf.byteLength === 0 || buf.byteLength > 1_500_000) {
+        const isEmpty = buf.byteLength === 0;
+        res.writeHead(isEmpty ? 400 : 413, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({
+          code: isEmpty ? "FILE_EMPTY" : "FILE_TOO_LARGE",
+          error: isEmpty ? "Boş dosya yüklenemez." : "Dosya boyutu 1.5 MB sınırını aşıyor.",
+        }));
+        return;
+      }
+      const rawName = (url.searchParams.get("name") || "dosya").slice(0, 80);
+      const mime = String(req.headers["content-type"] || "application/octet-stream").slice(0, 96);
+      const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
+      let store = roomAttachments.get(roomId);
+      if (!store) {
+        store = { items: new Map(), order: [] };
+        roomAttachments.set(roomId, store);
+      }
+      store.items.set(id, {
+        name: rawName,
+        mime,
+        size: buf.byteLength,
+        bytes: new Uint8Array(buf),
+        ...(channelId ? { channelId } : {}),
+      });
+      store.order.push(id);
+      while (store.order.length > 20) {
+        const oldest = store.order.shift();
+        if (oldest) store.items.delete(oldest);
+      }
+      res.writeHead(200, { "Content-Type": "application/json", ...corsHeaders() });
+      res.end(JSON.stringify({
+        attachment: {
+          id,
+          name: rawName,
+          mime,
+          size: buf.byteLength,
+          url: `/api/rooms/${encodeURIComponent(roomId)}/attachments/${id}`,
+        },
+      }));
+      return;
+    }
+
+    const attMatch = /^\/api\/rooms\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
+    if (req.method === "GET" && attMatch) {
+      const roomId = decodeURIComponent(attMatch[1]);
+      const attId = decodeURIComponent(attMatch[2]);
+      const room = state.rooms[roomId] || null;
+      const { cid, token } = extractMediaAuth(req, url);
+      if (!(await verifyRoomMediaAuth(room, getRoomTokenKey(roomId), cid, token))) {
+        res.writeHead(401, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "UNAUTHORIZED", error: "Oturum doğrulaması gerekli." }));
+        return;
+      }
+      const stored = roomAttachments.get(roomId)?.items.get(attId);
+      if (!stored) {
+        res.writeHead(404, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "ATTACHMENT_NOT_FOUND", error: "Bulunamadı" }));
+        return;
+      }
+      if (stored.channelId) {
+        const ch = room.channels.find((c) => c.id === stored.channelId);
+        if (!ch || !canAccessChannel(room, cid, ch)) {
+          res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
+          res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }));
+          return;
+        }
+      }
+      const safeName = stored.name.replace(/["\r\n]/g, "_");
+      res.writeHead(200, {
+        "Content-Type": stored.mime || "application/octet-stream",
+        "Content-Disposition": `inline; filename="${safeName}"`,
+        "Cache-Control": "private, no-store",
+        ...corsHeaders(),
+      });
+      res.end(Buffer.from(stored.bytes));
+      return;
+    }
+
+    if (url.pathname === "/api/ice-servers") {
+      const { roomId, cid, token } = extractMediaAuth(req, url);
+      const room = roomId ? state.rooms[roomId] || null : null;
+      const valid = Boolean(
+        roomId &&
+        cid &&
+        token &&
+        (await verifyRoomMediaAuth(room, getRoomTokenKey(roomId), cid, token))
+      );
+      const hasTurn = Array.isArray(options.turnIceServers) && options.turnIceServers.length > 0;
+      const iceServers =
+        valid && hasTurn
+          ? [...STUN_ONLY_SERVERS, ...options.turnIceServers]
+          : [...STUN_ONLY_SERVERS];
       res.writeHead(200, {
         "Content-Type": "application/json",
-        "Access-Control-Allow-Origin": "*",
+        ...corsHeaders(),
       });
       res.end(
         JSON.stringify({
-          iceServers: [
-            { urls: "stun:stun.cloudflare.com:3478" },
-            { urls: "stun:stun.l.google.com:19302" },
-          ],
+          iceServers,
+          authenticated: Boolean(valid && hasTurn),
         })
       );
       return;
     }
-    res.writeHead(200, { "Content-Type": "text/plain" });
+    res.writeHead(200, { "Content-Type": "text/plain", ...corsHeaders() });
     res.end("Kordon Local Dev Server OK");
   });
 
@@ -389,7 +588,7 @@ export function createKordonDevServer(options = {}) {
       socket.destroy();
       return;
     }
-    const remoteAddr = req.socket.remoteAddress;
+    const remoteAddr = resolveClientIp(req);
     const accept = crypto
       .createHash("sha1")
       .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
@@ -408,6 +607,7 @@ export function createKordonDevServer(options = {}) {
 
     let buffer = Buffer.alloc(0);
     let joinedRoomId = null;
+    let msgChain = Promise.resolve();
 
     const broadcastChannels = (rid) => broadcastChannelsForRoom(rid);
 
@@ -428,7 +628,7 @@ export function createKordonDevServer(options = {}) {
       syncVoiceTimersForRoom(rid);
     };
 
-    const handleText = (rawText) => {
+    const handleText = async (rawText) => {
       let msg;
       try {
         msg = JSON.parse(rawText);
@@ -449,8 +649,17 @@ export function createKordonDevServer(options = {}) {
             ? msg.avatarColor.slice(0, 16)
             : "#5865f2";
         const action = String(msg.action || "join");
+        if (!clientId) {
+          sendJson(socket, {
+            type: "error",
+            code: "INVALID_CLIENT",
+            message: "Geçersiz istemci kimliği.",
+          });
+          return;
+        }
 
         let room = null;
+        let justCreated = false;
         if (action === "create") {
           const roomId = crypto.randomUUID();
           const inviteCode = allocateUniqueInvite();
@@ -472,6 +681,11 @@ export function createKordonDevServer(options = {}) {
           };
           state.rooms[roomId] = room;
           persist();
+          justCreated = true;
+          const secret = normalizeClientSecret(msg.clientSecret);
+          if (secret) {
+            getSecretMap(roomId).set(clientId, await sha256Hex(secret));
+          }
         } else {
           if (msg.roomId && state.rooms[msg.roomId]) {
             room = state.rooms[msg.roomId];
@@ -489,58 +703,77 @@ export function createKordonDevServer(options = {}) {
           return;
         }
 
-        if (action !== "join" && action !== "create" && isKickedReconnectBlocked(action, kickedAtFor(room.roomId, clientId))) {
-          sendJson(socket, {
-            type: "error",
-            code: KICKED_RECONNECT_CODE,
-            message: KICKED_RECONNECT_MESSAGE,
-          });
-          socket.end();
-          return;
-        }
+        if (!justCreated) {
+          const secretsMap = getSecretMap(room.roomId);
+          const existingSecret = secretsMap.get(clientId);
+          if (existingSecret) {
+            const ok = await verifyClientSecret(msg.clientSecret, existingSecret);
+            if (!ok) {
+              sendJson(socket, {
+                type: "error",
+                code: "INVALID_SESSION",
+                message: "Invalid session credentials",
+              });
+              socket.end();
+              return;
+            }
+          }
 
-        const isKnownMember =
-          room.ownerId === clientId ||
-          Boolean(room.members?.some((m) => m.clientId === clientId));
-        if (room.pin && !isKnownMember) {
-          const pinInput = String(msg.pin ?? "");
-          if (!pinInput.trim()) {
+          if (action !== "join" && action !== "create" && isKickedReconnectBlocked(action, kickedAtFor(room.roomId, clientId))) {
             sendJson(socket, {
               type: "error",
-              code: "PIN_REQUIRED",
-              message: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",
+              code: KICKED_RECONNECT_CODE,
+              message: KICKED_RECONNECT_MESSAGE,
             });
+            socket.end();
             return;
           }
-          const limitKey = limitKeyFor("room", room.roomId, remoteAddr);
-          const gate = pinLimitCheck(pinLimits, limitKey);
-          if (!gate.allowed) {
-            sendJson(socket, {
-              type: "error",
-              code: PIN_ERROR_CODES.rateLimited,
-              retryAfterMs: PIN_RATE_LIMIT.lockMs,
-              message: PIN_RATE_LIMITED_MESSAGE,
-            });
-            return;
-          }
-          if (!pinMatches(pinInput, room.pin)) {
-            pinLimits = pinLimitFailure(pinLimits, limitKey);
-            const after = pinLimitCheck(pinLimits, limitKey);
-            sendJson(
-              socket,
-              after.allowed
-                ? pinAttemptErrorPayload(PIN_ERROR_CODES.required, after.remaining)
-                : {
-                    type: "error",
-                    code: PIN_ERROR_CODES.rateLimited,
-                    retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                    message: PIN_RATE_LIMITED_MESSAGE,
-                  }
+
+          const isKnownMember =
+            room.ownerId === clientId ||
+            Boolean(room.members?.some((m) => m.clientId === clientId));
+          const needsPinCheck = Boolean(room.pin) && (!isKnownMember || !existingSecret);
+          if (needsPinCheck) {
+            const pinInput = String(msg.pin ?? "");
+            if (!pinInput.trim()) {
+              sendJson(socket, {
+                type: "error",
+                code: "PIN_REQUIRED",
+                message: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",
+              });
+              return;
+            }
+            const limitKey = limitKeyFor("room", room.roomId, remoteAddr);
+            const attempt = evaluateDualPinAttempt(
+              pinLimits,
+              limitKey,
+              `room-global:${room.roomId}`,
+              () => pinMatches(pinInput, room.pin)
             );
-            return;
+            if (attempt.nextState) pinLimits = attempt.nextState;
+            if (attempt.state === "locked") {
+              sendJson(socket, {
+                type: "error",
+                code: PIN_ERROR_CODES.rateLimited,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
+              });
+              return;
+            }
+            if (attempt.state === "invalid") {
+              sendJson(
+                socket,
+                pinAttemptErrorPayload(PIN_ERROR_CODES.required, attempt.remaining)
+              );
+              return;
+            }
           }
-          if (hasPinLimitEntry(pinLimits, limitKey)) {
-            pinLimits = pinLimitSuccess(pinLimits, limitKey);
+
+          if (!existingSecret) {
+            const secret = normalizeClientSecret(msg.clientSecret);
+            if (secret) {
+              secretsMap.set(clientId, await sha256Hex(secret));
+            }
           }
         }
 
@@ -610,6 +843,7 @@ export function createKordonDevServer(options = {}) {
         const timersChanged = syncVoiceTimers(room, roomPeers(room.roomId));
         persist();
 
+        const mediaToken = await computeMediaToken(getOrCreateRoomTokenKey(room.roomId), clientId);
         const accessibleIds = new Set(room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id));
         const { pin, adminIds: _admins, ...safeRoom } = room;
         const snapshot = {
@@ -619,7 +853,7 @@ export function createKordonDevServer(options = {}) {
           hasPin: Boolean(pin),
           peers: roomPeers(room.roomId),
         };
-        sendJson(socket, { type: "room-snapshot", snapshot, you: peer });
+        sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken });
         if (pendingResume) {
           broadcastRoom(room.roomId, { type: "peer-updated", peer }, socket);
           if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
@@ -742,13 +976,31 @@ export function createKordonDevServer(options = {}) {
             msg.imageDataUrl.startsWith("data:image/webp;base64,")
               ? msg.imageDataUrl
               : undefined;
+          const rawAtt = msg.attachment;
+          const attachment =
+            rawAtt &&
+            typeof rawAtt.id === "string" &&
+            typeof rawAtt.name === "string" &&
+            typeof rawAtt.mime === "string" &&
+            typeof rawAtt.size === "number" &&
+            rawAtt.size > 0 &&
+            rawAtt.size <= 1_500_000 &&
+            typeof rawAtt.url === "string"
+              ? {
+                  id: rawAtt.id.slice(0, 32),
+                  name: rawAtt.name.slice(0, 80),
+                  mime: rawAtt.mime.slice(0, 96),
+                  size: rawAtt.size,
+                  url: rawAtt.url.slice(0, 300),
+                }
+              : undefined;
           const rawReply = msg.replyTo;
           const parent = room.messages.find((m) => m.id === rawReply?.id && m.channelId === targetChannel);
           const replyTo =
             rawReply && typeof rawReply.id === "string" && typeof rawReply.nickname === "string"
               ? { id: rawReply.id.slice(0, 64), clientId: parent?.clientId, nickname: rawReply.nickname.slice(0, 24), text: String(rawReply.text || "").slice(0, 120) }
               : undefined;
-          if (!text && !imageDataUrl) return;
+          if (!text && !imageDataUrl && !attachment) return;
           const message = {
             id: crypto.randomUUID(),
             channelId: targetChannel,
@@ -757,17 +1009,23 @@ export function createKordonDevServer(options = {}) {
             avatarColor: peer.avatarColor,
             text,
             imageDataUrl,
+            attachment,
             replyTo,
             mentionIds: bindChatMentions(text, room.members ?? [], roomMap.values()),
             createdAt: Date.now(),
           };
-          room.messages = [...room.messages.slice(-149), message];
-          persist();
-          for (const [sock, p] of roomMap.entries()) {
-            if (canAccessChannel(room, p.clientId, resolvedCh)) {
-              sendJson(sock, { type: "chat-message", message });
+          const evicted =
+            room.messages.length >= 150
+              ? room.messages.slice(0, room.messages.length - 149)
+              : [];
+          for (const oldMsg of evicted) {
+            if (oldMsg.attachment?.id) {
+              deleteRoomAttachment(joinedRoomId, oldMsg.attachment.id);
             }
           }
+          room.messages = [...room.messages.slice(-149), message];
+          persist();
+          broadcastChannel(joinedRoomId, room, targetChannel, { type: "chat-message", message });
           break;
         }
         case "chat-edit": {
@@ -776,11 +1034,13 @@ export function createKordonDevServer(options = {}) {
           if (!messageId || !text) return;
           const target = room.messages.find((m) => m.id === messageId);
           if (!target || target.clientId !== peer.clientId) return;
+          const ch = room.channels.find((c) => c.id === target.channelId);
+          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
           target.text = text;
           target.mentionIds = bindChatMentions(text, room.members ?? [], roomMap.values(), target.mentionIds);
           target.editedAt = Date.now();
           persist();
-          broadcastRoom(joinedRoomId, { type: "chat-updated", message: target });
+          broadcastChannel(joinedRoomId, room, target.channelId, { type: "chat-updated", message: target });
           break;
         }
         case "chat-delete": {
@@ -788,9 +1048,14 @@ export function createKordonDevServer(options = {}) {
           const target = room.messages.find((m) => m.id === messageId);
           if (!target) return;
           if (target.clientId !== peer.clientId && room.ownerId !== peer.clientId) return;
+          const ch = room.channels.find((c) => c.id === target.channelId);
+          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          if (target.attachment?.id) {
+            deleteRoomAttachment(joinedRoomId, target.attachment.id);
+          }
           room.messages = room.messages.filter((m) => m.id !== messageId);
           persist();
-          broadcastRoom(joinedRoomId, { type: "chat-deleted", messageId });
+          broadcastChannel(joinedRoomId, room, target.channelId, { type: "chat-deleted", messageId });
           break;
         }
         case "chat-react": {
@@ -799,6 +1064,8 @@ export function createKordonDevServer(options = {}) {
           if (!messageId || !emoji || emoji.length > 16) return;
           const target = room.messages.find((m) => m.id === messageId);
           if (!target) return;
+          const ch = room.channels.find((c) => c.id === target.channelId);
+          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
           const reactions = { ...(target.reactions || {}) };
           const cur = reactions[emoji] || [];
           const next = cur.includes(peer.clientId)
@@ -808,14 +1075,18 @@ export function createKordonDevServer(options = {}) {
           else reactions[emoji] = next;
           target.reactions = Object.keys(reactions).length > 0 ? reactions : undefined;
           persist();
-          broadcastRoom(joinedRoomId, { type: "chat-updated", message: target });
+          broadcastChannel(joinedRoomId, room, target.channelId, { type: "chat-updated", message: target });
           break;
         }
         case "typing": {
           const channelId = String(msg.channelId || "");
           if (!channelId) return;
-          broadcastRoom(
+          const ch = room.channels.find((c) => c.id === channelId);
+          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          broadcastChannel(
             joinedRoomId,
+            room,
+            channelId,
             {
               type: "peer-typing",
               channelId,
@@ -899,34 +1170,28 @@ export function createKordonDevServer(options = {}) {
               return;
             }
             const limitKey = limitKeyFor(`channel:${target.id}`, room.roomId, remoteAddr);
-            const gate = pinLimitCheck(pinLimits, limitKey);
-            if (!gate.allowed) {
+            const attempt = evaluateDualPinAttempt(
+              pinLimits,
+              limitKey,
+              `channel-global:${room.roomId}:${target.id}`,
+              () => pinMatches(pinInput, target.pin)
+            );
+            if (attempt.nextState) pinLimits = attempt.nextState;
+            if (attempt.state === "locked") {
               sendJson(socket, {
                 type: "error",
                 code: PIN_ERROR_CODES.rateLimited,
-                retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                message: PIN_RATE_LIMITED_MESSAGE,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
               });
               return;
             }
-            if (!pinMatches(pinInput, target.pin)) {
-              pinLimits = pinLimitFailure(pinLimits, limitKey);
-              const after = pinLimitCheck(pinLimits, limitKey);
+            if (attempt.state === "invalid") {
               sendJson(
                 socket,
-                after.allowed
-                  ? pinAttemptErrorPayload(PIN_ERROR_CODES.channelPinInvalid, after.remaining)
-                  : {
-                      type: "error",
-                      code: PIN_ERROR_CODES.rateLimited,
-                      retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                      message: PIN_RATE_LIMITED_MESSAGE,
-                    }
+                pinAttemptErrorPayload(PIN_ERROR_CODES.channelPinInvalid, attempt.remaining)
               );
               return;
-            }
-            if (hasPinLimitEntry(pinLimits, limitKey)) {
-              pinLimits = pinLimitSuccess(pinLimits, limitKey);
             }
           }
           target.unlockedBy = Array.from(new Set([...(target.unlockedBy || []), peer.clientId]));
@@ -985,41 +1250,33 @@ export function createKordonDevServer(options = {}) {
               return;
             }
             const limitKey = limitKeyFor(`channel-delete:${target.id}`, room.roomId, remoteAddr);
-            const gate = pinLimitCheck(pinLimits, limitKey);
-            if (!gate.allowed) {
+            const attempt = evaluateDualPinAttempt(
+              pinLimits,
+              limitKey,
+              `channel-delete-global:${room.roomId}:${target.id}`,
+              () => pinMatches(pinInput, target.pin)
+            );
+            if (attempt.nextState) pinLimits = attempt.nextState;
+            if (attempt.state === "locked") {
               sendJson(socket, {
                 type: "error",
                 code: "CHANNEL_DELETE_RATE_LIMITED",
-                retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                message: PIN_RATE_LIMITED_MESSAGE,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
                 channelId: cid,
                 ...(requestId ? { requestId } : {}),
               });
               return;
             }
-            if (!pinMatches(pinInput, target.pin)) {
-              pinLimits = pinLimitFailure(pinLimits, limitKey);
-              const after = pinLimitCheck(pinLimits, limitKey);
+            if (attempt.state === "invalid") {
               sendJson(
                 socket,
-                after.allowed
-                  ? pinAttemptErrorPayload("CHANNEL_DELETE_PIN_INVALID", after.remaining, {
-                      channelId: cid,
-                      ...(requestId ? { requestId } : {}),
-                    })
-                  : {
-                      type: "error",
-                      code: "CHANNEL_DELETE_RATE_LIMITED",
-                      retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                      message: PIN_RATE_LIMITED_MESSAGE,
-                      channelId: cid,
-                      ...(requestId ? { requestId } : {}),
-                    }
+                pinAttemptErrorPayload("CHANNEL_DELETE_PIN_INVALID", attempt.remaining, {
+                  channelId: cid,
+                  ...(requestId ? { requestId } : {}),
+                })
               );
               return;
-            }
-            if (hasPinLimitEntry(pinLimits, limitKey)) {
-              pinLimits = pinLimitSuccess(pinLimits, limitKey);
             }
           }
           room.channels = room.channels.filter((c) => c.id !== target.id);
@@ -1242,7 +1499,7 @@ export function createKordonDevServer(options = {}) {
           m.payload.copy(pong, 2);
           socket.write(pong);
         } else if (m.kind === "text") {
-          handleText(m.text);
+          msgChain = msgChain.then(() => handleText(m.text)).catch(() => {});
         }
       }
     });

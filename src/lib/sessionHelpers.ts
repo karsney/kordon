@@ -70,7 +70,9 @@ export function patchRoomAndSaved(
 
 export function helloIdentity(p: UserProfile) {
   return {
-    clientId: p.clientId, nickname: p.nickname, avatarColor: p.avatarColor,
+    clientId: p.clientId,
+    ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}),
+    nickname: p.nickname, avatarColor: p.avatarColor,
     avatarUrl: p.avatarUrl, presenceStatus: p.presenceStatus ?? "online",
   };
 }

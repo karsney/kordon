@@ -4,20 +4,20 @@
 
 # Kordon
 
-Self-hosted voice chat, text channels, and smooth HD screen sharing for friend groups, running on your own free Cloudflare account.
+One person in the group hosts the server on their own Cloudflare account. Everyone else downloads Kordon and joins with an invite link, with no account required.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/platform-Windows-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-23A55A?style=flat-square)](LICENSE)
 
-[English](README.md) · [Türkçe](README.tr.md) · [Self-hosting guide](docs/ai-kurulum.md) · [Contributing](CONTRIBUTING.md) · [Releases](https://github.com/karsney/kordon/releases)
+[**Download for Windows**](https://github.com/karsney/kordon/releases/latest) · [**Host your own server**](#host-your-own-server) · [English](README.md) / [Türkçe](README.tr.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
 ## Why Kordon?
 
-- **Zero hosting cost.** Channels, messages, and invites run in your own free Cloudflare account with no account registration required for guests.
-- **Lightweight desktop client and direct media.** A ~4.8 MB Windows installer with low-latency peer-to-peer WebRTC voice and hardware-accelerated screen sharing targeting up to 1440p and 60 FPS depending on hardware, with optional system audio.
+- **Free tier friendly.** Small groups can start on Cloudflare's free plan. Usage limits and optional TURN media relay costs depend on the host's Cloudflare account.
+- **Lightweight desktop client and direct media.** The Windows x64 installer is ~4.8 MB. Voice runs over low-latency peer-to-peer WebRTC, and hardware-accelerated screen sharing targets up to 1440p and 60 FPS depending on GPU, network, and viewer count, with optional system audio.
 - **Built for friend groups.** Multi-server support, optional room PINs, `Ctrl + K` quick switching, local profile backup and restore, ownership transfer, and automatic English and Turkish language support.
 - **Open source.** MIT-licensed client and Worker server code you can inspect, modify, and self-host.
 
@@ -25,22 +25,24 @@ Self-hosted voice chat, text channels, and smooth HD screen sharing for friend g
 
 <div align="center">
   <img src="docs/media/voice-en.png" alt="Kordon voice channel" width="860" />
+  <p><em>Voice channel stage showing connected friends, active speaker indicators, and quick audio controls.</em></p>
 </div>
 
 | Text chat | Screen sharing |
 |:---:|:---:|
 | <img src="docs/media/chat-en.png" alt="Kordon text chat" width="420" /> | <img src="docs/media/screen-share-en.png" alt="Kordon screen sharing" width="420" /> |
+| *Text channel with message history, file attachments, replies, and member list.* | *Hardware-accelerated screen share picker for windows or monitors with audio and quality presets.* |
 
 ## Quick Start
 
 ### Install on Windows
 
-Download `Kordon_x.y.z_x64-setup.exe` from [Releases](https://github.com/karsney/kordon/releases) and run the installer; because the binary is not yet Authenticode-signed, click **More info → Run anyway** on the Windows SmartScreen prompt.
+Download the `_x64-setup.exe` file from [Releases](https://github.com/karsney/kordon/releases/latest) and run it. Files ending in `.sig` and `latest.json` are only used by the built-in auto-updater. Because the binary is not yet Authenticode-signed, click **More info → Run anyway** on the Windows SmartScreen prompt.
 
 ### Join a server
 
 1. Open Kordon and choose a display name.
-2. Select **Join with Invite** and paste a `KRD-XXXX` invite code or full self-hosted invite link.
+2. Select **Join with Invite** and paste the **full invite link** from the host on your first join. The short `KRD-XXXX` code works once Kordon is already connected to that same server.
 3. Enter the room PIN if the host set one, then press `Ctrl + K` anytime to jump between rooms, channels, or servers.
 
 ### Host your own server
@@ -51,6 +53,8 @@ Only one person in the group needs to deploy a server:
 2. Pick your Cloudflare account and approve the Worker deployment.
 3. Paste your `*.workers.dev` URL into Kordon and test the connection.
 4. Create a room and share the copied invite link with friends.
+
+For troubleshooting and manual deployment details, see the [Self-hosting guide](docs/ai-kurulum.md).
 
 <div align="center">
   <img src="docs/media/setup-demo-en.gif" alt="Kordon setup walkthrough" width="860" />
@@ -71,6 +75,14 @@ Only one person in the group needs to deploy a server:
 
 </details>
 
+## Where does your data live?
+
+- **Local profile and backups:** Your profile, preferences, and `.kordon` backups stay on your device. `.kordon` backups are unencrypted JSON containing your session credentials and saved invites, so never share them publicly.
+- **Messages and attachments:** Text messages and uploaded attachments are stored in the host's Cloudflare Worker room storage and are not end-to-end encrypted against the server host. History is kept per room for the latest 150 messages and 20 file uploads.
+- **Voice and screen sharing:** Media uses direct peer-to-peer WebRTC whenever possible, falling back to a TURN relay only if configured on the host's server.
+- **App updates:** Automatic update checks contact GitHub Releases only.
+- **Third-party notices:** Game names shown in activity status belong to their respective owners.
+
 ## Architecture & Development
 
 - **Desktop client:** Tauri v2, React, TypeScript, WebRTC voice, and native Windows hardware H.264 screen capture in `src/` and `src-tauri/`.
@@ -85,7 +97,7 @@ npm run verify
 
 ## Contributing & Community
 
-Want to add a new interface language in minutes, open a pull request, or customize Kordon for your own server? Read [CONTRIBUTING.md](CONTRIBUTING.md) for the modular i18n workflow and local verification gates.
+Want to add a new interface language in minutes, open a pull request, or customize Kordon for your own server? Read [CONTRIBUTING.md](CONTRIBUTING.md) for the modular i18n workflow and local verification gates, [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community standards, and [SECURITY.md](SECURITY.md) for private vulnerability reporting.
 
 ## License & Disclaimer
 

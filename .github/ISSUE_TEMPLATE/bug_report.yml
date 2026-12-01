@@ -4,12 +4,16 @@ title: "[Bug]: "
 labels:
   - bug
 body:
+  - type: markdown
+    attributes:
+      value: |
+        **Privacy notice:** Do not paste invite links, server URLs you want to keep private, or .kordon profile backup files in public bug reports.
   - type: input
     id: kordon_version
     attributes:
       label: Kordon version
       description: Found in Settings or the installer filename.
-      placeholder: "1.0.0"
+      placeholder: "1.0.1"
     validations:
       required: true
   - type: input

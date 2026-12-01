@@ -105,6 +105,7 @@ try {
   clientA.send({
     type: "hello",
     clientId: "player-a",
+    clientSecret: "secret-a",
     nickname: "TaktikA",
     avatarColor: "#5865f2",
     action: "create",
@@ -115,6 +116,7 @@ try {
   assert.ok(snapA.snapshot.inviteCode.startsWith("KRD-"));
   assert.ok(snapA.snapshot.channels.some((c) => c.kind === "text"));
   assert.ok(snapA.snapshot.channels.some((c) => c.kind === "voice"));
+  assert.ok(typeof snapA.mediaToken === "string" && snapA.mediaToken.length === 64);
   const inviteCode = snapA.snapshot.inviteCode;
   const roomId = snapA.snapshot.roomId;
 
@@ -122,6 +124,7 @@ try {
   clientB.send({
     type: "hello",
     clientId: "player-b",
+    clientSecret: "secret-b",
     nickname: "TaktikB",
     avatarColor: "#23a55a",
     action: "join",
@@ -129,7 +132,22 @@ try {
   });
   const snapB = await clientB.nextOfType("room-snapshot");
   assert.equal(snapB.snapshot.roomId, roomId);
+  assert.ok(typeof snapB.mediaToken === "string" && snapB.mediaToken.length === 64);
   await clientA.nextOfType("peer-joined");
+
+  // Owner impersonation attempt with wrong or missing clientSecret is rejected without replacing owner's socket.
+  const impostor = await connectClient(wsUrl);
+  impostor.send({
+    type: "hello",
+    clientId: "player-a",
+    clientSecret: "wrong-secret",
+    nickname: "Impostor",
+    action: "join",
+    inviteCode,
+  });
+  const impostorErr = await impostor.nextOfType("error");
+  assert.equal(impostorErr.code, "INVALID_SESSION");
+  impostor.close();
 
   clientA.send({ type: "join-channel", channelId: "vc-genel" });
   const timerStartA = await clientA.nextOfType("channels-updated");
@@ -301,7 +319,7 @@ try {
     clientB.close();
     const bAgain = await connectClient(wsUrl);
     bAgain.send({
-      type: "hello", clientId: "player-b", nickname: "OyuncuB",
+      type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB",
       action: "reconnect", roomId, inviteCode,
       voiceChannelId: vc2.id,
     });
@@ -314,7 +332,7 @@ try {
     bAgain.close();
     const bThird = await connectClient(wsUrl);
     bThird.send({
-      type: "hello", clientId: "player-b", nickname: "OyuncuB",
+      type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB",
       action: "reconnect", roomId, inviteCode,
       voiceChannelId: vc2.id,
     });
@@ -334,7 +352,7 @@ try {
   clientWrongPin.close();
 
   const clientExistingB = await connectClient(wsUrl);
-  clientExistingB.send({ type: "hello", clientId: "player-b", nickname: "OyuncuB", action: "join", inviteCode });
+  clientExistingB.send({ type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB", action: "join", inviteCode });
   const snapB2 = await clientExistingB.nextOfType("room-snapshot");
   assert.equal(snapB2.snapshot.roomId, roomId);
   clientExistingB.close();
@@ -343,6 +361,7 @@ try {
   clientA2.send({
     type: "hello",
     clientId: "player-a",
+    clientSecret: "secret-a",
     nickname: "TaktikA",
     action: "join",
     inviteCode,
@@ -630,7 +649,7 @@ try {
     await owner.nextOfType("room-updated");
 
     const member = await connectClient(limitUrl);
-    member.send({ type: "hello", clientId: "limit-member", nickname: "Uye", action: "join", inviteCode: limitInvite, pin: "0042" });
+    member.send({ type: "hello", clientId: "limit-member", clientSecret: "secret-limit-member", nickname: "Uye", action: "join", inviteCode: limitInvite, pin: "0042" });
     const memberSnap = await member.nextOfType("room-snapshot");
     assert.equal(memberSnap.snapshot.roomId, limitSnap.snapshot.roomId);
 
@@ -670,7 +689,7 @@ try {
     assert.equal(chLockErr.code, "PIN_RATE_LIMITED");
     assert.ok(chLockErr.message.includes("1 dakika"));
 
-    memberAgain.send({ type: "hello", clientId: "limit-member", nickname: "Uye", action: "reconnect", inviteCode: limitInvite });
+    memberAgain.send({ type: "hello", clientId: "limit-member", clientSecret: "secret-limit-member", nickname: "Uye", action: "reconnect", inviteCode: limitInvite });
     const againSnap = await memberAgain.nextOfType("room-snapshot");
     assert.equal(againSnap.snapshot.roomId, limitSnap.snapshot.roomId);
 
@@ -1069,6 +1088,145 @@ try {
     } finally {
       transferServer.close();
       if (fs.existsSync(transferDataFile)) fs.unlinkSync(transferDataFile);
+    }
+  }
+
+  // --- Security: private channel isolation, media auth, global PIN lockout ---
+  {
+    const secDataFile = path.join(os.tmpdir(), `kordon-smoke-sec-${Date.now()}.json`);
+    const secServer = createKordonDevServer({
+      dataFile: secDataFile,
+      resolveClientIp: (req) => new URL(req.url || "/", "http://localhost").searchParams.get("ip") || req.socket.remoteAddress,
+    });
+    await new Promise((res) => secServer.listen(0, "127.0.0.1", res));
+    const secAddr = secServer.address();
+    const secPort = typeof secAddr === "object" && secAddr ? secAddr.port : 8787;
+    const secBaseHttp = `http://127.0.0.1:${secPort}`;
+    const secWsUrl = `ws://127.0.0.1:${secPort}/ws`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      const owner = await connectClient(secWsUrl);
+      owner.send({
+        type: "hello",
+        clientId: "sec-owner",
+        clientSecret: "sec-owner-secret",
+        nickname: "SecOwner",
+        action: "create",
+        roomName: "SecRoom",
+      });
+      const ownerSnap = await owner.nextOfType("room-snapshot");
+      const secRoomId = ownerSnap.snapshot.roomId;
+      const secInvite = ownerSnap.snapshot.inviteCode;
+      const ownerToken = ownerSnap.mediaToken;
+
+      owner.send({ type: "channel-create", name: "gizli-sohbet", kind: "text", minRole: "owner" });
+      const chUpdated = await waitChannels(owner, (chs) => chs.some((c) => c.name === "gizli-sohbet"));
+      const privateCh = chUpdated.channels.find((c) => c.name === "gizli-sohbet");
+
+      const member = await connectClient(secWsUrl);
+      member.send({
+        type: "hello",
+        clientId: "sec-member",
+        clientSecret: "sec-member-secret",
+        nickname: "SecMember",
+        action: "join",
+        inviteCode: secInvite,
+      });
+      const memberSnap = await member.nextOfType("room-snapshot");
+      const memberToken = memberSnap.mediaToken;
+      member.drain();
+      owner.drain();
+
+      // Upload attachment to private channel: unauthorized member gets 403, unauthenticated gets 401.
+      const unauthUpload = await fetch(`${secBaseHttp}/api/rooms/${encodeURIComponent(secRoomId)}/upload?name=secret.txt`, {
+        method: "POST",
+        body: "top-secret",
+      });
+      assert.equal(unauthUpload.status, 401);
+
+      const deniedUpload = await fetch(
+        `${secBaseHttp}/api/rooms/${encodeURIComponent(secRoomId)}/upload?name=secret.txt&channelId=${encodeURIComponent(privateCh.id)}&cid=sec-member&token=${encodeURIComponent(memberToken)}`,
+        { method: "POST", body: "top-secret" }
+      );
+      assert.equal(deniedUpload.status, 403);
+
+      const okUpload = await fetch(
+        `${secBaseHttp}/api/rooms/${encodeURIComponent(secRoomId)}/upload?name=secret.txt&channelId=${encodeURIComponent(privateCh.id)}&cid=sec-owner&token=${encodeURIComponent(ownerToken)}`,
+        { method: "POST", body: "top-secret" }
+      );
+      assert.equal(okUpload.status, 200);
+      const { attachment } = await okUpload.json();
+
+      // Member cannot download attachment from private channel.
+      const deniedGet = await fetch(
+        `${secBaseHttp}${attachment.url}?cid=sec-member&token=${encodeURIComponent(memberToken)}`
+      );
+      assert.equal(deniedGet.status, 403);
+
+      const okGet = await fetch(
+        `${secBaseHttp}${attachment.url}?cid=sec-owner&token=${encodeURIComponent(ownerToken)}`
+      );
+      assert.equal(okGet.status, 200);
+      assert.equal(okGet.headers.get("cache-control"), "private, no-store");
+      assert.equal(await okGet.text(), "top-secret");
+
+      // Private channel chat-send, chat-edit, chat-react, typing must NOT reach unauthorized member.
+      owner.send({ type: "chat-send", channelId: privateCh.id, text: "gizli mesaj", attachment });
+      const privMsg = await owner.nextOfType("chat-message");
+      owner.send({ type: "chat-edit", messageId: privMsg.message.id, text: "gizli duzenlendi" });
+      await owner.nextOfType("chat-updated");
+      owner.send({ type: "chat-react", messageId: privMsg.message.id, emoji: "🔒" });
+      await owner.nextOfType("chat-updated");
+      owner.send({ type: "typing", channelId: privateCh.id });
+      await sleep(150);
+      assert.equal(member.types().includes("chat-message"), false);
+      assert.equal(member.types().includes("chat-updated"), false);
+      assert.equal(member.types().includes("peer-typing"), false);
+
+      // Deleting the message deletes the attachment (404 afterwards).
+      owner.send({ type: "chat-delete", messageId: privMsg.message.id });
+      await owner.nextOfType("chat-deleted");
+      const deletedGet = await fetch(
+        `${secBaseHttp}${attachment.url}?cid=sec-owner&token=${encodeURIComponent(ownerToken)}`
+      );
+      assert.equal(deletedGet.status, 404);
+
+      // Room-global PIN lockout across distinct IPs.
+      owner.send({ type: "room-update", pin: "4321" });
+      await owner.nextOfType("room-updated");
+      for (let i = 1; i <= 19; i += 1) {
+        const attacker = await connectClient(`${secWsUrl}?ip=10.0.0.${i}`);
+        attacker.send({
+          type: "hello",
+          clientId: `attacker-${i}`,
+          nickname: "Attacker",
+          action: "join",
+          inviteCode: secInvite,
+          pin: "0000",
+        });
+        const err = await attacker.nextOfType("error");
+        assert.equal(err.code, "PIN_REQUIRED");
+        attacker.close();
+      }
+      const twentieth = await connectClient(`${secWsUrl}?ip=10.0.0.20`);
+      twentieth.send({
+        type: "hello",
+        clientId: "attacker-20",
+        nickname: "Attacker20",
+        action: "join",
+        inviteCode: secInvite,
+        pin: "0000",
+      });
+      const globalLock = await twentieth.nextOfType("error");
+      assert.equal(globalLock.code, "PIN_RATE_LIMITED");
+      assert.ok(globalLock.message.includes("5 dakika"));
+      twentieth.close();
+
+      owner.close();
+      member.close();
+    } finally {
+      secServer.close();
+      if (fs.existsSync(secDataFile)) fs.unlinkSync(secDataFile);
     }
   }
 

@@ -1,9 +1,12 @@
 name: Kordon Release
 
 on:
-  push:
-    tags:
-      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag matching package.json version, for example v1.0.1"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -25,9 +28,13 @@ jobs:
 
       - name: Validate release tag and prepare GitHub updater config
         run: |
+          $pkgVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = if ("${{ inputs.tag }}".Trim()) { "${{ inputs.tag }}".Trim() } else { "v$pkgVersion" }
+          "RELEASE_TAG=$tag" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           node --test scripts/prepare-github-release.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node scripts/prepare-github-release.mjs $env:GITHUB_REF_NAME $env:GITHUB_REPOSITORY src-tauri/.kordon-release.json
+          node scripts/prepare-github-release.mjs $tag $env:GITHUB_REPOSITORY src-tauri/.kordon-release.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Install desktop dependencies
         run: npm ci
@@ -41,8 +48,10 @@ jobs:
           npm run verify
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run test:update-state
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Build signed Windows installers and create draft release
+        id: tauri_release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -53,8 +62,36 @@ jobs:
           args: --config src-tauri/.kordon-release.json
           tagName: v__VERSION__
           releaseName: "Kordon v__VERSION__"
-          releaseBody: "İlk Windows kurulumu için Setup.exe dosyasını indirin. Kordon kuruluysa yeni sürümü uygulama içinden yükleyebilirsiniz."
+          releaseBody: "For first-time Windows installation, download the _x64-setup.exe installer and run it. Files ending in .sig and latest.json are only used by the built-in auto-updater. Verify installer hashes against SHA256SUMS.txt if needed. If Kordon is already installed, you can update from inside the app."
           includeUpdaterJson: true
           updaterJsonPreferNsis: true
           releaseDraft: true
           prerelease: false
+
+      - name: Generate and upload SHA256SUMS.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $files = Get-ChildItem -Path "src-tauri/target/release/bundle/nsis/*_x64-setup.exe", "src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue
+          if (-not $files) {
+            throw "No release installers found for SHA256 generation."
+          }
+          $lines = foreach ($file in $files) {
+            $hash = (Get-FileHash -Path $file.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $($file.Name)"
+          }
+          $lines | Set-Content -Path "SHA256SUMS.txt" -Encoding utf8
+          Get-Content "SHA256SUMS.txt"
+          gh release upload "$env:RELEASE_TAG" "SHA256SUMS.txt" --clobber
+          if ($LASTEXITCODE -ne 0) {
+            $releaseId = "${{ steps.tauri_release.outputs.releaseId }}"
+            if (-not $releaseId) { exit 1 }
+            $uploadUrl = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$releaseId/assets?name=SHA256SUMS.txt"
+            $headers = @{
+              Authorization = "Bearer $env:GITHUB_TOKEN"
+              Accept = "application/vnd.github+json"
+              "Content-Type" = "text/plain; charset=utf-8"
+            }
+            Invoke-RestMethod -Method Post -Uri $uploadUrl -Headers $headers -InFile "SHA256SUMS.txt" | Out-Null
+          }

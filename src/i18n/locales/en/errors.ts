@@ -41,6 +41,8 @@ export const errors = {
     FILE_TOO_LARGE: "File exceeds the 1.5 MB limit.",
     FILE_EMPTY: "Cannot upload an empty file.",
     ATTACHMENT_NOT_FOUND: "Attachment not found.",
+    UNAUTHORIZED: "Session verification is required for this action.",
+    UPLOAD_RATE_LIMITED: "Too many file uploads. Please try again later.",
     FORBIDDEN: "You don't have permission to perform this action.",
     INVALID_TARGET: "Invalid target member.",
     MEMBER_NOT_FOUND: "Member not found in this server.",

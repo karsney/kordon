@@ -11,6 +11,7 @@ import type {
 import {
   AVATAR_COLORS,
   DEFAULT_SETTINGS,
+  createClientSecret,
   loadProfile,
   loadSavedRooms,
   loadSettings,
@@ -157,17 +158,25 @@ export function exportProfileBackup(): boolean {
 function parseProfile(raw: unknown): UserProfile | null {
   if (!isRecord(raw)) return null;
   if (!isNonEmptyString(raw.clientId) || !isNonEmptyString(raw.nickname)) return null;
-  if (!isOptionalString(raw.avatarColor) || !isOptionalString(raw.avatarUrl)) return null;
+  if (
+    !isOptionalString(raw.clientSecret) ||
+    !isOptionalString(raw.avatarColor) ||
+    !isOptionalString(raw.avatarUrl)
+  ) {
+    return null;
+  }
   if (
     raw.presenceStatus !== undefined &&
     (typeof raw.presenceStatus !== "string" || !VALID_PRESENCE.has(raw.presenceStatus as PresenceStatus))
   ) {
     return null;
   }
+  const clientSecret = raw.clientSecret?.trim() ? raw.clientSecret.trim() : undefined;
   const avatarColor = raw.avatarColor?.trim() || AVATAR_COLORS[0];
   const avatarUrl = raw.avatarUrl?.trim() ? raw.avatarUrl : undefined;
   return {
     clientId: raw.clientId.trim(),
+    ...(clientSecret ? { clientSecret } : {}),
     nickname: raw.nickname.trim(),
     avatarColor,
     ...(avatarUrl ? { avatarUrl } : {}),
@@ -287,7 +296,10 @@ export function applyProfileBackup(
 ): AppliedProfileBackup {
   const settings = normalizeSettings(backup.settings);
   const activeRoomId = backup.savedRooms[0]?.roomId ?? null;
-  saveProfile(backup.profile);
+  const profile: UserProfile = backup.profile.clientSecret?.trim()
+    ? backup.profile
+    : { ...backup.profile, clientSecret: createClientSecret() };
+  saveProfile(profile);
   saveSavedRooms(backup.savedRooms);
   saveSettings(settings);
   saveActiveRoomId(activeRoomId);
@@ -299,7 +311,7 @@ export function applyProfileBackup(
   }
 
   const applied: AppliedProfileBackup = {
-    profile: backup.profile,
+    profile,
     savedRooms: backup.savedRooms,
     settings,
     activeRoomId,

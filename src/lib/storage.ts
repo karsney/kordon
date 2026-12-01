@@ -38,19 +38,36 @@ function writeJson<T>(key: string, value: T): void {
 
 export function loadProfile(): UserProfile | null {
   const v2 = readJson<UserProfile | null>(KEYS.PROFILE, null);
-  if (v2) return v2;
+  if (v2) {
+    if (v2.clientId && !v2.clientSecret?.trim()) {
+      const upgraded: UserProfile = { ...v2, clientSecret: createClientSecret() };
+      writeJson(KEYS.PROFILE, upgraded);
+      return upgraded;
+    }
+    return v2;
+  }
   const v1 = readJson<{ clientId: string; nickname: string } | null>(
     KEYS.LEGACY_PROFILE,
     null
   );
   if (v1) {
-    return { ...v1, avatarColor: AVATAR_COLORS[0] };
+    const upgraded: UserProfile = {
+      ...v1,
+      avatarColor: AVATAR_COLORS[0],
+      clientSecret: createClientSecret(),
+    };
+    writeJson(KEYS.PROFILE, upgraded);
+    return upgraded;
   }
   return null;
 }
 
 export function saveProfile(profile: UserProfile): void {
-  writeJson(KEYS.PROFILE, profile);
+  const normalized: UserProfile =
+    profile.clientId && !profile.clientSecret?.trim()
+      ? { ...profile, clientSecret: createClientSecret() }
+      : profile;
+  writeJson(KEYS.PROFILE, normalized);
 }
 
 export function createClientId(): string {
@@ -58,6 +75,18 @@ export function createClientId(): string {
     return crypto.randomUUID();
   }
   return `krd-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function createClientSecret(): string {
+  const bytes = new Uint8Array(32);
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < bytes.length; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function loadSavedRooms(): SavedRoomRef[] {

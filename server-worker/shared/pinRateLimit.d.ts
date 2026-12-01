@@ -2,6 +2,7 @@ export interface PinLimitEntry {
   count: number;
   windowStart: number;
   lockedUntil: number;
+  lockMs?: number;
 }
 
 export interface PinLimitState {
@@ -14,14 +15,20 @@ export interface PinLimitCheck {
   remaining: number;
 }
 
-export const PIN_RATE_LIMIT: {
+export interface PinLimitConfig {
   readonly maxFailures: number;
   readonly windowMs: number;
   readonly lockMs: number;
   readonly maxEntries: number;
-};
+}
+
+export const PIN_RATE_LIMIT: PinLimitConfig;
+export const GLOBAL_PIN_CONFIG: PinLimitConfig;
 
 export const PIN_RATE_LIMITED_MESSAGE: string;
+export const PIN_GLOBAL_RATE_LIMITED_MESSAGE: string;
+export function pinRateLimitedMessage(retryAfterMs: number): string;
+
 export const PIN_ERROR_CODES: {
   readonly required: "PIN_REQUIRED";
   readonly invalid: "PIN_INVALID";
@@ -35,12 +42,14 @@ export function hasPinLimitEntry(state: PinLimitState | null | undefined, key: s
 export function pinLimitCheck(
   state: PinLimitState | null | undefined,
   key: string,
-  now?: number
+  now?: number,
+  config?: PinLimitConfig
 ): PinLimitCheck;
 export function pinLimitFailure(
   state: PinLimitState | null | undefined,
   key: string,
-  now?: number
+  now?: number,
+  config?: PinLimitConfig
 ): PinLimitState;
 export function pinLimitSuccess(
   state: PinLimitState | null | undefined,
@@ -58,3 +67,19 @@ export function pinAttemptErrorPayload(
   message: string;
   [key: string]: unknown;
 };
+
+export interface DualPinAttemptResult {
+  state: "ok" | "invalid" | "locked";
+  remaining: number;
+  retryAfterMs: number;
+  lockMs: number;
+  nextState: PinLimitState | null;
+}
+
+export function evaluateDualPinAttempt(
+  limitState: PinLimitState | null | undefined,
+  ipKey: string,
+  globalKey: string,
+  verify: () => boolean,
+  now?: number
+): DualPinAttemptResult;

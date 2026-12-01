@@ -46,6 +46,7 @@ export const chat: TranslationDict["chat"] = {
     copyImage: "Görseli Kopyala",
     defaultDownloadName: "kordon-gorsel.webp",
   },
+  attachmentUnavailable: "Bu dosya artık mevcut değil veya indirilemedi.",
   reply: {
     attachmentOrImage: "Ek veya görsel",
     replyingAttachmentOrImage: "Ek veya görsel yanıtlanıyor",

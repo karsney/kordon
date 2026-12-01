@@ -5,9 +5,16 @@ import type {
   ServerToClientMessage,
 } from "../types/protocol";
 import type { MediaTransport } from "../types/mediaTransport";
+import { clearRoomMediaAuth, serverHttpBase, setRoomMediaAuth } from "./fileAttachment";
 import { decideLiveness } from "./signalingLiveness";
 
 export type SignalingStatus = "disconnected" | "connecting" | "connected";
+
+export interface IceServerAuth {
+  roomId: string;
+  clientId: string;
+  mediaToken: string;
+}
 
 interface ConnectOptions {
   serverUrl: string;
@@ -15,6 +22,26 @@ interface ConnectOptions {
   onMessage: (msg: ServerToClientMessage) => void;
   onStatus: (status: SignalingStatus) => void;
   onConnectAttemptFailed?: () => void;
+  onIceServers?: (servers: IceServerConfig[] | Promise<IceServerConfig[]>) => void;
+}
+
+export function buildSignalingWsUrl(
+  serverUrl: string,
+  hello: Pick<Extract<ClientToServerMessage, { type: "hello" }>, "action" | "roomId" | "inviteCode">
+): string {
+  try {
+    const url = new URL(serverUrl);
+    if (hello.action === "create") {
+      url.searchParams.set("create", "1");
+    } else if (hello.roomId) {
+      url.searchParams.set("roomId", hello.roomId);
+    } else if (hello.inviteCode) {
+      url.searchParams.set("inviteCode", hello.inviteCode);
+    }
+    return url.toString();
+  } catch {
+    return serverUrl;
+  }
 }
 
 export class SignalingClient {
@@ -30,8 +57,11 @@ export class SignalingClient {
   private lastPingAt = 0;
   private lastProbeAt = 0;
   private lastTickAt = 0;
+  private iceServers: IceServerConfig[] = [];
+  private activeRoomId: string | null = null;
 
   get isRoomReady(): boolean { return this.roomReady; }
+  get currentIceServers(): IceServerConfig[] { return this.iceServers; }
 
   connect(options: ConnectOptions): void {
     this.disconnect();
@@ -50,12 +80,12 @@ export class SignalingClient {
   private openSocket(): void {
     if (!this.options || this.manualClose) return;
     this.roomReady = false;
-    const { serverUrl, onStatus, onMessage } = this.options;
+    const { serverUrl, hello, onStatus, onMessage } = this.options;
     onStatus("connecting");
 
     let ws: WebSocket;
     try {
-      ws = new WebSocket(serverUrl);
+      ws = new WebSocket(buildSignalingWsUrl(serverUrl, hello));
     } catch {
       onStatus("disconnected");
       if (!this.manualClose) {
@@ -88,10 +118,42 @@ export class SignalingClient {
       this.lastInboundAt = Date.now();
       try {
         const parsed = JSON.parse(String(event.data)) as ServerToClientMessage;
-        if (parsed.type === "room-snapshot" && !this.roomReady) {
-          this.roomReady = true;
-          this.hasJoined = true;
-          onStatus("connected");
+        if (parsed.type === "room-snapshot") {
+          const roomId = parsed.snapshot?.roomId;
+          const clientId = parsed.you?.clientId;
+          if (roomId) {
+            this.activeRoomId = roomId;
+          }
+          if (
+            roomId &&
+            clientId &&
+            typeof parsed.mediaToken === "string" &&
+            parsed.mediaToken &&
+            this.options
+          ) {
+            setRoomMediaAuth({
+              serverUrl: this.options.serverUrl,
+              roomId,
+              clientId,
+              mediaToken: parsed.mediaToken,
+            });
+            const refreshedIce = fetchIceServers(this.options.serverUrl, {
+              roomId,
+              clientId,
+              mediaToken: parsed.mediaToken,
+            }).then((servers) => {
+              if (this.ws === ws) {
+                this.iceServers = servers;
+              }
+              return servers;
+            });
+            this.options.onIceServers?.(refreshedIce);
+          }
+          if (!this.roomReady) {
+            this.roomReady = true;
+            this.hasJoined = true;
+            onStatus("connected");
+          }
         }
         onMessage(parsed);
       } catch {
@@ -219,8 +281,13 @@ export class SignalingClient {
       this.ws = null;
     }
     if (this.options) {
+      if (this.activeRoomId) {
+        clearRoomMediaAuth(this.options.serverUrl, this.activeRoomId);
+      }
       this.options.onStatus("disconnected");
     }
+    this.activeRoomId = null;
+    this.iceServers = [];
   }
 }
 
@@ -230,23 +297,40 @@ export function connectRoomSignaling(
   media: Pick<MediaTransport, "setIdentity"> | null,
   previousVoice?: Promise<void>,
 ): void {
-  const ice = fetchIceServers(options.serverUrl);
-  media?.setIdentity(options.hello.clientId, previousVoice ? Promise.all([ice, previousVoice]).then(([servers]) => servers) : ice);
-  client?.connect(options);
+  const applyIce = (servers: IceServerConfig[] | Promise<IceServerConfig[]>) => {
+    const resolved = Promise.resolve(servers);
+    media?.setIdentity(
+      options.hello.clientId,
+      previousVoice ? Promise.all([resolved, previousVoice]).then(([list]) => list) : resolved
+    );
+  };
+  applyIce(fetchIceServers(options.serverUrl));
+  client?.connect({
+    ...options,
+    onIceServers: (servers) => {
+      options.onIceServers?.(servers);
+      applyIce(servers);
+    },
+  });
 }
 
-export async function fetchIceServers(serverUrl: string): Promise<IceServerConfig[]> {
+export async function fetchIceServers(
+  serverUrl: string,
+  auth?: IceServerAuth
+): Promise<IceServerConfig[]> {
   const fallback: IceServerConfig[] = [...APP_CONFIG.ice.fallbackStunServers];
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), APP_CONFIG.server.iceFetchTimeoutMs);
 
   try {
-    const httpUrl = serverUrl
-      .replace(/^wss:\/\//i, "https://")
-      .replace(/^ws:\/\//i, "http://")
-      .replace(/\/ws\/?$/i, "/api/ice-servers");
+    const httpUrl = new URL(`${serverHttpBase(serverUrl)}/api/ice-servers`);
+    if (auth?.roomId && auth?.clientId && auth?.mediaToken) {
+      httpUrl.searchParams.set("roomId", auth.roomId);
+      httpUrl.searchParams.set("cid", auth.clientId);
+      httpUrl.searchParams.set("token", auth.mediaToken);
+    }
 
-    const res = await fetch(httpUrl, { signal: controller.signal });
+    const res = await fetch(httpUrl.toString(), { signal: controller.signal });
 
     if (!res.ok) return fallback;
     const data = (await res.json()) as { iceServers?: IceServerConfig[] };

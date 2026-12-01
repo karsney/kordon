@@ -1,14 +1,17 @@
 import assert from "node:assert/strict";
 import { isValidNewPin, pinMatches, resolveNewPin } from "../server-worker/shared/pin.js";
 import {
+  GLOBAL_PIN_CONFIG,
   PIN_RATE_LIMIT,
   PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
+  evaluateDualPinAttempt,
   hasPinLimitEntry,
   pinFailureMessage,
   pinLimitCheck,
   pinLimitFailure,
   pinLimitSuccess,
+  pinRateLimitedMessage,
 } from "../server-worker/shared/pinRateLimit.js";
 import {
   canAccessChannel,
@@ -138,5 +141,28 @@ assert.equal(
   canPeerSignal(policyRoom, { clientId: "member", channelId: "txt-genel" }, { clientId: "admin", channelId: "txt-genel" }),
   false
 );
+
+// --- Dual PIN rate limiter: room-global bucket locks across distinct IPs ---
+let dual = createPinLimitState();
+for (let i = 1; i < GLOBAL_PIN_CONFIG.maxFailures; i += 1) {
+  const res = evaluateDualPinAttempt(dual, `room:ip-${i}`, "room-global", () => false, 20_000);
+  assert.equal(res.state, "invalid");
+  dual = res.nextState;
+}
+const globalLocked = evaluateDualPinAttempt(dual, "room:ip-final", "room-global", () => false, 20_000);
+assert.equal(globalLocked.state, "locked");
+assert.equal(globalLocked.lockMs, GLOBAL_PIN_CONFIG.lockMs);
+assert.equal(pinRateLimitedMessage(globalLocked.lockMs).includes("5 dakika"), true);
+dual = globalLocked.nextState;
+const brandNewIpBlocked = evaluateDualPinAttempt(dual, "room:ip-fresh", "room-global", () => true, 20_001);
+assert.equal(brandNewIpBlocked.state, "locked");
+const unlockedAfterGlobalWindow = evaluateDualPinAttempt(
+  dual,
+  "room:ip-fresh",
+  "room-global",
+  () => true,
+  20_000 + GLOBAL_PIN_CONFIG.lockMs
+);
+assert.equal(unlockedAfterGlobalWindow.state, "ok");
 
 console.log("PIN TESTS PASSED");

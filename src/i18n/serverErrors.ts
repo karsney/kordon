@@ -21,6 +21,8 @@ const SERVER_ERROR_KEYS = {
   FILE_TOO_LARGE: "errors.server.FILE_TOO_LARGE",
   FILE_EMPTY: "errors.server.FILE_EMPTY",
   ATTACHMENT_NOT_FOUND: "errors.server.ATTACHMENT_NOT_FOUND",
+  UNAUTHORIZED: "errors.server.UNAUTHORIZED",
+  UPLOAD_RATE_LIMITED: "errors.server.UPLOAD_RATE_LIMITED",
   FORBIDDEN: "errors.server.FORBIDDEN",
   INVALID_TARGET: "errors.server.INVALID_TARGET",
   MEMBER_NOT_FOUND: "errors.server.MEMBER_NOT_FOUND",
@@ -137,6 +139,15 @@ export function resolveHttpUploadError(
   }
   if (status === 413 || /1\.5\s*MB/i.test(trimmed)) {
     return translateFn("errors.server.FILE_TOO_LARGE");
+  }
+  if (status === 429) {
+    return translateFn("errors.server.UPLOAD_RATE_LIMITED");
+  }
+  if (status === 401) {
+    return translateFn("errors.server.UNAUTHORIZED");
+  }
+  if (status === 403) {
+    return translateFn("errors.server.FORBIDDEN");
   }
   if (trimmed) return trimmed;
   return translateFn("errors.uploadFailedWithStatus", { status });

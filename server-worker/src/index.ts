@@ -1,16 +1,21 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  computeMediaToken,
+  consumeUploadQuota,
+  normalizeClientSecret,
+  sha256Hex,
+  verifyClientSecret,
+  verifyRoomMediaAuth,
+  type UploadLimitEntry,
+} from "../shared/auth.js";
 import { bindChatMentions } from "../shared/chatIdentities.js";
 import { pinMatches, resolveNewPin } from "../shared/pin.js";
 import {
   PIN_ERROR_CODES,
-  PIN_RATE_LIMIT,
-  PIN_RATE_LIMITED_MESSAGE,
   createPinLimitState,
-  hasPinLimitEntry,
+  evaluateDualPinAttempt,
   pinAttemptErrorPayload,
-  pinLimitCheck,
-  pinLimitFailure,
-  pinLimitSuccess,
+  pinRateLimitedMessage,
   type PinLimitState,
 } from "../shared/pinRateLimit.js";
 import {
@@ -283,12 +288,24 @@ function roomInviteKey(roomId: string): string {
   return `room-invite:${roomId}`;
 }
 
+const STUN_ONLY_SERVERS: Array<Record<string, unknown>> = [
+  { urls: "stun:stun.cloudflare.com:3478" },
+  { urls: "stun:stun.l.google.com:19302" },
+];
+
 function corsHeaders(): Record<string, string> {
   return {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Kordon-Client-Id, X-Kordon-Media-Token",
   };
+}
+
+function extractMediaAuth(request: Request, url: URL): { roomId: string; cid: string; token: string } {
+  const roomId = (url.searchParams.get("roomId") || request.headers.get("X-Kordon-Room-Id") || "").trim();
+  const cid = (url.searchParams.get("cid") || request.headers.get("X-Kordon-Client-Id") || "").trim();
+  const token = (url.searchParams.get("token") || request.headers.get("X-Kordon-Media-Token") || "").trim();
+  return { roomId, cid, token };
 }
 
 export class InviteRegistry extends DurableObject<Env> {
@@ -366,30 +383,59 @@ export class InviteRegistry extends DurableObject<Env> {
   }
 }
 
+interface SocketAttachment {
+  peer: PeerState | null;
+  limitKey: string;
+  roomIdHint: string;
+}
+
+interface PendingLeaveEntry {
+  peer: PeerState;
+  expiresAt: number;
+}
+
 export class RoomHub extends DurableObject<Env> {
-  private sockets = new Map<WebSocket, PeerState>();
-  private socketLimitKeys = new Map<WebSocket, string>();
-  /**
-   * Soketi kopan ama ses kanalından gerçekten ayrılmamış üyeler. Kısa pencere
-   * içinde aynı yetkili üye dönerse `peer-left`/`peer-joined` sıçraması yerine
-   * tek `peer-updated` (+ medya için `peer-resumed`) yayılır.
-   */
-  private pendingLeaves = new Map<string, { peer: PeerState; timer: ReturnType<typeof setTimeout> }>();
-  /**
-   * Yetkili tarafından ses bağlantısı kesilen üyeler. Soket kopsa ve üye
-   * nesnesi bekleme penceresinden düşse bile otomatik reconnect eski ses
-   * kanalını geri yüklemez; açık `join-channel` veya bilinçli `join` temizler.
-   */
-  private voiceRestoreBlocked = new Set<string>();
-  /**
-   * Atılan üyelerin otomatik oturum devamı (`action:"reconnect"`) reddedilir.
-   * Kalıcı ban değildir; kullanıcı davet koduyla bilinçli `join` yaparsa kayıt
-   * silinir. DO yeniden başlasa da kimlik kaybolmasın diye kalıcı saklanır.
-   */
+  private disconnectedSockets = new WeakSet<WebSocket>();
+  private cachedPendingLeaves: Record<string, PendingLeaveEntry> | null = null;
+  private cachedVoiceRestoreBlocked: string[] | null = null;
   private kickedClients: Record<string, number> | null = null;
   private cachedRoom: PersistedRoom | null = null;
   private cachedPinLimits: PinLimitState | null = null;
+  private cachedMemberSecrets: Record<string, string> | null = null;
+  private cachedRoomTokenKey: string | null = null;
+  private cachedUploadLimits: Record<string, UploadLimitEntry> | null = null;
   private pinAttemptChain: Promise<unknown> = Promise.resolve();
+
+  private getAttachment(ws: WebSocket): SocketAttachment {
+    const att = ws.deserializeAttachment() as Partial<SocketAttachment> | null;
+    return {
+      peer: att?.peer ?? null,
+      limitKey: att?.limitKey || "shared",
+      roomIdHint: att?.roomIdHint || "",
+    };
+  }
+
+  private getPeer(ws: WebSocket): PeerState | null {
+    return this.getAttachment(ws).peer;
+  }
+
+  private setPeer(ws: WebSocket, peer: PeerState | null): void {
+    const prev = this.getAttachment(ws);
+    ws.serializeAttachment({
+      peer,
+      limitKey: prev.limitKey,
+      roomIdHint: prev.roomIdHint,
+    } satisfies SocketAttachment);
+  }
+
+  private getActiveSockets(): Array<[WebSocket, PeerState]> {
+    const active: Array<[WebSocket, PeerState]> = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const peer = this.getPeer(ws);
+      if (peer) active.push([ws, peer]);
+    }
+    return active;
+  }
 
   private async loadPinLimits(): Promise<PinLimitState> {
     if (this.cachedPinLimits) return this.cachedPinLimits;
@@ -405,7 +451,100 @@ export class RoomHub extends DurableObject<Env> {
   }
 
   private limitKey(ws: WebSocket): string {
-    return this.socketLimitKeys.get(ws) || "shared";
+    return this.getAttachment(ws).limitKey || "shared";
+  }
+
+  private async loadMemberSecrets(): Promise<Record<string, string>> {
+    if (this.cachedMemberSecrets) return this.cachedMemberSecrets;
+    const raw = await this.ctx.storage.get<Record<string, string>>("member-secrets");
+    this.cachedMemberSecrets =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    return this.cachedMemberSecrets;
+  }
+
+  private async saveMemberSecrets(next: Record<string, string>): Promise<void> {
+    this.cachedMemberSecrets = next;
+    await this.ctx.storage.put("member-secrets", next);
+  }
+
+  private async getRoomTokenKey(): Promise<string | null> {
+    if (this.cachedRoomTokenKey) return this.cachedRoomTokenKey;
+    const raw = await this.ctx.storage.get<string>("room-token-key");
+    if (raw) this.cachedRoomTokenKey = raw;
+    return raw ?? null;
+  }
+
+  private async getOrCreateRoomTokenKey(): Promise<string> {
+    const existing = await this.getRoomTokenKey();
+    if (existing) return existing;
+    const created = crypto.randomUUID() + crypto.randomUUID();
+    this.cachedRoomTokenKey = created;
+    await this.ctx.storage.put("room-token-key", created);
+    return created;
+  }
+
+  private async loadUploadLimits(): Promise<Record<string, UploadLimitEntry>> {
+    if (this.cachedUploadLimits) return this.cachedUploadLimits;
+    const raw = await this.ctx.storage.get<Record<string, UploadLimitEntry>>("upload-limits");
+    this.cachedUploadLimits =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    return this.cachedUploadLimits;
+  }
+
+  private async saveUploadLimits(next: Record<string, UploadLimitEntry>): Promise<void> {
+    this.cachedUploadLimits = next;
+    await this.ctx.storage.put("upload-limits", next);
+  }
+
+  private async loadVoiceRestoreBlocked(): Promise<string[]> {
+    if (this.cachedVoiceRestoreBlocked) return this.cachedVoiceRestoreBlocked;
+    const raw = await this.ctx.storage.get<string[]>("voice-restore-blocked");
+    this.cachedVoiceRestoreBlocked = Array.isArray(raw) ? raw : [];
+    return this.cachedVoiceRestoreBlocked;
+  }
+
+  private async isVoiceRestoreBlocked(clientId: string): Promise<boolean> {
+    const list = await this.loadVoiceRestoreBlocked();
+    return list.includes(clientId);
+  }
+
+  private async blockVoiceRestore(clientId: string): Promise<void> {
+    const list = await this.loadVoiceRestoreBlocked();
+    if (list.includes(clientId)) return;
+    const next = [...list.slice(-199), clientId];
+    this.cachedVoiceRestoreBlocked = next;
+    await this.ctx.storage.put("voice-restore-blocked", next);
+  }
+
+  private async unblockVoiceRestore(clientId: string): Promise<void> {
+    const list = await this.loadVoiceRestoreBlocked();
+    if (!list.includes(clientId)) return;
+    const next = list.filter((id) => id !== clientId);
+    this.cachedVoiceRestoreBlocked = next;
+    await this.ctx.storage.put("voice-restore-blocked", next);
+  }
+
+  private async loadPendingLeaves(): Promise<Record<string, PendingLeaveEntry>> {
+    if (this.cachedPendingLeaves) return this.cachedPendingLeaves;
+    const raw = await this.ctx.storage.get<Record<string, PendingLeaveEntry>>("pending-leaves");
+    this.cachedPendingLeaves =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    return this.cachedPendingLeaves;
+  }
+
+  private async syncPendingAlarm(entries: Record<string, PendingLeaveEntry>): Promise<void> {
+    const deadlines = Object.values(entries).map((e) => e.expiresAt);
+    if (deadlines.length === 0) {
+      await this.ctx.storage.deleteAlarm();
+      return;
+    }
+    await this.ctx.storage.setAlarm(Math.min(...deadlines));
+  }
+
+  private async savePendingLeaves(next: Record<string, PendingLeaveEntry>): Promise<void> {
+    this.cachedPendingLeaves = next;
+    await this.ctx.storage.put("pending-leaves", next);
+    await this.syncPendingAlarm(next);
   }
 
   private async loadKickedClients(): Promise<Record<string, number>> {
@@ -444,31 +583,26 @@ export class RoomHub extends DurableObject<Env> {
   }
 
   /**
-   * PIN denemelerini DO içinde sıraya sokar. Aynı anda açılan çok sayıda
-   * bağlantı tek bir hata kaydı paylaşamaz; sayaç kaybolmaz.
+   * PIN denemelerini DO icinde siraya sokar. Hem IP hem de oda-geneli kilit
+   * kurallarini birlikte degerlendirir.
    */
   private async registerPinAttempt(
-    key: string,
+    ipKey: string,
+    globalKey: string,
     verify: () => boolean
-  ): Promise<{ state: "ok" | "invalid" | "locked"; remaining: number }> {
+  ): Promise<{ state: "ok" | "invalid" | "locked"; remaining: number; retryAfterMs: number; lockMs: number }> {
     const run = this.pinAttemptChain.then(async () => {
       const limits = await this.loadPinLimits();
-      if (!pinLimitCheck(limits, key).allowed) {
-        return { state: "locked" as const, remaining: 0 };
+      const result = evaluateDualPinAttempt(limits, ipKey, globalKey, verify);
+      if (result.nextState) {
+        await this.savePinLimits(result.nextState);
       }
-      if (!verify()) {
-        const next = pinLimitFailure(limits, key);
-        await this.savePinLimits(next);
-        const after = pinLimitCheck(next, key);
-        return {
-          state: after.allowed ? ("invalid" as const) : ("locked" as const),
-          remaining: after.remaining,
-        };
-      }
-      if (hasPinLimitEntry(limits, key)) {
-        await this.savePinLimits(pinLimitSuccess(limits, key));
-      }
-      return { state: "ok" as const, remaining: 0 };
+      return {
+        state: result.state,
+        remaining: result.remaining,
+        retryAfterMs: result.retryAfterMs,
+        lockMs: result.lockMs,
+      };
     });
     this.pinAttemptChain = run.then(
       () => undefined,
@@ -505,7 +639,7 @@ export class RoomHub extends DurableObject<Env> {
 
   private broadcast(payload: unknown, exclude?: WebSocket): void {
     const raw = JSON.stringify(payload);
-    for (const ws of this.sockets.keys()) {
+    for (const [ws] of this.getActiveSockets()) {
       if (ws === exclude) continue;
       try {
         ws.send(raw);
@@ -515,67 +649,108 @@ export class RoomHub extends DurableObject<Env> {
     }
   }
 
+  private broadcastChannel(
+    room: PersistedRoom,
+    channelId: string,
+    payload: unknown,
+    exclude?: WebSocket
+  ): void {
+    const ch = room.channels.find((c) => c.id === channelId);
+    if (!ch) return;
+    const raw = JSON.stringify(payload);
+    for (const [ws, p] of this.getActiveSockets()) {
+      if (ws === exclude) continue;
+      if (canAccessChannel(room, p.clientId, ch)) {
+        try {
+          ws.send(raw);
+        } catch {
+          // ignore closed sockets
+        }
+      }
+    }
+  }
+
   private findSocketByClientId(clientId: string): [WebSocket, PeerState] | null {
-    for (const entry of this.sockets.entries()) {
+    for (const entry of this.getActiveSockets()) {
       if (entry[1].clientId === clientId) return entry;
     }
     return null;
   }
 
-  /** Ses kanalı süre sayaçları, bekleme penceresindeki üyeleri de kapsar. */
-  private peersForTimers(): PeerState[] {
-    const peers = Array.from(this.sockets.values());
-    for (const [clientId, pending] of this.pendingLeaves.entries()) {
-      if (!peers.some((p) => p.clientId === clientId)) peers.push(pending.peer);
+  /** Ses kanali sure sayaclari, bekleme penceresindeki uyeleri de kapsar. */
+  private async peersForTimers(): Promise<PeerState[]> {
+    const peers = this.getActiveSockets().map(([, p]) => p);
+    const pendingEntries = await this.loadPendingLeaves();
+    const now = Date.now();
+    for (const [clientId, pending] of Object.entries(pendingEntries)) {
+      if (pending.expiresAt > now && !peers.some((p) => p.clientId === clientId)) {
+        peers.push(pending.peer);
+      }
     }
     return peers;
   }
 
-  private clearPendingLeave(clientId: string): PeerState | null {
-    const pending = this.pendingLeaves.get(clientId);
+  private async clearPendingLeave(clientId: string): Promise<PeerState | null> {
+    const entries = await this.loadPendingLeaves();
+    const pending = entries[clientId];
     if (!pending) return null;
-    clearTimeout(pending.timer);
-    this.pendingLeaves.delete(clientId);
-    return pending.peer;
+    const next = { ...entries };
+    delete next[clientId];
+    await this.savePendingLeaves(next);
+    return pending.expiresAt > Date.now() ? pending.peer : null;
   }
 
   /**
-   * Soket koptu. Ses kanalındaysa `peer-left` hemen yayılmaz; kısa pencere
-   * tanınır. Kanalda değilse (açık çıkış) ayrılış anında yayılır.
+   * Soket koptu. Ses kanalindaysa `peer-left` hemen yayilmaz; kisa pencere
+   * DO storage + alarm ile korunur.
    */
-  private schedulePeerLeave(peer: PeerState): void {
+  private async schedulePeerLeave(peer: PeerState): Promise<void> {
     if (!peer.channelId) {
       this.broadcast({ type: "peer-left", clientId: peer.clientId });
-      void this.syncVoiceTimersAfterLeave();
+      await this.syncVoiceTimersAfterLeave();
       return;
     }
-    const pending = this.pendingLeaves.get(peer.clientId);
-    if (pending) clearTimeout(pending.timer);
-    const timer = setTimeout(() => {
-      void this.completePendingLeave(peer.clientId, peer);
-    }, memberReconnectGraceMs(Boolean(peer.streaming || peer.streamingPending)));
-    this.pendingLeaves.set(peer.clientId, { peer, timer });
+    const entries = await this.loadPendingLeaves();
+    const expiresAt =
+      Date.now() + memberReconnectGraceMs(Boolean(peer.streaming || peer.streamingPending));
+    const next = { ...entries, [peer.clientId]: { peer, expiresAt } };
+    await this.savePendingLeaves(next);
   }
 
-  private async completePendingLeave(clientId: string, peer: PeerState): Promise<void> {
-    const pending = this.pendingLeaves.get(clientId);
-    if (!pending || pending.peer !== peer) return;
-    this.pendingLeaves.delete(clientId);
-    if (this.findSocketByClientId(clientId)) return;
-    this.broadcast({ type: "peer-left", clientId });
+  async alarm(): Promise<void> {
+    const now = Date.now();
+    const entries = await this.loadPendingLeaves();
+    const expired: PendingLeaveEntry[] = [];
+    const remaining: Record<string, PendingLeaveEntry> = {};
+    for (const [clientId, entry] of Object.entries(entries)) {
+      if (entry.expiresAt <= now) {
+        expired.push(entry);
+      } else {
+        remaining[clientId] = entry;
+      }
+    }
+    if (expired.length === 0) {
+      await this.syncPendingAlarm(remaining);
+      return;
+    }
+    await this.savePendingLeaves(remaining);
+    for (const entry of expired) {
+      if (this.findSocketByClientId(entry.peer.clientId)) continue;
+      this.broadcast({ type: "peer-left", clientId: entry.peer.clientId });
+    }
     await this.syncVoiceTimersAfterLeave();
   }
 
   private async syncVoiceTimersAfterLeave(): Promise<void> {
     const room = await this.loadRoom();
-    if (room && syncVoiceTimers(room, this.peersForTimers())) {
+    if (room && syncVoiceTimers(room, await this.peersForTimers())) {
       await this.saveRoom(room);
       this.broadcastChannels(room);
     }
   }
 
   private broadcastChannels(room: PersistedRoom): void {
-    for (const [sock, p] of this.sockets.entries()) {
+    for (const [sock, p] of this.getActiveSockets()) {
       try {
         sock.send(JSON.stringify({ type: "channels-updated", channels: projectChannelsFor(room, p.clientId) }));
       } catch {
@@ -587,8 +762,50 @@ export class RoomHub extends DurableObject<Env> {
   async fetch(request: Request): Promise<Response> {
     const url = new URL(request.url);
 
+    if (request.method === "GET" && url.pathname === "/verify-media") {
+      const { cid, token } = extractMediaAuth(request, url);
+      const room = await this.loadRoom();
+      const roomTokenKey = await this.getRoomTokenKey();
+      const valid = await verifyRoomMediaAuth(room, roomTokenKey, cid, token);
+      return new Response(JSON.stringify({ ok: valid }), {
+        status: valid ? 200 : 401,
+        headers: { "Content-Type": "application/json", ...corsHeaders() },
+      });
+    }
+
     if (request.method === "POST" && url.pathname === "/upload") {
       const roomId = url.searchParams.get("roomId") || "";
+      const { cid, token } = extractMediaAuth(request, url);
+      const room = await this.loadRoom();
+      const roomTokenKey = await this.getRoomTokenKey();
+      if (!(await verifyRoomMediaAuth(room, roomTokenKey, cid, token))) {
+        return new Response(
+          JSON.stringify({ code: "UNAUTHORIZED", error: "Oturum doğrulaması gerekli." }),
+          { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
+      }
+      const channelId = (url.searchParams.get("channelId") || "").trim();
+      if (channelId) {
+        const ch = room!.channels.find((c) => c.id === channelId);
+        if (!ch || !canAccessChannel(room!, cid, ch)) {
+          return new Response(
+            JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }),
+            { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+          );
+        }
+      }
+      const uploadLimits = { ...(await this.loadUploadLimits()) };
+      const quota = consumeUploadQuota(uploadLimits, cid);
+      await this.saveUploadLimits(uploadLimits);
+      if (!quota.allowed) {
+        return new Response(
+          JSON.stringify({
+            code: "UPLOAD_RATE_LIMITED",
+            error: "Çok fazla dosya yükleme isteği. Lütfen daha sonra tekrar deneyin.",
+          }),
+          { status: 429, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
+      }
       const rawName = (url.searchParams.get("name") || "dosya").slice(0, 80);
       const mime = (request.headers.get("Content-Type") || "application/octet-stream").slice(0, 96);
       const buf = await request.arrayBuffer();
@@ -607,7 +824,13 @@ export class RoomHub extends DurableObject<Env> {
       }
       const id = crypto.randomUUID().replace(/-/g, "").slice(0, 12);
       const bytes = new Uint8Array(buf);
-      await this.ctx.storage.put(`att:${id}`, { name: rawName, mime, size: buf.byteLength, bytes });
+      await this.ctx.storage.put(`att:${id}`, {
+        name: rawName,
+        mime,
+        size: buf.byteLength,
+        bytes,
+        ...(channelId ? { channelId } : {}),
+      });
       const idx = ((await this.ctx.storage.get<string[]>("att_index")) || []).filter((x) => x !== id);
       idx.push(id);
       while (idx.length > 20) {
@@ -628,9 +851,18 @@ export class RoomHub extends DurableObject<Env> {
     }
 
     if (request.method === "GET" && url.pathname.startsWith("/attachment/")) {
+      const { cid, token } = extractMediaAuth(request, url);
+      const room = await this.loadRoom();
+      const roomTokenKey = await this.getRoomTokenKey();
+      if (!(await verifyRoomMediaAuth(room, roomTokenKey, cid, token))) {
+        return new Response(
+          JSON.stringify({ code: "UNAUTHORIZED", error: "Oturum doğrulaması gerekli." }),
+          { status: 401, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
+      }
       const id = url.pathname.slice("/attachment/".length);
       const stored = await this.ctx.storage.get<{
-        name: string; mime: string; size: number; bytes: Uint8Array;
+        name: string; mime: string; size: number; bytes: Uint8Array; channelId?: string;
       }>(`att:${id}`);
       if (!stored) {
         return new Response(
@@ -638,12 +870,21 @@ export class RoomHub extends DurableObject<Env> {
           { status: 404, headers: { "Content-Type": "application/json", ...corsHeaders() } }
         );
       }
+      if (stored.channelId) {
+        const ch = room!.channels.find((c) => c.id === stored.channelId);
+        if (!ch || !canAccessChannel(room!, cid, ch)) {
+          return new Response(
+            JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }),
+            { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+          );
+        }
+      }
       const safeName = stored.name.replace(/["\r\n]/g, "_");
       return new Response(stored.bytes, {
         headers: {
           "Content-Type": stored.mime || "application/octet-stream",
           "Content-Disposition": `inline; filename="${safeName}"`,
-          "Cache-Control": "public, max-age=86400",
+          "Cache-Control": "private, no-store",
           ...corsHeaders(),
         },
       });
@@ -658,27 +899,50 @@ export class RoomHub extends DurableObject<Env> {
 
     const pair = new WebSocketPair();
     const [client, server] = Object.values(pair);
-    server.accept();
+    this.ctx.acceptWebSocket(server);
 
     const roomIdFromPath = url.searchParams.get("roomId") || crypto.randomUUID();
-    this.socketLimitKeys.set(server, url.searchParams.get("clientKey") || "shared");
-
-    server.addEventListener("message", (event) => {
-      void this.handleMessage(server, roomIdFromPath, String(event.data));
-    });
-
-    const cleanup = () => {
-      this.socketLimitKeys.delete(server);
-      const peer = this.sockets.get(server);
-      if (!peer) return;
-      this.sockets.delete(server);
-      this.schedulePeerLeave(peer);
-    };
-
-    server.addEventListener("close", cleanup);
-    server.addEventListener("error", cleanup);
+    const limitKey =
+      request.headers.get("X-Kordon-Ip-Hash") ||
+      url.searchParams.get("clientKey") ||
+      "shared";
+    server.serializeAttachment({
+      peer: null,
+      limitKey,
+      roomIdHint: roomIdFromPath,
+    } satisfies SocketAttachment);
 
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    const raw =
+      typeof message === "string"
+        ? message
+        : new TextDecoder().decode(message);
+    const { roomIdHint } = this.getAttachment(ws);
+    await this.handleMessage(ws, roomIdHint || crypto.randomUUID(), raw);
+  }
+
+  async webSocketClose(ws: WebSocket): Promise<void> {
+    await this.handleSocketDisconnect(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    await this.handleSocketDisconnect(ws);
+  }
+
+  private async handleSocketDisconnect(ws: WebSocket): Promise<void> {
+    if (this.disconnectedSockets.has(ws)) return;
+    this.disconnectedSockets.add(ws);
+    const peer = this.getPeer(ws);
+    if (!peer) return;
+    try {
+      this.setPeer(ws, null);
+    } catch {
+      // socket may already be torn down
+    }
+    await this.schedulePeerLeave(peer);
   }
 
   private async handleMessage(
@@ -716,6 +980,7 @@ export class RoomHub extends DurableObject<Env> {
       }
 
       let room = await this.loadRoom();
+      let justCreated = false;
       if (!room && action === "create") {
         const reg = this.env.INVITE_REGISTRY.get(
           this.env.INVITE_REGISTRY.idFromName("global-registry")
@@ -740,6 +1005,13 @@ export class RoomHub extends DurableObject<Env> {
           messages: [],
         };
         await this.saveRoom(room);
+        justCreated = true;
+        const secret = normalizeClientSecret(msg.clientSecret);
+        if (secret) {
+          const secrets = { ...(await this.loadMemberSecrets()) };
+          secrets[clientId] = await sha256Hex(secret);
+          await this.saveMemberSecrets(secrets);
+        }
       }
 
       if (!room) {
@@ -753,75 +1025,115 @@ export class RoomHub extends DurableObject<Env> {
         return;
       }
 
-      if (action !== "join" && action !== "create") {
-        const kickedAt = await this.isKickedClient(clientId);
-        if (isKickedReconnectBlocked(action, kickedAt)) {
-          ws.send(
-            JSON.stringify({
-              type: "error",
-              code: KICKED_RECONNECT_CODE,
-              message: KICKED_RECONNECT_MESSAGE,
-            })
-          );
-          try {
-            ws.close(1000, "Kicked");
-          } catch {
-            // zaten kapalı
+      if (!justCreated) {
+        const secrets = await this.loadMemberSecrets();
+        const existingSecret = secrets[clientId];
+        if (existingSecret) {
+          const ok = await verifyClientSecret(msg.clientSecret, existingSecret);
+          if (!ok) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                code: "INVALID_SESSION",
+                message: "Invalid session credentials",
+              })
+            );
+            try {
+              ws.close(1000, "Invalid session credentials");
+            } catch {
+              // ignore
+            }
+            return;
           }
-          return;
         }
-      }
 
-      const isKnownMember =
-        room.ownerId === clientId ||
-        Boolean(room.members?.some((m) => m.clientId === clientId));
-      if (room.pin && !isKnownMember) {
-        const pinInput = String(msg.pin ?? "");
-        if (!pinInput.trim()) {
-          ws.send(
-            JSON.stringify({
-              type: "error",
-              code: "PIN_REQUIRED",
-              message: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",
-            })
-          );
-          return;
+        if (action !== "join" && action !== "create") {
+          const kickedAt = await this.isKickedClient(clientId);
+          if (isKickedReconnectBlocked(action, kickedAt)) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                code: KICKED_RECONNECT_CODE,
+                message: KICKED_RECONNECT_MESSAGE,
+              })
+            );
+            try {
+              ws.close(1000, "Kicked");
+            } catch {
+              // zaten kapali
+            }
+            return;
+          }
         }
-        const attempt = await this.registerPinAttempt(`room:${this.limitKey(ws)}`, () =>
-          pinMatches(pinInput, room.pin)
-        );
-        if (attempt.state === "locked") {
-          ws.send(
-            JSON.stringify({
-              type: "error",
-              code: PIN_ERROR_CODES.rateLimited,
-              retryAfterMs: PIN_RATE_LIMIT.lockMs,
-              message: PIN_RATE_LIMITED_MESSAGE,
-            })
+
+        const isKnownMember =
+          room.ownerId === clientId ||
+          Boolean(room.members?.some((m) => m.clientId === clientId));
+        const needsPinCheck = Boolean(room.pin) && (!isKnownMember || !existingSecret);
+        if (needsPinCheck) {
+          const pinInput = String(msg.pin ?? "");
+          if (!pinInput.trim()) {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                code: "PIN_REQUIRED",
+                message: "Bu sunucu PIN korumalı. Geçerli PIN kodunu girin.",
+              })
+            );
+            return;
+          }
+          const attempt = await this.registerPinAttempt(
+            `room:${this.limitKey(ws)}`,
+            "room-global",
+            () => pinMatches(pinInput, room.pin)
           );
-          return;
+          if (attempt.state === "locked") {
+            ws.send(
+              JSON.stringify({
+                type: "error",
+                code: PIN_ERROR_CODES.rateLimited,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
+              })
+            );
+            return;
+          }
+          if (attempt.state === "invalid") {
+            ws.send(
+              JSON.stringify(
+                pinAttemptErrorPayload(PIN_ERROR_CODES.required, attempt.remaining)
+              )
+            );
+            return;
+          }
         }
-        if (attempt.state === "invalid") {
-          ws.send(
-            JSON.stringify(
-              pinAttemptErrorPayload(PIN_ERROR_CODES.required, attempt.remaining)
-            )
-          );
-          return;
+
+        if (!existingSecret) {
+          const secret = normalizeClientSecret(msg.clientSecret);
+          if (secret) {
+            const nextSecrets = { ...secrets, [clientId]: await sha256Hex(secret) };
+            await this.saveMemberSecrets(nextSecrets);
+          }
         }
       }
 
       if (action === "join" || action === "create") {
-        // Yetkilendirilmiş bilinçli katılım: kick kaydı oturum devamını engellemez.
+        // Yetkilendirilmis bilincli katilim: kick kaydi oturum devamini engellemez.
         await this.clearKickedClient(clientId);
-        // Bilinçli yeni katılım, önceki yetkili ses kesme kaydını temizler.
-        this.voiceRestoreBlocked.delete(clientId);
+        // Bilincli yeni katilim, onceki yetkili ses kesme kaydini temizler.
+        await this.unblockVoiceRestore(clientId);
       }
 
       const existing = this.findSocketByClientId(clientId);
-      const previousPeer = existing?.[1] ?? this.pendingLeaves.get(clientId)?.peer ?? null;
+      const pendingBeforeMap = await this.loadPendingLeaves();
+      const pendingBeforeEntry = pendingBeforeMap[clientId];
+      const pendingBeforePeer =
+        pendingBeforeEntry && pendingBeforeEntry.expiresAt > Date.now()
+          ? pendingBeforeEntry.peer
+          : null;
+      const previousPeer = existing?.[1] ?? pendingBeforePeer ?? null;
       if (existing) {
-        this.sockets.delete(existing[0]);
+        this.setPeer(existing[0], null);
         try {
           existing[0].close(1000, "Replaced by new session");
         } catch {
@@ -829,13 +1141,13 @@ export class RoomHub extends DurableObject<Env> {
         }
       }
 
-      // Aynı üye kısa süre önce koptuysa bekleme penceresini kapat.
-      const pendingResume = action === "reconnect" ? this.clearPendingLeave(clientId) : null;
-      // Yetkili ses bağlantısını kestiyse otomatik reconnect eski kanalı
-      // geri yüklemez; üye açıkça bir kanala katılmalıdır.
+      // Ayni uye kisa sure once koptuysa bekleme penceresini kapat.
+      const pendingResume = action === "reconnect" ? await this.clearPendingLeave(clientId) : null;
+      // Yetkili ses baglantisini kestiyse otomatik reconnect eski kanali
+      // geri yuklemez; uye acikca bir kanala katilmalidir.
       const voiceRestoreBlocked =
         action === "reconnect" &&
-        (Boolean(previousPeer?.voiceRestoreBlocked) || this.voiceRestoreBlocked.has(clientId));
+        (Boolean(previousPeer?.voiceRestoreBlocked) || (await this.isVoiceRestoreBlocked(clientId)));
       const restoredChannelId =
         action === "reconnect" &&
         !voiceRestoreBlocked &&
@@ -867,11 +1179,14 @@ export class RoomHub extends DurableObject<Env> {
         isOwner: room.ownerId === clientId,
         role: roleOf(room, clientId),
       };
-      this.sockets.set(ws, peer);
+      this.setPeer(ws, peer);
       upsertRoomMember(room, peer);
-      const timersChanged = syncVoiceTimers(room, this.peersForTimers());
+      const timerPeers = await this.peersForTimers();
+      const timersChanged = syncVoiceTimers(room, timerPeers);
       await this.saveRoom(room);
 
+      const roomTokenKey = await this.getOrCreateRoomTokenKey();
+      const mediaToken = await computeMediaToken(roomTokenKey, clientId);
       const accessibleIds = new Set(
         room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id)
       );
@@ -881,9 +1196,9 @@ export class RoomHub extends DurableObject<Env> {
         channels: projectChannelsFor(room, clientId),
         messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
         hasPin: Boolean(pin),
-        peers: this.peersForTimers(),
+        peers: timerPeers,
       };
-      ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer }));
+      ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken }));
       if (pendingResume) {
         // Üyelik hiç düşmedi: çıkış/giriş sesi ve roster sıçraması yok.
         this.broadcast({ type: "peer-updated", peer }, ws);
@@ -897,7 +1212,7 @@ export class RoomHub extends DurableObject<Env> {
       return;
     }
 
-    const peer = this.sockets.get(ws);
+    const peer = this.getPeer(ws);
     if (!peer) return;
     const room = await this.loadRoom();
     if (!room) return;
@@ -914,6 +1229,7 @@ export class RoomHub extends DurableObject<Env> {
               ? undefined
               : sanitizeAvatarUrl(msg.avatarUrl);
         }
+        this.setPeer(ws, peer);
         upsertRoomMember(room, peer);
         await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer });
@@ -927,6 +1243,7 @@ export class RoomHub extends DurableObject<Env> {
         if ("activity" in msg) {
           peer.activity = sanitizeActivity(msg.activity);
         }
+        this.setPeer(ws, peer);
         this.broadcast({ type: "peer-updated", peer });
         break;
       }
@@ -944,15 +1261,16 @@ export class RoomHub extends DurableObject<Env> {
         }
         peer.channelId = channelId;
         if (channelId) {
-          // Açık katılım: önceki yetkili kesme kaydı artık geçerli değil.
-          this.voiceRestoreBlocked.delete(peer.clientId);
+          // Acik katilim: onceki yetkili kesme kaydi artik gecerli degil.
+          await this.unblockVoiceRestore(peer.clientId);
           peer.voiceRestoreBlocked = undefined;
         } else {
           peer.streaming = false;
           peer.streamingPending = false;
           peer.streamInfo = undefined;
         }
-        const timersChanged = syncVoiceTimers(room, this.peersForTimers());
+        this.setPeer(ws, peer);
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
         if (timersChanged) await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer });
         if (timersChanged) this.broadcastChannels(room);
@@ -962,17 +1280,19 @@ export class RoomHub extends DurableObject<Env> {
       case "voice-state": {
         peer.muted = Boolean(msg.muted);
         peer.deafened = Boolean(msg.deafened);
+        this.setPeer(ws, peer);
         this.broadcast({ type: "peer-updated", peer });
         break;
       }
 
       case "stream-state": {
         peer.streaming = Boolean(msg.streaming);
-        // Yayıncı kendi gerçek durumunu ilan etti: geçici beklenti bitti.
+        // Yayinci kendi gercek durumunu ilan etti: gecici beklenti bitti.
         peer.streamingPending = false;
         peer.streamInfo = peer.streaming
           ? (msg.streamInfo as PeerState["streamInfo"])
           : undefined;
+        this.setPeer(ws, peer);
         this.broadcast({ type: "peer-updated", peer });
         break;
       }
@@ -1067,6 +1387,7 @@ export class RoomHub extends DurableObject<Env> {
               }
             : undefined;
         if (!text && !imageDataUrl && !attachment) return;
+        const activePeers = this.getActiveSockets().map(([, p]) => p);
         const message: ChatMessage = {
           id: crypto.randomUUID(),
           channelId: targetChannel,
@@ -1077,7 +1398,7 @@ export class RoomHub extends DurableObject<Env> {
           imageDataUrl,
           attachment,
           replyTo,
-          mentionIds: bindChatMentions(text, room.members ?? [], this.sockets.values()),
+          mentionIds: bindChatMentions(text, room.members ?? [], activePeers),
           createdAt: Date.now(),
         };
         const evicted =
@@ -1091,11 +1412,7 @@ export class RoomHub extends DurableObject<Env> {
         }
         room.messages = [...room.messages.slice(-149), message];
         await this.saveRoom(room);
-        for (const [sock, p] of this.sockets.entries()) {
-          if (canAccessChannel(room, p.clientId, resolvedCh)) {
-            try { sock.send(JSON.stringify({ type: "chat-message", message })); } catch { /* ignore */ }
-          }
-        }
+        this.broadcastChannel(room, targetChannel, { type: "chat-message", message });
         break;
       }
 
@@ -1105,11 +1422,14 @@ export class RoomHub extends DurableObject<Env> {
         if (!messageId || !text) return;
         const target = room.messages.find((m) => m.id === messageId);
         if (!target || target.clientId !== peer.clientId) return;
+        const ch = room.channels.find((c) => c.id === target.channelId);
+        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        const activePeers = this.getActiveSockets().map(([, p]) => p);
         target.text = text;
-        target.mentionIds = bindChatMentions(text, room.members ?? [], this.sockets.values(), target.mentionIds);
+        target.mentionIds = bindChatMentions(text, room.members ?? [], activePeers, target.mentionIds);
         target.editedAt = Date.now();
         await this.saveRoom(room);
-        this.broadcast({ type: "chat-updated", message: target });
+        this.broadcastChannel(room, target.channelId, { type: "chat-updated", message: target });
         break;
       }
 
@@ -1120,12 +1440,14 @@ export class RoomHub extends DurableObject<Env> {
         if (target.clientId !== peer.clientId && room.ownerId !== peer.clientId) {
           return;
         }
+        const ch = room.channels.find((c) => c.id === target.channelId);
+        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
         if (target.attachment?.id) {
           await this.deleteStoredAttachment(target.attachment.id);
         }
         room.messages = room.messages.filter((m) => m.id !== messageId);
         await this.saveRoom(room);
-        this.broadcast({ type: "chat-deleted", messageId });
+        this.broadcastChannel(room, target.channelId, { type: "chat-deleted", messageId });
         break;
       }
 
@@ -1135,6 +1457,8 @@ export class RoomHub extends DurableObject<Env> {
         if (!messageId || !emoji || emoji.length > 16) return;
         const target = room.messages.find((m) => m.id === messageId);
         if (!target) return;
+        const ch = room.channels.find((c) => c.id === target.channelId);
+        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
         const reactions = { ...(target.reactions || {}) };
         const cur = reactions[emoji] || [];
         const next = cur.includes(peer.clientId)
@@ -1144,14 +1468,18 @@ export class RoomHub extends DurableObject<Env> {
         else reactions[emoji] = next;
         target.reactions = Object.keys(reactions).length > 0 ? reactions : undefined;
         await this.saveRoom(room);
-        this.broadcast({ type: "chat-updated", message: target });
+        this.broadcastChannel(room, target.channelId, { type: "chat-updated", message: target });
         break;
       }
 
       case "typing": {
         const channelId = String(msg.channelId || "");
         if (!channelId) return;
-        this.broadcast(
+        const ch = room.channels.find((c) => c.id === channelId);
+        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        this.broadcastChannel(
+          room,
+          channelId,
           {
             type: "peer-typing",
             channelId,
@@ -1253,16 +1581,18 @@ export class RoomHub extends DurableObject<Env> {
             return;
           }
           const limitKey = `channel:${target.id}:${this.limitKey(ws)}`;
-          const attempt = await this.registerPinAttempt(limitKey, () =>
-            pinMatches(pinInput, target.pin)
+          const attempt = await this.registerPinAttempt(
+            limitKey,
+            `channel-global:${target.id}`,
+            () => pinMatches(pinInput, target.pin)
           );
           if (attempt.state === "locked") {
             ws.send(
               JSON.stringify({
                 type: "error",
                 code: PIN_ERROR_CODES.rateLimited,
-                retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                message: PIN_RATE_LIMITED_MESSAGE,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
               })
             );
             return;
@@ -1331,16 +1661,18 @@ export class RoomHub extends DurableObject<Env> {
             return;
           }
           const limitKey = `channel-delete:${target.id}:${this.limitKey(ws)}`;
-          const attempt = await this.registerPinAttempt(limitKey, () =>
-            pinMatches(pinInput, target.pin)
+          const attempt = await this.registerPinAttempt(
+            limitKey,
+            `channel-delete-global:${target.id}`,
+            () => pinMatches(pinInput, target.pin)
           );
           if (attempt.state === "locked") {
             ws.send(
               JSON.stringify({
                 type: "error",
                 code: "CHANNEL_DELETE_RATE_LIMITED",
-                retryAfterMs: PIN_RATE_LIMIT.lockMs,
-                message: PIN_RATE_LIMITED_MESSAGE,
+                retryAfterMs: attempt.lockMs,
+                message: pinRateLimitedMessage(attempt.lockMs),
                 channelId: cid,
                 ...(requestId ? { requestId } : {}),
               })
@@ -1361,21 +1693,28 @@ export class RoomHub extends DurableObject<Env> {
         }
 
         room.channels = room.channels.filter((c) => c.id !== cid);
-        for (const p of this.sockets.values()) {
+        for (const [sock, p] of this.getActiveSockets()) {
           if (p.channelId === cid) {
             p.channelId = null;
             p.streaming = false;
             p.streamingPending = false;
+            this.setPeer(sock, p);
             this.broadcast({ type: "peer-updated", peer: p });
           }
         }
-        for (const pending of this.pendingLeaves.values()) {
+        const pendingEntries = await this.loadPendingLeaves();
+        let pendingChanged = false;
+        for (const pending of Object.values(pendingEntries)) {
           if (pending.peer.channelId === cid) {
             pending.peer.channelId = null;
             pending.peer.streaming = false;
             pending.peer.streamingPending = false;
+            pendingChanged = true;
             this.broadcast({ type: "peer-updated", peer: pending.peer });
           }
+        }
+        if (pendingChanged) {
+          await this.savePendingLeaves(pendingEntries);
         }
         await this.saveRoom(room);
         this.broadcastChannels(room);
@@ -1448,6 +1787,7 @@ export class RoomHub extends DurableObject<Env> {
         const onlineTarget = this.findSocketByClientId(targetId);
         if (onlineTarget) {
           onlineTarget[1].role = nextRole;
+          this.setPeer(onlineTarget[0], onlineTarget[1]);
           this.broadcast({ type: "peer-updated", peer: onlineTarget[1] });
         }
         await this.saveRoom(room);
@@ -1503,18 +1843,21 @@ export class RoomHub extends DurableObject<Env> {
         if (onlinePrev) {
           onlinePrev[1].isOwner = false;
           onlinePrev[1].role = "admin";
+          this.setPeer(onlinePrev[0], onlinePrev[1]);
           this.broadcast({ type: "peer-updated", peer: onlinePrev[1] });
         }
         const onlineTarget = this.findSocketByClientId(targetId);
         if (onlineTarget) {
           onlineTarget[1].isOwner = true;
           onlineTarget[1].role = "owner";
+          this.setPeer(onlineTarget[0], onlineTarget[1]);
           this.broadcast({ type: "peer-updated", peer: onlineTarget[1] });
         }
-        const pendingTarget = this.pendingLeaves.get(targetId);
-        if (pendingTarget) {
-          pendingTarget.peer.isOwner = true;
-          pendingTarget.peer.role = "owner";
+        const pendingEntries = await this.loadPendingLeaves();
+        if (pendingEntries[targetId]) {
+          pendingEntries[targetId].peer.isOwner = true;
+          pendingEntries[targetId].peer.role = "owner";
+          await this.savePendingLeaves(pendingEntries);
         }
         await this.saveRoom(room);
         this.broadcast({
@@ -1539,9 +1882,10 @@ export class RoomHub extends DurableObject<Env> {
         target[1].streamInfo = undefined;
         // Otomatik reconnect eski kanalı geri yüklemesin; açık katılım temizler.
         target[1].voiceRestoreBlocked = true;
-        this.voiceRestoreBlocked.add(targetId);
+        this.setPeer(target[0], target[1]);
+        await this.blockVoiceRestore(targetId);
         this.broadcast({ type: "peer-updated", peer: target[1] });
-        const timersChanged = syncVoiceTimers(room, this.peersForTimers());
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
         if (timersChanged) {
           await this.saveRoom(room);
           this.broadcastChannels(room);
@@ -1560,7 +1904,8 @@ export class RoomHub extends DurableObject<Env> {
         if (targetId !== peer.clientId && roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
         if (!canAccessChannel(room, target[1].clientId, targetCh)) return;
         target[1].channelId = targetCh.id;
-        const timersChanged = syncVoiceTimers(room, this.peersForTimers());
+        this.setPeer(target[0], target[1]);
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
         if (timersChanged) await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer: target[1] });
         if (timersChanged) this.broadcastChannels(room);
@@ -1574,25 +1919,29 @@ export class RoomHub extends DurableObject<Env> {
         if (!targetId || targetId === peer.clientId) return;
         if (roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
         const target = this.findSocketByClientId(targetId);
-        const pendingTarget = target ? null : this.clearPendingLeave(targetId);
+        const pendingTarget = target ? null : await this.clearPendingLeave(targetId);
         // Kick anında oturum devamı geçersizleşir; bilinçli `join` etkilenmez.
         await this.markKickedClient(targetId);
         if (target && target[1].clientId !== peer.clientId) {
-          target[0].send(
-            JSON.stringify({
-              type: "kicked",
-              code: "KICKED_BY_MODERATOR",
-              reason: "Yetkili tarafından çıkarıldın.",
-            })
-          );
-          target[0].close(1000, "Kicked");
-          this.sockets.delete(target[0]);
+          this.setPeer(target[0], null);
+          try {
+            target[0].send(
+              JSON.stringify({
+                type: "kicked",
+                code: "KICKED_BY_MODERATOR",
+                reason: "Yetkili tarafından çıkarıldın.",
+              })
+            );
+            target[0].close(1000, "Kicked");
+          } catch {
+            // ignore
+          }
           this.broadcast({ type: "peer-left", clientId: target[1].clientId });
         } else if (pendingTarget) {
           // Bekleme penceresindeki üye kick ile gerçekten ayrılmış sayılır.
           this.broadcast({ type: "peer-left", clientId: targetId });
         }
-        const timersChanged = syncVoiceTimers(room, this.peersForTimers());
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
         if (room.members?.some((m) => m.clientId === targetId) || timersChanged) {
           room.members = (room.members || []).filter((m) => m.clientId !== targetId);
           room.adminIds = (room.adminIds || []).filter((id) => id !== targetId);
@@ -1631,14 +1980,22 @@ export default {
       const roomId = decodeURIComponent(uploadMatch[1]);
       const hub = env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId), { locationHint: "eeur" });
       const rawName = url.searchParams.get("name") || "dosya";
-      return hub.fetch(
-        `https://kordon.internal/upload?roomId=${encodeURIComponent(roomId)}&name=${encodeURIComponent(rawName)}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": request.headers.get("Content-Type") || "application/octet-stream" },
-          body: request.body,
-        }
-      );
+      const channelId = (url.searchParams.get("channelId") || "").trim();
+      const { cid, token } = extractMediaAuth(request, url);
+      const internalUrl = new URL("https://kordon.internal/upload");
+      internalUrl.searchParams.set("roomId", roomId);
+      internalUrl.searchParams.set("name", rawName);
+      if (channelId) internalUrl.searchParams.set("channelId", channelId);
+      const headers = new Headers({
+        "Content-Type": request.headers.get("Content-Type") || "application/octet-stream",
+      });
+      if (cid) headers.set("X-Kordon-Client-Id", cid);
+      if (token) headers.set("X-Kordon-Media-Token", token);
+      return hub.fetch(internalUrl.toString(), {
+        method: "POST",
+        headers,
+        body: request.body,
+      });
     }
 
     const attMatch = /^\/api\/rooms\/([^/]+)\/attachments\/([^/]+)$/.exec(url.pathname);
@@ -1646,36 +2003,49 @@ export default {
       const roomId = decodeURIComponent(attMatch[1]);
       const attId = decodeURIComponent(attMatch[2]);
       const hub = env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId), { locationHint: "eeur" });
-      return hub.fetch(`https://kordon.internal/attachment/${encodeURIComponent(attId)}`);
+      const { cid, token } = extractMediaAuth(request, url);
+      const headers = new Headers();
+      if (cid) headers.set("X-Kordon-Client-Id", cid);
+      if (token) headers.set("X-Kordon-Media-Token", token);
+      return hub.fetch(`https://kordon.internal/attachment/${encodeURIComponent(attId)}`, {
+        headers,
+      });
     }
 
     if (url.pathname === "/api/ice-servers") {
-      const iceServers: Array<Record<string, unknown>> = [
-        { urls: "stun:stun.cloudflare.com:3478" },
-        { urls: "stun:stun.l.google.com:19302" },
-      ];
+      const iceServers: Array<Record<string, unknown>> = [...STUN_ONLY_SERVERS];
+      let authenticated = false;
+      const { roomId, cid, token } = extractMediaAuth(request, url);
 
-      if (env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) {
+      if (roomId && cid && token && env.CF_TURN_TOKEN_ID && env.CF_TURN_API_TOKEN) {
         try {
-          const resp = await fetch(
-            `https://rtc.live.cloudflare.com/v1/turn/keys/${env.CF_TURN_TOKEN_ID}/credentials/generate`,
-            {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({ ttl: 86400 }),
-            }
+          const hub = env.ROOM_HUB.get(env.ROOM_HUB.idFromName(roomId), { locationHint: "eeur" });
+          const verifyResp = await hub.fetch(
+            `https://kordon.internal/verify-media?cid=${encodeURIComponent(cid)}&token=${encodeURIComponent(token)}`
           );
-          if (resp.ok) {
-            const turnData = (await resp.json()) as {
-              iceServers?: Record<string, unknown> | Array<Record<string, unknown>>;
-            };
-            if (Array.isArray(turnData.iceServers)) {
-              iceServers.push(...turnData.iceServers);
-            } else if (turnData.iceServers) {
-              iceServers.push(turnData.iceServers);
+          if (verifyResp.ok) {
+            const resp = await fetch(
+              `https://rtc.live.cloudflare.com/v1/turn/keys/${env.CF_TURN_TOKEN_ID}/credentials/generate`,
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${env.CF_TURN_API_TOKEN}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({ ttl: 3600 }),
+              }
+            );
+            if (resp.ok) {
+              const turnData = (await resp.json()) as {
+                iceServers?: Record<string, unknown> | Array<Record<string, unknown>>;
+              };
+              if (Array.isArray(turnData.iceServers)) {
+                iceServers.push(...turnData.iceServers);
+                authenticated = true;
+              } else if (turnData.iceServers) {
+                iceServers.push(turnData.iceServers);
+                authenticated = true;
+              }
             }
           }
         } catch {
@@ -1683,7 +2053,7 @@ export default {
         }
       }
 
-      return new Response(JSON.stringify({ iceServers }), {
+      return new Response(JSON.stringify({ iceServers, authenticated }), {
         headers: {
           "Content-Type": "application/json",
           ...corsHeaders(),
@@ -1699,6 +2069,52 @@ export default {
         );
       }
 
+      const roomIdParam = (url.searchParams.get("roomId") || "").trim();
+      const inviteCodeParam = (url.searchParams.get("inviteCode") || "").trim();
+      const createParam = url.searchParams.get("create") === "1";
+
+      if (roomIdParam || inviteCodeParam || createParam) {
+        let targetRoomId = roomIdParam;
+        if (!targetRoomId && createParam) {
+          targetRoomId = crypto.randomUUID();
+        } else if (!targetRoomId && inviteCodeParam) {
+          const reg = env.INVITE_REGISTRY.get(
+            env.INVITE_REGISTRY.idFromName("global-registry")
+          );
+          targetRoomId = (await reg.resolveInvite(inviteCodeParam)) || "";
+        }
+
+        if (!targetRoomId) {
+          const pair = new WebSocketPair();
+          const [client, server] = Object.values(pair);
+          server.accept();
+          server.send(
+            JSON.stringify({
+              type: "error",
+              code: "ROOM_NOT_FOUND",
+              message: "Sunucu bulunamadı veya davet kodu geçersiz.",
+            })
+          );
+          server.close(1000, "Room not found");
+          return new Response(null, { status: 101, webSocket: client });
+        }
+
+        const hubId = env.ROOM_HUB.idFromName(targetRoomId);
+        const hubStub = env.ROOM_HUB.get(hubId, { locationHint: "eeur" });
+        const ipHash = await hashedLimitKey(
+          request.headers.get("CF-Connecting-IP"),
+          targetRoomId
+        );
+        const headers = new Headers(request.headers);
+        if (ipHash) headers.set("X-Kordon-Ip-Hash", ipHash);
+        const doReq = new Request(
+          `https://kordon.internal/ws?roomId=${encodeURIComponent(targetRoomId)}`,
+          { headers }
+        );
+        return hubStub.fetch(doReq);
+      }
+
+      // Legacy v1.0.0 proxy path for clients connecting to bare /ws without query params.
       const pair = new WebSocketPair();
       const [client, server] = Object.values(pair);
       server.accept();

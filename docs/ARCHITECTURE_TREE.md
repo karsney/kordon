@@ -1,4 +1,4 @@
-# Kordon — Mimari Ağacı (Kökler ve Dallar)
+# Kordon: Mimari Ağacı (Kökler ve Dallar)
 
 Bu dosya, kod yazmayı bilmeyen birinin bile **"Hangi özellik nerede duruyor, bir hata çıkarsa nereye bakılmalı?"** sorusunu 10 saniyede görebilmesi için hazırlanmıştır.
 
@@ -32,7 +32,7 @@ kordon/
 │   ├── localMicPipeline.ts          <-- Mikrofon yakalama, VAD eşiği ve PTT kapısı
 │   ├── nativeCaptureBridge.ts       <-- Rust yerel kare akışı <-> WebRTC video köprüsü
 │   ├── pin.ts                       <-- Paylaşılan PIN doğrulama sözleşmesinin istemci girişi
-│   ├── soundEngine.ts               <-- TS3 tarzı ses efektleri (sıfır harici dosya)
+│   ├── soundEngine.ts               <-- Özgün sentezlenmiş ses efektleri (sıfır harici dosya)
 │   └── imageCompressor.ts           <-- Ctrl+V görselleri <=100KB WebP sıkıştırma
 │
 ├── src/hooks/                       <-- DALLAR (Uygulama Yaşam Döngüsü)
@@ -52,14 +52,14 @@ kordon/
 │   ├── ChatMessageList.tsx          <-- Mesaj listesi, eylemler, tepki/yanıt/düzenle/sil
 │   └── ChatComposer.tsx             <-- Composer, emoji, @öneri, ek, yanıt çubuğu
 │
-├── src/components/                  <-- YAPRAKLAR (Discord Onyx/Ash Ekranları)
+├── src/components/                  <-- YAPRAKLAR (Koyu Onyx/Ash Ekranları)
 │   ├── Titlebar.tsx                 <-- Çerçevesiz Windows üst çubuğu
 │   ├── WelcomeScreen.tsx            <-- İlk açılış profil + sunucu kur/katıl ekranı
 │   ├── ServerRail.tsx               <-- En sol sunucu ikon şeridi
 │   ├── ChannelSidebar.tsx           <-- Metin (#) & Ses (🔊) kanalları + ses bağlı çubuğu
 │   ├── ChannelMemberItem.tsx        <-- Ses kanalındaki üye satırı + tıklanabilir profil kartı
 │   ├── MemberListSidebar.tsx        <-- Sağ panel çevrimiçi üye listesi
-│   ├── UserProfilePopover.tsx       <-- Ortak Discord tarzı tıklanabilir profil kartı
+│   ├── UserProfilePopover.tsx       <-- Ortak tıklanabilir profil kartı
 │   ├── TextChannelView.tsx          <-- Ana metin sohbeti başlığı + ortak ChatPane
 │   ├── VoiceStageView.tsx           <-- Ses odası kartları + yayın izleme sahnesi
 │   ├── VoiceSideChat.tsx            <-- Ses sahnesi yan sohbeti; aynı ChatPane + kanal seçici

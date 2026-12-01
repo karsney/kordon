@@ -34,7 +34,7 @@ jobs:
       - name: Run 6-Gate Architecture & Build Verification
         run: npm run verify
 
-      - name: Run deterministic unit & protocol tests
+      - name: Run deterministic unit, smoke, and policy tests
         run: |
           npm run test:i18n
           npm run test:rtc-routing
@@ -42,6 +42,33 @@ jobs:
           npm run test:unread
           npm run test:update-state
           npm run test:backup
+          npm run test:smoke
+          node scripts/security-policy.test.mjs
+          node scripts/client-auth-media.test.mjs
           node --test scripts/server-setup.test.mjs
           node --test scripts/prepare-github-release.test.mjs
           node server-dev/pin-test.mjs
+
+  rust-tests:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies and build frontend assets for Tauri compile
+        run: |
+          npm ci
+          npm run build
+
+      - name: Run Rust unit tests
+        run: cargo test --manifest-path src-tauri/Cargo.toml

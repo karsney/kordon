@@ -2,7 +2,7 @@
 
 Canonical repository: [karsney/kordon](https://github.com/karsney/kordon) · [English README](../README.md) · [Türkçe README](../README.tr.md) · [Contributing](../CONTRIBUTING.md)
 
-Kordon is a self-hosted Windows desktop app built for friend groups that want voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware. In the v0.15.x architecture, the client runs React 19, TypeScript, and WebRTC inside a Rust and Tauri v2 shell that handles Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel. Signaling and room state run in a TypeScript Cloudflare Worker backed by Durable Objects. The code is licensed under MIT.
+Kordon is a self-hosted Windows desktop app built for friend groups that want voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware. In the v1.0.x architecture, the client runs React 19, TypeScript, and WebRTC inside a Rust and Tauri v2 shell that handles Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel. Signaling and room state run in a TypeScript Cloudflare Worker backed by Durable Objects. The code is licensed under MIT.
 
 ## Choose the setup path
 

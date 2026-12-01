@@ -4,43 +4,45 @@
 
 # Kordon
 
-Arkadaş grupları için kendi ücretsiz Cloudflare hesabında çalışan sesli sohbet, yazılı kanallar ve akıcı HD ekran paylaşımı.
+Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer herkes Kordon'u indirir ve hesap açmadan davet bağlantısıyla katılır.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
-[![Platform](https://img.shields.io/badge/platform-Windows-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases)
+[![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
 [![Lisans](https://img.shields.io/badge/lisans-MIT-23A55A?style=flat-square)](LICENSE)
 
-[English](README.md) · [Türkçe](README.tr.md) · [Kurulum rehberi](docs/ai-kurulum.md) · [Katkı rehberi](CONTRIBUTING.md) · [Sürümler](https://github.com/karsney/kordon/releases)
+[**Windows için İndir**](https://github.com/karsney/kordon/releases/latest) · [**Kendi sunucunu kur**](#kendi-sunucunu-kur) · [English](README.md) / [Türkçe](README.tr.md) · [Katkı Rehberi](CONTRIBUTING.md)
 
 </div>
 
 ## Neden Kordon?
 
-- **Barındırma maliyeti sıfır.** Kanallar, mesajlar ve davetler kendi ücretsiz Cloudflare hesabında çalışır; konuklar için hesap açma zorunluluğu yoktur.
-- **Hafif masaüstü uygulaması ve doğrudan medya.** Yaklaşık 4.8 MB boyutunda Windows kurulumu, düşük gecikmeli P2P WebRTC ses ve donanıma bağlı olarak 1440p ve 60 FPS hedefleyen donanım hızlandırmalı ekran paylaşımı sunar.
-- **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri ve otomatik EN/TR dil desteği içerir.
-- **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi sunucunda barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
+- **Ücretsiz plan dostu.** Küçük gruplar Cloudflare'ın ücretsiz planıyla başlayabilir. Kullanım sınırları ve isteğe bağlı TURN medya aktarımı maliyetleri sunucuyu barındıran kişinin Cloudflare hesabına bağlıdır.
+- **Hafif masaüstü uygulaması ve doğrudan medya.** v1.0.x Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler ve isteğe bağlı sistem sesi aktarır.
+- **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri ve otomatik İngilizce ve Türkçe dil desteği içerir.
+- **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi hesabında barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
 
 ## Ekran Görüntüleri
 
 <div align="center">
   <img src="docs/media/sesli-sohbet.png" alt="Kordon ses kanalı" width="860" />
+  <p><em>Bağlı arkadaşları, konuşma göstergelerini ve hızlı ses denetimlerini gösteren ses kanalı sahnesi.</em></p>
 </div>
 
 | Yazılı sohbet | Ekran paylaşımı |
 |:---:|:---:|
 | <img src="docs/media/sohbet.png" alt="Kordon yazılı sohbet" width="420" /> | <img src="docs/media/ekran-paylasimi.png" alt="Kordon ekran paylaşımı" width="420" /> |
+| *Mesaj geçmişi, dosya ekleri, yanıtlar ve üye listesiyle yazılı sohbet kanalı.* | *Ses ve kalite önayarlarıyla pencere veya monitör seçimi sunan donanım hızlandırmalı ekran paylaşımı.* |
 
 ## Hızlı Başlangıç
 
 ### Windows kurulumu
 
-[Sürümler](https://github.com/karsney/kordon/releases) sayfasından `Kordon_x.y.z_x64-setup.exe` dosyasını indirip kurulumu çalıştır; kurulum dosyası henüz Authenticode sertifikasıyla imzalanmadığı için ilk açılışta Windows SmartScreen penceresinde **Ek bilgi → Yine de çalıştır** seçeneğini kullan.
+[Sürümler](https://github.com/karsney/kordon/releases/latest) sayfasından `_x64-setup.exe` dosyasını indirip çalıştır. `.sig` ve `latest.json` uzantılı dosyalar yalnızca uygulama içi otomatik güncelleyici tarafından kullanılır. Kurulum dosyası henüz Authenticode sertifikasıyla imzalanmadığı için ilk açılışta Windows SmartScreen penceresinde **Ek bilgi → Yine de çalıştır** seçeneğini kullan.
 
 ### Bir sunucuya katıl
 
 1. Kordon'u aç ve bir görünen ad belirle.
-2. **Davetle Katıl** ekranını açıp `KRD-XXXX` davet kodunu veya tam self-hosted davet bağlantısını yapıştır.
+2. **Davetle Katıl** ekranını açıp ilk katılımda sunucu sahibinin paylaştığı **tam davet bağlantısını** yapıştır. Kısa `KRD-XXXX` kodu, Kordon aynı sunucuya zaten bağlıyken çalışır.
 3. Sunucu sahibi belirlediyse oda PIN kodunu gir; içeri girdikten sonra oda, kanal ve sunucular arasında `Ctrl + K` ile hızlıca geçiş yapabilirsin.
 
 ### Kendi sunucunu kur
@@ -51,6 +53,8 @@ Gruptan yalnızca bir kişinin sunucu kurması yeterlidir:
 2. Cloudflare hesabını seç ve Worker dağıtımını onayla.
 3. Oluşan `*.workers.dev` adresini Kordon'a yapıştırıp bağlantıyı test et.
 4. Odanı aç ve kopyalanan davet bağlantısını arkadaşlarınla paylaş.
+
+Sorun giderme ve elle kurulum ayrıntıları için [İngilizce kurulum rehberi](docs/ai-kurulum.md) sayfasına bakabilirsin.
 
 <div align="center">
   <img src="docs/media/kurulum-demosu.gif" alt="Kordon kurulum demosu" width="860" />
@@ -71,6 +75,14 @@ Gruptan yalnızca bir kişinin sunucu kurması yeterlidir:
 
 </details>
 
+## Verilerin nerede duruyor?
+
+- **Yerel profil ve yedekler:** Profilin, tercihlerin ve `.kordon` yedeklerin kendi cihazında kalır. `.kordon` yedek dosyaları oturum kimlik bilgilerini ve kayıtlı davetlerini içeren şifresiz JSON dosyalarıdır; bu nedenle asla herkese açık paylaşma.
+- **Mesajlar ve dosya ekleri:** Yazılı mesajlar ve yüklenen dosyalar sunucuyu barındıran kişinin Cloudflare Worker oda depolamasında tutulur ve sunucu sahibine karşı uçtan uca şifreli değildir. Her odada en güncel 150 mesaj ve 20 dosya yüklemesi saklanır.
+- **Ses ve ekran paylaşımı:** Medya mümkün olduğunda doğrudan eşler arası WebRTC üzerinden akar; yalnızca sunucu sahibinin sunucusunda yapılandırılmışsa TURN aktarımına geçer.
+- **Uygulama güncellemeleri:** Otomatik güncelleme denetimleri yalnızca GitHub Releases uç noktasını sorgular.
+- **Üçüncü taraf adları:** Etkinlik durumunda gösterilen oyun adları ilgili sahiplerine aittir.
+
 ## Mimari ve Geliştirme
 
 - **Masaüstü istemcisi:** `src/` ve `src-tauri/` altında Tauri v2, React, TypeScript, WebRTC ses ve yerel Windows donanım hızlandırmalı H.264 ekran yakalama.
@@ -85,7 +97,7 @@ npm run verify
 
 ## Katkı ve Topluluk
 
-Dakikalar içinde yeni bir arayüz dili eklemek, özellik veya PR katkısında bulunmak ya da Kordon'u kendi sunucun için geliştirmek istersen modüler dil yapısını ve yerel doğrulama kapılarını anlatan [CONTRIBUTING.md](CONTRIBUTING.md) rehberine göz at.
+Dakikalar içinde yeni bir arayüz dili eklemek, özellik veya PR katkısında bulunmak ya da Kordon'u kendi sunucun için geliştirmek istersen modüler dil yapısını ve yerel doğrulama kapılarını anlatan [CONTRIBUTING.md](CONTRIBUTING.md) rehberine, topluluk ilkeleri için [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) dosyasına ve özel güvenlik bildirimleri için [SECURITY.md](SECURITY.md) politikasına göz at.
 
 ## Lisans ve Sorumluluk
 

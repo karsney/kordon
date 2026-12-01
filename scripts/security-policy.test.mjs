@@ -1,0 +1,263 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { createKordonDevServer } from "../server-dev/dev-server.mjs";
+import {
+  computeMediaToken,
+  constantTimeEqual,
+  consumeUploadQuota,
+  sha256Hex,
+  verifyClientSecret,
+  verifyRoomMediaAuth,
+} from "../server-worker/shared/auth.js";
+import {
+  GLOBAL_PIN_CONFIG,
+  createPinLimitState,
+  evaluateDualPinAttempt,
+} from "../server-worker/shared/pinRateLimit.js";
+
+function connectClient(url) {
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(url);
+    const queue = [];
+    const waiters = [];
+
+    ws.addEventListener("open", () => {
+      resolve({
+        ws,
+        send: (obj) => ws.send(JSON.stringify(obj)),
+        nextOfType: (type, timeoutMs = 4000) => {
+          const idx = queue.findIndex((m) => m.type === type);
+          if (idx !== -1) {
+            return Promise.resolve(queue.splice(idx, 1)[0]);
+          }
+          return new Promise((res, rej) => {
+            const timer = setTimeout(
+              () => rej(new Error(`Timeout waiting for ${type}`)),
+              timeoutMs
+            );
+            waiters.push({ type, res, timer });
+          });
+        },
+        close: () => ws.close(),
+        drain: () => queue.splice(0, queue.length),
+        types: () => queue.map((m) => m.type),
+      });
+    });
+
+    ws.addEventListener("message", (ev) => {
+      const parsed = JSON.parse(String(ev.data));
+      const idx = waiters.findIndex((w) => w.type === parsed.type);
+      if (idx !== -1) {
+        const w = waiters.splice(idx, 1)[0];
+        clearTimeout(w.timer);
+        w.res(parsed);
+      } else {
+        queue.push(parsed);
+      }
+    });
+
+    ws.addEventListener("error", reject);
+  });
+}
+
+async function run() {
+  // 1. Unit tests for shared auth helpers
+  const digest = await sha256Hex("device-secret-123");
+  assert.equal(digest.length, 64);
+  assert.equal(constantTimeEqual(digest, digest), true);
+  assert.equal(constantTimeEqual(digest, `${digest}x`), false);
+  assert.equal(constantTimeEqual("abc", "abd"), false);
+  assert.equal(await verifyClientSecret("  device-secret-123  ", digest), true);
+  assert.equal(await verifyClientSecret("wrong", digest), false);
+  assert.equal(await verifyClientSecret("", digest), false);
+
+  const sampleRoom = {
+    ownerId: "owner-1",
+    members: [{ clientId: "member-1" }],
+  };
+  const roomKey = "room-secret-key";
+  const ownerMediaToken = await computeMediaToken(roomKey, "owner-1");
+  const memberMediaToken = await computeMediaToken(roomKey, "member-1");
+  assert.equal(await verifyRoomMediaAuth(sampleRoom, roomKey, "owner-1", ownerMediaToken), true);
+  assert.equal(await verifyRoomMediaAuth(sampleRoom, roomKey, "member-1", memberMediaToken), true);
+  assert.equal(await verifyRoomMediaAuth(sampleRoom, roomKey, "member-1", ownerMediaToken), false);
+  assert.equal(await verifyRoomMediaAuth(sampleRoom, roomKey, "outsider", ownerMediaToken), false);
+  assert.equal(await verifyRoomMediaAuth(sampleRoom, null, "owner-1", ownerMediaToken), false);
+
+  // Upload quota (20 per 10 minutes)
+  const quotaState = {};
+  for (let i = 0; i < 20; i += 1) {
+    assert.equal(consumeUploadQuota(quotaState, "member-1", 1000).allowed, true);
+  }
+  assert.equal(consumeUploadQuota(quotaState, "member-1", 1000).allowed, false);
+  assert.equal(consumeUploadQuota(quotaState, "member-2", 1000).allowed, true);
+  assert.equal(consumeUploadQuota(quotaState, "member-1", 1000 + 10 * 60_000).allowed, true);
+
+  // Dual PIN limit unit check
+  let dual = createPinLimitState();
+  for (let i = 0; i < GLOBAL_PIN_CONFIG.maxFailures - 1; i += 1) {
+    const attempt = evaluateDualPinAttempt(dual, `ip:${i}`, "room-global", () => false, 5000);
+    assert.equal(attempt.state, "invalid");
+    dual = attempt.nextState;
+  }
+  const lockedAttempt = evaluateDualPinAttempt(dual, "ip:last", "room-global", () => false, 5000);
+  assert.equal(lockedAttempt.state, "locked");
+  assert.equal(lockedAttempt.lockMs, GLOBAL_PIN_CONFIG.lockMs);
+
+  // 2. End-to-end dev-server security tests (including v1.0.0 legacy migration & ICE auth)
+  const dataFile = path.join(os.tmpdir(), `kordon-sec-policy-${Date.now()}.json`);
+  const legacyRoom = {
+    roomId: "legacy-sec-room",
+    name: "Legacy Sec",
+    inviteCode: "KRD-SEC1",
+    ownerId: "legacy-owner",
+    pin: "1357",
+    channels: [
+      { id: "txt-genel", name: "genel", kind: "text", order: 0 },
+      { id: "txt-owner", name: "owner-only", kind: "text", order: 1, minRole: "owner" },
+      { id: "vc-genel", name: "Genel", kind: "voice", order: 2 },
+    ],
+    members: [{ clientId: "legacy-owner", nickname: "Legacy", isOwner: true, role: "owner", lastSeenAt: 1 }],
+    messages: [],
+  };
+  fs.writeFileSync(dataFile, JSON.stringify({ rooms: { "legacy-sec-room": legacyRoom } }, null, 2), "utf8");
+
+  const server = createKordonDevServer({
+    dataFile,
+    turnIceServers: [{ urls: "turn:turn.example.com:3478", username: "u", credential: "p" }],
+    resolveClientIp: (req) => new URL(req.url || "/", "http://localhost").searchParams.get("ip") || req.socket.remoteAddress,
+  });
+
+  await new Promise((res) => server.listen(0, "127.0.0.1", res));
+  const addr = server.address();
+  const port = typeof addr === "object" && addr ? addr.port : 8787;
+  const httpBase = `http://127.0.0.1:${port}`;
+  const wsUrl = `ws://127.0.0.1:${port}/ws`;
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  try {
+    // 2a. Legacy v1.0.0 migration: known member without clientSecret cannot bypass room PIN.
+    const impostorLegacy = await connectClient(wsUrl);
+    impostorLegacy.send({
+      type: "hello",
+      clientId: "legacy-owner",
+      nickname: "Hijacker",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+    });
+    const legacyPinReq = await impostorLegacy.nextOfType("error");
+    assert.equal(legacyPinReq.code, "PIN_REQUIRED");
+    impostorLegacy.close();
+
+    // Real owner logs in with PIN + new clientSecret -> binds secret once.
+    const realLegacyOwner = await connectClient(wsUrl);
+    realLegacyOwner.send({
+      type: "hello",
+      clientId: "legacy-owner",
+      clientSecret: "bound-owner-secret",
+      nickname: "Legacy",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    const ownerSnap = await realLegacyOwner.nextOfType("room-snapshot");
+    assert.equal(ownerSnap.you.isOwner, true);
+    assert.ok(ownerSnap.mediaToken);
+    assert.equal(JSON.stringify(ownerSnap).includes("bound-owner-secret"), false);
+    const savedOnDisk = fs.readFileSync(dataFile, "utf8");
+    assert.equal(savedOnDisk.includes("bound-owner-secret"), false);
+    assert.equal(savedOnDisk.includes("member-secrets"), false);
+
+    // Impostor with the PIN but wrong clientSecret is rejected with INVALID_SESSION without replacing owner.
+    const impostorWithPin = await connectClient(wsUrl);
+    impostorWithPin.send({
+      type: "hello",
+      clientId: "legacy-owner",
+      clientSecret: "wrong-secret",
+      nickname: "Hijacker",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    const invalidSessionErr = await impostorWithPin.nextOfType("error");
+    assert.equal(invalidSessionErr.code, "INVALID_SESSION");
+    impostorWithPin.close();
+
+    // Real owner socket is still alive and receives no replacement disturbance.
+    realLegacyOwner.send({ type: "ping", ts: 42 });
+    const pong = await realLegacyOwner.nextOfType("pong");
+    assert.equal(pong.ts, 42);
+
+    // 2b. ICE server auth check: unauthenticated -> STUN only, authenticated: false; valid -> TURN, authenticated: true
+    const iceUnauth = await (await fetch(`${httpBase}/api/ice-servers`)).json();
+    assert.equal(iceUnauth.authenticated, false);
+    assert.equal(iceUnauth.iceServers.some((s) => String(s.urls).startsWith("turn:")), false);
+
+    const iceBadToken = await (
+      await fetch(`${httpBase}/api/ice-servers?roomId=legacy-sec-room&cid=legacy-owner&token=bad`)
+    ).json();
+    assert.equal(iceBadToken.authenticated, false);
+    assert.equal(iceBadToken.iceServers.some((s) => String(s.urls).startsWith("turn:")), false);
+
+    const iceValid = await (
+      await fetch(
+        `${httpBase}/api/ice-servers?roomId=legacy-sec-room&cid=legacy-owner&token=${encodeURIComponent(ownerSnap.mediaToken)}`
+      )
+    ).json();
+    assert.equal(iceValid.authenticated, true);
+    assert.equal(iceValid.iceServers.some((s) => String(s.urls).startsWith("turn:")), true);
+
+    // 2c. Private channel isolation for chat-edit / chat-react / chat-delete / typing + upload rate limit
+    const member = await connectClient(wsUrl);
+    member.send({
+      type: "hello",
+      clientId: "regular-member",
+      clientSecret: "member-secret",
+      nickname: "Member",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    const memberSnap = await member.nextOfType("room-snapshot");
+    member.drain();
+    realLegacyOwner.drain();
+
+    realLegacyOwner.send({ type: "chat-send", channelId: "txt-owner", text: "owner secret" });
+    const privMsg = await realLegacyOwner.nextOfType("chat-message");
+
+    // Unauthorized member cannot edit, react, delete, or type in private channel.
+    member.send({ type: "chat-react", messageId: privMsg.message.id, emoji: "🔥" });
+    member.send({ type: "chat-delete", messageId: privMsg.message.id });
+    member.send({ type: "typing", channelId: "txt-owner" });
+    await sleep(120);
+    assert.equal(realLegacyOwner.types().includes("chat-updated"), false);
+    assert.equal(realLegacyOwner.types().includes("chat-deleted"), false);
+    assert.equal(realLegacyOwner.types().includes("peer-typing"), false);
+
+    // Upload rate limit (20 uploads OK, 21st -> 429)
+    for (let i = 0; i < 20; i += 1) {
+      const res = await fetch(
+        `${httpBase}/api/rooms/legacy-sec-room/upload?name=f${i}.txt&cid=regular-member&token=${encodeURIComponent(memberSnap.mediaToken)}`,
+        { method: "POST", body: "data" }
+      );
+      assert.equal(res.status, 200);
+    }
+    const rateLimitedUpload = await fetch(
+      `${httpBase}/api/rooms/legacy-sec-room/upload?name=f21.txt&cid=regular-member&token=${encodeURIComponent(memberSnap.mediaToken)}`,
+      { method: "POST", body: "data" }
+    );
+    assert.equal(rateLimitedUpload.status, 429);
+
+    member.close();
+    realLegacyOwner.close();
+  } finally {
+    server.close();
+    if (fs.existsSync(dataFile)) fs.unlinkSync(dataFile);
+  }
+
+  console.log("SECURITY POLICY TESTS PASSED");
+}
+
+await run();

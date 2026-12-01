@@ -73,6 +73,7 @@ test("roundtrips profile, saved rooms, settings, and active locale cleanly", () 
   resetStorage();
   const profile = {
     clientId: "client-123",
+    clientSecret: "a".repeat(64),
     nickname: "Ada",
     avatarColor: "#b91c1c",
     avatarUrl: "data:image/webp;base64,AAAA",
@@ -263,4 +264,88 @@ test("normalizes unsupported language and clears activeRoomId when backup has no
   const applied = applyProfileBackup(parsed.backup);
   assert.equal(applied.activeRoomId, null);
   assert.equal(loadActiveRoomId(), null);
+});
+
+test("v1.0.0 backups without clientSecret import cleanly and auto-generate a 64-hex clientSecret", () => {
+  resetStorage();
+  const v100Backup = JSON.stringify({
+    format: "kordon-profile",
+    version: 1,
+    exportedAt: "2026-01-01T00:00:00.000Z",
+    profile: {
+      clientId: "legacy-client-1",
+      nickname: "EskiKullanici",
+      avatarColor: "#b91c1c",
+    },
+    savedRooms: [],
+    settings: { language: "tr" },
+  });
+
+  const parsed = parseProfileBackup(v100Backup);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.backup.profile.clientSecret, undefined);
+
+  const applied = applyProfileBackup(parsed.backup);
+  assert.match(applied.profile.clientSecret, /^[0-9a-f]{64}$/);
+  assert.equal(loadProfile()?.clientSecret, applied.profile.clientSecret);
+});
+
+test("v1.0.1 backups preserve clientSecret and reject non-string clientSecret", () => {
+  resetStorage();
+  const secret = "0123456789abcdef".repeat(4);
+  const v101Backup = JSON.stringify({
+    format: "kordon-profile",
+    version: 1,
+    exportedAt: "2026-12-01T00:00:00.000Z",
+    profile: {
+      clientId: "client-v101",
+      clientSecret: secret,
+      nickname: "YeniKullanici",
+      avatarColor: "#23a55a",
+    },
+    savedRooms: [],
+    settings: { language: "en" },
+  });
+
+  const parsed = parseProfileBackup(v101Backup);
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.backup.profile.clientSecret, secret);
+
+  const applied = applyProfileBackup(parsed.backup);
+  assert.equal(applied.profile.clientSecret, secret);
+  assert.equal(loadProfile()?.clientSecret, secret);
+
+  const invalidSecretBackup = JSON.stringify({
+    format: "kordon-profile",
+    version: 1,
+    profile: {
+      clientId: "client-bad",
+      clientSecret: 12345,
+      nickname: "Ada",
+    },
+    savedRooms: [],
+    settings: {},
+  });
+  assert.deepEqual(parseProfileBackup(invalidSecretBackup), {
+    ok: false,
+    error: "INVALID_PROFILE",
+  });
+});
+
+test("loadProfile auto-generates and persists clientSecret for v1.0.0 stored profiles", () => {
+  resetStorage();
+  globalThis.localStorage.setItem(
+    "kordon.profile.v2",
+    JSON.stringify({
+      clientId: "stored-v100",
+      nickname: "KordonUser",
+      avatarColor: "#b91c1c",
+    })
+  );
+
+  const loaded = loadProfile();
+  assert.ok(loaded);
+  assert.match(loaded.clientSecret, /^[0-9a-f]{64}$/);
+  const reloaded = loadProfile();
+  assert.equal(reloaded?.clientSecret, loaded.clientSecret);
 });

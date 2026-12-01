@@ -448,7 +448,7 @@ export function useKordonSession() {
     },
     saveUserProfile: (nickname: string, avatarColor: string, avatarUrl?: string) => {
       const nextUrl = avatarUrl === undefined ? profile?.avatarUrl : avatarUrl || undefined;
-      const next: UserProfile = { clientId: profile?.clientId || store.createClientId(), nickname, avatarColor, avatarUrl: nextUrl, presenceStatus: profile?.presenceStatus ?? "online" };
+      const next: UserProfile = { clientId: profile?.clientId || store.createClientId(), clientSecret: profile?.clientSecret || store.createClientSecret(), nickname, avatarColor, avatarUrl: nextUrl, presenceStatus: profile?.presenceStatus ?? "online" };
       store.saveProfile(next); setProfile(next);
       signalingRef.current?.send({ type: "update-profile", nickname, avatarColor, avatarUrl: nextUrl ?? "" });
     },
