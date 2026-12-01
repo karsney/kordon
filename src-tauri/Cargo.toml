@@ -1,6 +1,6 @@
 [package]
 name = "kordon"
-version = "1.0.2"
+version = "1.1.0"
 description = "Kordon — Hafif ses ve ekran paylaşımı"
 authors = ["Kordon"]
 edition = "2021"
@@ -20,6 +20,9 @@ tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+reqwest = { version = "0.13", default-features = false, features = ["rustls-no-provider", "json", "multipart", "system-proxy"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+tokio = { version = "1", default-features = false, features = ["time"] }
 xcap = "0.8"
 image = { version = "0.25", default-features = false, features = ["jpeg"] }
 base64 = "0.22"

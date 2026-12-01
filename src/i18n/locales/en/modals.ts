@@ -1,14 +1,33 @@
 export const modals = {
   serverSetup: {
     title: "Host Your Own Server",
-    description: "Set up your own free server in three quick steps.",
-    step1Title: "Create your free server",
-    deployCloudflare: "Deploy to Cloudflare",
-    deployHint:
-      "Opens Cloudflare in your browser. Log in or sign up for free and approve Deploy.",
-    step2Title: "Paste your server address",
-    step2Hint:
-      "When Cloudflare finishes, copy the {domain} address shown there and paste it below.",
+    description: "Launch your free personal server in minutes.",
+    tabs: {
+      auto: "Automatic Setup",
+      manual: "Existing Server",
+    },
+    autoStep1Title: "Get your Cloudflare token",
+    getCloudflareToken: "Get Cloudflare Token",
+    autoStep1Line1Before: "Sign in to Cloudflare and click ",
+    autoStep1Line1Action: "Create Token",
+    autoStep1Line1After: ". No GitHub account is needed.",
+    autoStep1Line2Before: "Select ",
+    autoStep1Line2Template: "Edit Cloudflare Workers",
+    autoStep1Line2Middle: ", click ",
+    autoStep1Line2UseTemplate: "Use template",
+    autoStep1Line2After: ", pick your account, then click Create Token.",
+    autoStep1Line3: "Copy the token shown once and paste it below.",
+    autoStep2Title: "Paste token and deploy",
+    tokenPlaceholder: "Paste your Cloudflare API token",
+    tokenPrivacyHint:
+      "Used once in memory to deploy your server and never saved.",
+    deployServerAuto: "Deploy Server Automatically",
+    deployingServer: "Deploying server...",
+    serverDeployedStatus: "Server deployed and ready.",
+    serverUpdatedStatus: "Existing server updated and ready.",
+    manualTitle: "Connect an existing server",
+    manualHint:
+      "Paste your {domain} address if you already deployed a server.",
     step3Title: "Name your server and start",
     cliSummary: "Command line setup",
     cliIntro:
@@ -23,13 +42,23 @@ export const modals = {
     copyInviteAfter: " in the server menu to share with friends.",
     saveAddressOnly: "Save address only",
     createServer: "Create Server & Start",
-    testingConnection: "Testing connection…",
+    testingConnection: "Testing connection...",
     testConnection: "Test Connection",
     errors: {
       invalid: "Enter a valid server address.",
       unreachable:
         "Couldn't reach the server. Make sure deployment finished and check the address.",
       incompatible: "No Kordon server responded at this address.",
+      invalidToken:
+        "This Cloudflare token is invalid or empty. Create a new token and try again.",
+      permissionDenied:
+        "This token is missing Workers permissions. Use the Edit Cloudflare Workers template.",
+      noAccount:
+        "No Cloudflare account was found for this token. Open Workers & Pages in Cloudflare once and try again.",
+      desktopOnly:
+        "Automatic server deployment is only available in the Kordon desktop app.",
+      deployFailed:
+        "Couldn't deploy the server right now. Check your connection and try again.",
     },
   },
   serverSettings: {

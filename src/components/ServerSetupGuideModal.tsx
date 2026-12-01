@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleCheck, Cloud, ExternalLink, LoaderCircle } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { CircleCheck, Cloud, ExternalLink, LoaderCircle, ShieldCheck } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
-import { useI18n } from "../i18n";
-import { buildCloudflareDeployUrl, parseSetupServerUrl, probeSetupServer } from "../lib/serverSetup";
+import { useI18n, type TranslationKey } from "../i18n";
+import { parseSetupServerUrl, probeSetupServer } from "../lib/serverSetup";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface ServerSetupGuideModalProps {
   open: boolean;
@@ -14,10 +16,37 @@ interface ServerSetupGuideModalProps {
   onOpenExternalUrl: (url: string) => void;
 }
 
-type SetupState = "idle" | "checking" | "invalid" | "unreachable" | "incompatible" | "ready";
-type SetupErrorState = Extract<SetupState, "invalid" | "unreachable" | "incompatible">;
+interface CfDeployResult { server_url: string; subdomain: string; updated: boolean; }
+type SetupTab = "auto" | "manual";
+type ProbeState = "idle" | "checking" | "invalid" | "unreachable" | "incompatible" | "ready";
+type ProbeErrorState = Extract<ProbeState, "invalid" | "unreachable" | "incompatible">;
+type ReadyState = { url: string; kind: "deployed" | "updated" | "verified" };
 
-const cloudflareDeployUrl = buildCloudflareDeployUrl(APP_CONFIG.server.cloudflareRepository);
+const isTauriEnv = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+const CARD_CLASS = "space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5";
+const TAB_BODY_CLASS = "mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto pr-0.5 text-xs text-[#b5bac1]";
+const INPUT_CLASS =
+  "h-10 rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-[#f2f3f5] outline-none focus:border-kordon-red";
+const RED_BTN_CLASS =
+  "flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white transition-colors hover:bg-[#a51919] disabled:opacity-50";
+
+function mapDeployErrorKey(err: unknown): TranslationKey {
+  const code = String(err ?? "").trim();
+  if (code === "INVALID_TOKEN") return "modals.serverSetup.errors.invalidToken";
+  if (code === "PERMISSION_DENIED") return "modals.serverSetup.errors.permissionDenied";
+  if (code === "NO_ACCOUNT") return "modals.serverSetup.errors.noAccount";
+  return "modals.serverSetup.errors.deployFailed";
+}
+
+function StepBadge({ step, tone }: { step: number; tone: "red" | "neutral" | "green" }) {
+  const toneClass =
+    tone === "red" ? "bg-kordon-red text-white" : tone === "green" ? "bg-kordon-green text-[#111214]" : "bg-[#2b2d31] text-[#f2f3f5]";
+  return (
+    <span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold ${toneClass}`}>
+      {step}
+    </span>
+  );
+}
 
 export function ServerSetupGuideModal({
   open,
@@ -28,209 +57,273 @@ export function ServerSetupGuideModal({
   onOpenExternalUrl,
 }: ServerSetupGuideModalProps) {
   const { t } = useI18n();
+  const [activeTab, setActiveTab] = useState<SetupTab>("auto");
+  const [apiToken, setApiToken] = useState("");
+  const [deploying, setDeploying] = useState(false);
+  const [deployErrorKey, setDeployErrorKey] = useState<TranslationKey | null>(null);
   const [rawUrl, setRawUrl] = useState(currentServerUrl);
+  const [probeState, setProbeState] = useState<ProbeState>("idle");
+  const [readyState, setReadyState] = useState<ReadyState | null>(null);
   const [roomName, setRoomName] = useState("");
-  const [state, setState] = useState<SetupState>("idle");
   const checking = useRef<AbortController | null>(null);
+  const deployAttempt = useRef(0);
 
   useEffect(() => {
     if (open) {
-      setRawUrl(currentServerUrl);
-      setRoomName("");
-      setState("idle");
+      setActiveTab("auto"); setApiToken(""); setDeploying(false); setDeployErrorKey(null);
+      setRawUrl(currentServerUrl); setProbeState("idle"); setReadyState(null); setRoomName("");
     }
-    return () => checking.current?.abort();
+    return () => { checking.current?.abort(); deployAttempt.current += 1; setApiToken(""); };
   }, [open, currentServerUrl]);
 
-  const verifiedUrl = state === "ready" ? parseSetupServerUrl(rawUrl) : "";
-  const error =
-    state === "invalid" || state === "unreachable" || state === "incompatible"
-      ? t(`modals.serverSetup.errors.${state as SetupErrorState}`)
+  const probeError =
+    probeState === "invalid" || probeState === "unreachable" || probeState === "incompatible"
+      ? t(`modals.serverSetup.errors.${probeState as ProbeErrorState}`)
       : "";
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleAutoDeploy = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (verifiedUrl) {
-      const name = roomName.trim();
-      if (!name) return;
-      onCreateRoom(name, verifiedUrl);
-      onClose();
+    if (deploying) return;
+    const token = apiToken.trim();
+    if (!token) {
+      setDeployErrorKey("modals.serverSetup.errors.invalidToken");
       return;
     }
-    if (state === "checking") return;
+    if (!isTauriEnv) {
+      setDeployErrorKey("modals.serverSetup.errors.desktopOnly");
+      return;
+    }
+    const attempt = ++deployAttempt.current;
+    setDeploying(true);
+    setDeployErrorKey(null);
+    try {
+      const result = await invoke<CfDeployResult>("deploy_cloudflare_worker", { apiToken: token });
+      if (attempt !== deployAttempt.current) return;
+      setApiToken("");
+      const normalizedUrl = parseSetupServerUrl(result.server_url) || result.server_url;
+      onSaveServerUrl(normalizedUrl);
+      setRawUrl(normalizedUrl);
+      setProbeState("ready");
+      setReadyState({ url: normalizedUrl, kind: result.updated ? "updated" : "deployed" });
+    } catch (err) {
+      if (attempt === deployAttempt.current) setDeployErrorKey(mapDeployErrorKey(err));
+    } finally {
+      if (attempt === deployAttempt.current) setDeploying(false);
+    }
+  };
+
+  const handleManualProbe = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (probeState === "checking") return;
     const url = parseSetupServerUrl(rawUrl);
     if (!url) {
-      setState("invalid");
+      setProbeState("invalid");
+      setReadyState(null);
       return;
     }
     const controller = new AbortController();
     checking.current = controller;
-    setState("checking");
-    const result = await probeSetupServer(url, {
-      signal: controller.signal,
-      timeoutMs: APP_CONFIG.server.setupProbeTimeoutMs,
-    });
+    setProbeState("checking");
+    const result = await probeSetupServer(url, { signal: controller.signal, timeoutMs: APP_CONFIG.server.setupProbeTimeoutMs });
     if (checking.current === controller && !controller.signal.aborted && result !== "cancelled") {
       checking.current = null;
-      setState(result);
+      setProbeState(result);
+      setReadyState(result === "ready" ? { url, kind: "verified" } : null);
     }
   };
 
+  const handleCreateRoomSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const name = roomName.trim();
+    if (!readyState || !name) return;
+    onCreateRoom(name, readyState.url);
+    onClose();
+  };
+
+  const readyStatusMessage = readyState
+    ? readyState.kind === "updated"
+      ? t("modals.serverSetup.serverUpdatedStatus")
+      : readyState.kind === "deployed"
+        ? t("modals.serverSetup.serverDeployedStatus")
+        : t("modals.serverSetup.verifiedStatus")
+    : "";
+
+  const renderStep3 = () =>
+    readyState && (
+      <form onSubmit={handleCreateRoomSubmit} className="kordon-setup-entrance space-y-3">
+        <div role="status" className="space-y-1 rounded-lg border border-kordon-green/40 bg-kordon-green/10 p-3">
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-kordon-green">
+            <CircleCheck aria-hidden="true" className="h-4 w-4 shrink-0" />
+            {readyStatusMessage}
+          </p>
+          <p className="break-all font-mono text-[11px] text-[#e5e7eb]">{readyState.url}</p>
+        </div>
+
+        <div className={CARD_CLASS}>
+          <div className="flex items-center gap-2">
+            <StepBadge step={3} tone="green" />
+            <label htmlFor="setup-server-name" className="text-sm font-semibold text-[#f2f3f5]">
+              {t("modals.serverSetup.step3Title")}
+            </label>
+          </div>
+          <input
+            id="setup-server-name"
+            value={roomName}
+            onChange={(e) => setRoomName(e.target.value)}
+            placeholder={t("common.welcome.serverNamePlaceholder")}
+            maxLength={32}
+            autoFocus
+            className={`w-full text-sm ${INPUT_CLASS}`}
+          />
+          <p className="leading-relaxed">
+            {t("modals.serverSetup.copyInviteBefore")}
+            <strong>{t("modals.serverSetup.copyInviteAction")}</strong>
+            {t("modals.serverSetup.copyInviteAfter")}
+          </p>
+          <div className="flex flex-wrap justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => { onSaveServerUrl(readyState.url); onClose(); }}
+              className="h-9 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
+            >
+              {t("modals.serverSetup.saveAddressOnly")}
+            </button>
+            <button
+              type="submit"
+              disabled={!roomName.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50"
+            >
+              {t("modals.serverSetup.createServer")}
+            </button>
+          </div>
+        </div>
+      </form>
+    );
+
   return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-      <DialogContent className="kordon-setup-entrance max-h-[90dvh] max-w-lg overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Cloud className="h-5 w-5 text-kordon-red" />
-            {t("modals.serverSetup.title")}
-          </DialogTitle>
+    <Dialog open={open} onOpenChange={(v) => { if (!v) { setApiToken(""); onClose(); } }}>
+      <DialogContent className="kordon-setup-entrance flex h-[min(90dvh,560px)] w-[min(92vw,520px)] max-w-[520px] flex-col overflow-hidden">
+        <DialogHeader className="mb-3 shrink-0 pr-8">
+          <DialogTitle className="flex items-center gap-2"><Cloud className="h-5 w-5 text-kordon-red" />{t("modals.serverSetup.title")}</DialogTitle>
           <DialogDescription>{t("modals.serverSetup.description")}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-3 text-xs text-[#b5bac1]">
-          {cloudflareDeployUrl && (
-            <div className="space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-kordon-red text-[11px] font-bold text-white">
-                  1
-                </span>
-                <span className="text-sm font-semibold text-[#f2f3f5]">
-                  {t("modals.serverSetup.step1Title")}
-                </span>
-              </div>
-              <p className="leading-relaxed">{t("modals.serverSetup.deployHint")}</p>
-              <button
-                type="button"
-                onClick={() => onOpenExternalUrl(cloudflareDeployUrl)}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white transition-colors hover:bg-[#a51919] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
-              >
-                {t("modals.serverSetup.deployCloudflare")} <ExternalLink aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </div>
-          )}
+        <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as SetupTab)} className="flex min-h-0 flex-1 flex-col">
+          <TabsList className="grid w-full shrink-0 grid-cols-2">
+            <TabsTrigger value="auto">{t("modals.serverSetup.tabs.auto")}</TabsTrigger>
+            <TabsTrigger value="manual">{t("modals.serverSetup.tabs.manual")}</TabsTrigger>
+          </TabsList>
 
-          <div className="space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
-            <div className="flex items-center gap-2">
-              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2b2d31] text-[11px] font-bold text-[#f2f3f5]">
-                2
-              </span>
-              <label htmlFor="setup-server-address" className="text-sm font-semibold text-[#f2f3f5]">
-                {t("modals.serverSetup.step2Title")}
-              </label>
-            </div>
-            <p className="leading-relaxed">
-              {t("modals.serverSetup.step2Hint", { domain: APP_CONFIG.server.workersDevHost })}
-            </p>
-            <div className="flex flex-col gap-2 sm:flex-row">
-              <input
-                type="text"
-                id="setup-server-address"
-                value={rawUrl}
-                onChange={(e) => {
-                  checking.current?.abort();
-                  setRawUrl(e.target.value);
-                  setState("idle");
-                }}
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? "setup-server-error" : undefined}
-                placeholder={APP_CONFIG.server.exampleHost}
-                autoFocus={!cloudflareDeployUrl}
-                className="h-10 min-w-0 flex-1 rounded-md border border-[#2c2e33] bg-[#111214] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
-              />
-              {!verifiedUrl && (
-                <button
-                  type="submit"
-                  disabled={state === "checking"}
-                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#35373e] disabled:opacity-50"
-                >
-                  {state === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-                  {state === "checking" ? t("modals.serverSetup.testingConnection") : t("modals.serverSetup.testConnection")}
-                </button>
-              )}
-            </div>
-            {error && <p id="setup-server-error" role="alert" className="text-xs text-red-300">{error}</p>}
-            {verifiedUrl && (
-              <p role="status" className="flex items-center gap-1.5 font-medium text-kordon-green">
-                <CircleCheck aria-hidden="true" className="h-4 w-4" />
-                {t("modals.serverSetup.verifiedStatus")}
-              </p>
+          <TabsContent value="auto" className={TAB_BODY_CLASS}>
+            {!readyState ? (
+              <>
+                <div className={CARD_CLASS}>
+                  <div className="flex items-center gap-2">
+                    <StepBadge step={1} tone="red" />
+                    <span className="text-sm font-semibold text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Title")}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => onOpenExternalUrl(APP_CONFIG.server.cloudflareApiTokensUrl)}
+                    className={`${RED_BTN_CLASS} focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300`}
+                  >
+                    {t("modals.serverSetup.getCloudflareToken")} <ExternalLink aria-hidden="true" className="h-4 w-4" />
+                  </button>
+                  <ol className="space-y-1 text-xs leading-relaxed text-[#b5bac1]">
+                    <li>1. {t("modals.serverSetup.autoStep1Line1Before")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line1Action")}</strong>{t("modals.serverSetup.autoStep1Line1After")}</li>
+                    <li>2. {t("modals.serverSetup.autoStep1Line2Before")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line2Template")}</strong>{t("modals.serverSetup.autoStep1Line2Middle")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line2UseTemplate")}</strong>{t("modals.serverSetup.autoStep1Line2After")}</li>
+                    <li>3. {t("modals.serverSetup.autoStep1Line3")}</li>
+                  </ol>
+                </div>
+
+                <form onSubmit={handleAutoDeploy} className={CARD_CLASS}>
+                  <div className="flex items-center gap-2">
+                    <StepBadge step={2} tone="neutral" />
+                    <label htmlFor="setup-cf-token" className="text-sm font-semibold text-[#f2f3f5]">
+                      {t("modals.serverSetup.autoStep2Title")}
+                    </label>
+                  </div>
+                  <input
+                    id="setup-cf-token"
+                    type="password"
+                    value={apiToken}
+                    onChange={(e) => { setApiToken(e.target.value); if (deployErrorKey) setDeployErrorKey(null); }}
+                    autoComplete="off"
+                    spellCheck={false}
+                    disabled={deploying}
+                    aria-invalid={Boolean(deployErrorKey)}
+                    aria-describedby={deployErrorKey ? "setup-deploy-error" : undefined}
+                    placeholder={t("modals.serverSetup.tokenPlaceholder")}
+                    className={`w-full font-mono text-xs disabled:opacity-60 ${INPUT_CLASS}`}
+                  />
+                  <p className="flex items-center gap-1.5 text-[11px] text-[#949ba4]">
+                    <ShieldCheck aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-kordon-green" />
+                    {t("modals.serverSetup.tokenPrivacyHint")}
+                  </p>
+                  {deployErrorKey && <p id="setup-deploy-error" role="alert" className="text-xs text-red-300">{t(deployErrorKey)}</p>}
+                  <button type="submit" disabled={deploying || !apiToken.trim()} className={RED_BTN_CLASS}>
+                    {deploying && <LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />}
+                    {deploying ? t("modals.serverSetup.deployingServer") : t("modals.serverSetup.deployServerAuto")}
+                  </button>
+                </form>
+              </>
+            ) : (
+              renderStep3()
             )}
-          </div>
+          </TabsContent>
 
-          {verifiedUrl && (
-            <div className="kordon-setup-entrance space-y-2.5 rounded-lg border border-kordon-green/40 bg-[#18191c] p-3.5">
-              <div className="flex items-center gap-2">
-                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-kordon-green text-[11px] font-bold text-[#111214]">
-                  3
-                </span>
-                <label htmlFor="setup-server-name" className="text-sm font-semibold text-[#f2f3f5]">
-                  {t("modals.serverSetup.step3Title")}
-                </label>
+          <TabsContent value="manual" className={TAB_BODY_CLASS}>
+            <form onSubmit={handleManualProbe} className={CARD_CLASS}>
+              <label htmlFor="setup-server-address" className="block text-sm font-semibold text-[#f2f3f5]">
+                {t("modals.serverSetup.manualTitle")}
+              </label>
+              <p className="leading-relaxed">{t("modals.serverSetup.manualHint", { domain: APP_CONFIG.server.workersDevHost })}</p>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <input
+                  type="text"
+                  id="setup-server-address"
+                  value={rawUrl}
+                  onChange={(e) => { checking.current?.abort(); setRawUrl(e.target.value); setProbeState("idle"); setReadyState(null); }}
+                  aria-invalid={Boolean(probeError)}
+                  aria-describedby={probeError ? "setup-server-error" : undefined}
+                  placeholder={APP_CONFIG.server.exampleHost}
+                  className={`min-w-0 flex-1 font-mono text-xs ${INPUT_CLASS}`}
+                />
+                {!readyState && (
+                  <button
+                    type="submit"
+                    disabled={probeState === "checking"}
+                    className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#35373e] disabled:opacity-50"
+                  >
+                    {probeState === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+                    {probeState === "checking" ? t("modals.serverSetup.testingConnection") : t("modals.serverSetup.testConnection")}
+                  </button>
+                )}
               </div>
-              <input
-                id="setup-server-name"
-                value={roomName}
-                onChange={(e) => setRoomName(e.target.value)}
-                placeholder={t("common.welcome.serverNamePlaceholder")}
-                maxLength={32}
-                autoFocus
-                className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
-              />
-              <p className="leading-relaxed">
-                {t("modals.serverSetup.copyInviteBefore")}
-                <strong>{t("modals.serverSetup.copyInviteAction")}</strong>
-                {t("modals.serverSetup.copyInviteAfter")}
-              </p>
-              <div className="flex flex-wrap justify-end gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSaveServerUrl(verifiedUrl);
-                    onClose();
-                  }}
-                  className="h-9 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
-                >
-                  {t("modals.serverSetup.saveAddressOnly")}
-                </button>
-                <button
-                  type="submit"
-                  disabled={!roomName.trim()}
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50"
-                >
-                  {t("modals.serverSetup.createServer")}
-                </button>
-              </div>
-            </div>
-          )}
+              {probeError && <p id="setup-server-error" role="alert" className="text-xs text-red-300">{probeError}</p>}
+            </form>
 
-          <details className="rounded-lg border border-[#2c2e33]/70 bg-[#18191c]/70 px-3 py-2 text-[11px] text-[#949ba4]">
-            <summary className="cursor-pointer font-medium text-[#b5bac1] hover:text-white">
-              {t("modals.serverSetup.cliSummary")}
-            </summary>
-            <div className="mt-2.5 space-y-2">
-              <p className="leading-relaxed">{t("modals.serverSetup.cliIntro")}</p>
-              <pre className="select-text overflow-x-auto rounded bg-[#0e0f12] px-3 py-2 text-[#e5e7eb]"><code>{
-                "cd server-worker\nnpm ci\nnpx wrangler login\nnpx wrangler deploy"
-              }</code></pre>
-              <div className="flex flex-wrap gap-x-4 gap-y-2">
-                <button
-                  type="button"
-                  onClick={() => onOpenExternalUrl(APP_CONFIG.server.cloudflareDashUrl)}
-                  className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white"
-                >
-                  {t("modals.serverSetup.createAccountLink")} <ExternalLink aria-hidden="true" className="h-3 w-3" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => onOpenExternalUrl(APP_CONFIG.server.wranglerDocsUrl)}
-                  className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white"
-                >
-                  {t("modals.serverSetup.wranglerDocsLink")} <ExternalLink aria-hidden="true" className="h-3 w-3" />
-                </button>
+            {renderStep3()}
+
+            <details className="rounded-lg border border-[#2c2e33]/70 bg-[#18191c]/70 px-3 py-2 text-[11px] text-[#949ba4]">
+              <summary className="cursor-pointer font-medium text-[#b5bac1] hover:text-white">{t("modals.serverSetup.cliSummary")}</summary>
+              <div className="mt-2.5 space-y-2">
+                <p className="leading-relaxed">{t("modals.serverSetup.cliIntro")}</p>
+                <pre className="select-text overflow-x-auto rounded bg-[#0e0f12] px-3 py-2 text-[#e5e7eb]"><code>{
+                  "cd server-worker\nnpm ci\nnpx wrangler login\nnpx wrangler deploy"
+                }</code></pre>
+                <div className="flex flex-wrap gap-x-4 gap-y-2">
+                  <button type="button" onClick={() => onOpenExternalUrl(APP_CONFIG.server.cloudflareDashUrl)} className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white">
+                    {t("modals.serverSetup.createAccountLink")} <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                  </button>
+                  <button type="button" onClick={() => onOpenExternalUrl(APP_CONFIG.server.wranglerDocsUrl)} className="inline-flex items-center gap-1 text-[#d7d8dd] hover:text-white">
+                    {t("modals.serverSetup.wranglerDocsLink")} <ExternalLink aria-hidden="true" className="h-3 w-3" />
+                  </button>
+                </div>
               </div>
-            </div>
-          </details>
-        </form>
+            </details>
+          </TabsContent>
+        </Tabs>
       </DialogContent>
     </Dialog>
   );

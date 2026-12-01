@@ -1,7 +1,7 @@
 {
   "name": "kordon",
   "private": true,
-  "version": "1.0.2",
+  "version": "1.1.0",
   "type": "module",
   "repository": {
     "type": "git",
@@ -13,7 +13,8 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "bundle:worker": "node scripts/bundle-worker.mjs",
+    "build": "node scripts/bundle-worker.mjs && tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
     "dev:server": "node server-dev/dev-server.mjs",

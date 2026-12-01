@@ -13,6 +13,7 @@ export const APP_CONFIG = {
     workersDevHost: "*.workers.dev",
     exampleWsUrl: "wss://my-kordon-server.workers.dev/ws",
     cloudflareDashUrl: "https://dash.cloudflare.com/sign-up",
+    cloudflareApiTokensUrl: "https://dash.cloudflare.com/profile/api-tokens",
     cloudflareRepository: import.meta.env.VITE_KORDON_PUBLIC_REPOSITORY || pkg.homepage || "",
     wranglerDocsUrl: "https://developers.cloudflare.com/workers/wrangler/",
     legacyLocalHosts: ["127.0.0.1", "localhost"] as readonly string[],

@@ -2,6 +2,7 @@ mod audio_capture;
 mod autostart;
 mod capture;
 mod capture_nv12;
+mod cf_deploy;
 mod cs2_gsi;
 #[cfg(target_os = "windows")]
 #[allow(dead_code)]
@@ -128,7 +129,8 @@ pub fn run() {
             stop_native_audio_capture,
             game_activity::detect_game_activity,
             autostart::get_autostart_enabled,
-            autostart::set_autostart_enabled
+            autostart::set_autostart_enabled,
+            cf_deploy::deploy_cloudflare_worker
         ])
         .setup(move |app| {
             let show_item = MenuItem::with_id(app, "show", "Show Kordon", true, None::<&str>)?;

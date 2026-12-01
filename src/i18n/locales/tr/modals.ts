@@ -3,14 +3,33 @@ import type { TranslationDict } from "../../types.ts";
 export const modals: TranslationDict["modals"] = {
   serverSetup: {
     title: "Kendi Sunucunu Kur",
-    description: "Üç kısa adımda kendi ücretsiz sunucunu aç.",
-    step1Title: "Ücretsiz sunucunu oluştur",
-    deployCloudflare: "Cloudflare'e Tek Tıkla Kur",
-    deployHint:
-      "Tarayıcıda Cloudflare açılır. Ücretsiz giriş yap veya hesap aç ve Deploy butonuna bas.",
-    step2Title: "Sunucu adresini yapıştır",
-    step2Hint:
-      "Cloudflare işlemi bitince ekranda çıkan {domain} adresini kopyalayıp aşağıya yapıştır.",
+    description: "Ücretsiz kişisel sunucunu dakikalar içinde kur.",
+    tabs: {
+      auto: "Otomatik Kurulum",
+      manual: "Mevcut Sunucu",
+    },
+    autoStep1Title: "Cloudflare anahtarını al",
+    getCloudflareToken: "Cloudflare Anahtarı Al",
+    autoStep1Line1Before: "Cloudflare hesabına girip ",
+    autoStep1Line1Action: "Create Token",
+    autoStep1Line1After: " butonuna tıkla. GitHub hesabı gerekmez.",
+    autoStep1Line2Before: "Listeden ",
+    autoStep1Line2Template: "Edit Cloudflare Workers",
+    autoStep1Line2Middle: " yanında ",
+    autoStep1Line2UseTemplate: "Use template",
+    autoStep1Line2After: " seç, hesabını belirle ve Create Token ile oluştur.",
+    autoStep1Line3: "Tek seferlik gösterilen anahtarı kopyalayıp aşağıya yapıştır.",
+    autoStep2Title: "Anahtarı yapıştır ve kur",
+    tokenPlaceholder: "Cloudflare API anahtarını yapıştır",
+    tokenPrivacyHint:
+      "Sunucunu kurmak için bellekte bir kez kullanılır ve asla kaydedilmez.",
+    deployServerAuto: "Sunucuyu Otomatik Kur",
+    deployingServer: "Sunucu kuruluyor...",
+    serverDeployedStatus: "Sunucun kuruldu ve hazır.",
+    serverUpdatedStatus: "Mevcut sunucun güncellendi ve hazır.",
+    manualTitle: "Mevcut sunucuya bağlan",
+    manualHint:
+      "Daha önce kurduğun bir sunucun varsa {domain} adresini yapıştır.",
     step3Title: "Sunucuna ad ver ve başla",
     cliSummary: "Komut satırı kurulumu",
     cliIntro:
@@ -25,13 +44,23 @@ export const modals: TranslationDict["modals"] = {
     copyInviteAfter: " seçeneğine tıkla ve arkadaşlarına gönder.",
     saveAddressOnly: "Yalnızca adresi kaydet",
     createServer: "Sunucuyu Oluştur ve Başlat",
-    testingConnection: "Bağlantı deneniyor…",
+    testingConnection: "Bağlantı deneniyor...",
     testConnection: "Bağlantıyı Test Et",
     errors: {
       invalid: "Geçerli bir sunucu adresi gir.",
       unreachable:
         "Sunucuya ulaşılamadı. Dağıtımın tamamlandığını ve adresi kontrol et.",
       incompatible: "Bu adres Kordon sunucusu olarak yanıt vermedi.",
+      invalidToken:
+        "Bu Cloudflare anahtarı geçersiz veya boş. Yeni bir anahtar oluşturup tekrar dene.",
+      permissionDenied:
+        "Bu anahtarın Workers yetkisi eksik. Edit Cloudflare Workers şablonunu kullan.",
+      noAccount:
+        "Bu anahtara bağlı Cloudflare hesabı bulunamadı. Cloudflare'da Workers & Pages sayfasını bir kez açıp tekrar dene.",
+      desktopOnly:
+        "Otomatik sunucu kurulumu yalnızca Kordon masaüstü uygulamasında çalışır.",
+      deployFailed:
+        "Sunucu şu an kurulamadı. İnternet bağlantını kontrol edip tekrar dene.",
     },
   },
   serverSettings: {

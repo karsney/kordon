@@ -17,7 +17,7 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 ## Neden Kordon?
 
 - **Ücretsiz plan dostu.** Küçük gruplar Cloudflare'ın ücretsiz planıyla başlayabilir. Kullanım sınırları ve isteğe bağlı TURN medya aktarımı maliyetleri sunucuyu barındıran kişinin Cloudflare hesabına bağlıdır.
-- **Hafif masaüstü uygulaması ve doğrudan medya.** v1.0.x Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler ve isteğe bağlı sistem sesi aktarır.
+- **Hafif masaüstü uygulaması ve doğrudan medya.** Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler ve isteğe bağlı sistem sesi aktarır.
 - **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri ve otomatik İngilizce ve Türkçe dil desteği içerir.
 - **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi hesabında barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
 
@@ -47,14 +47,14 @@ Resmi [GitHub Releases](https://github.com/karsney/kordon/releases/latest) sayfa
 
 ### Kendi sunucunu kur
 
-Gruptan yalnızca bir kişinin sunucu kurması yeterlidir:
+Gruptan yalnızca bir kişinin sunucu kurması yeterlidir ve GitHub hesabı gerekmez:
 
-1. Kordon'da **Kendi Sunucunu Kur → Cloudflare'da Kur** yolunu aç.
-2. Cloudflare hesabını seç ve Worker dağıtımını onayla.
-3. Oluşan `*.workers.dev` adresini Kordon'a yapıştırıp bağlantıyı test et.
-4. Odanı aç ve kopyalanan davet bağlantısını arkadaşlarınla paylaş.
+1. Kordon'da **Kendi Sunucunu Kur** penceresini açıp **Cloudflare Anahtarı Al** butonuna tıkla.
+2. Cloudflare hesabına gir, **Edit Cloudflare Workers** şablonunu seç, hesabını belirle ve anahtarı oluştur.
+3. Anahtarı Kordon'a yapıştırıp **Sunucuyu Otomatik Kur** butonuna bas. Kordon sunucunu doğrudan Cloudflare hesabına kurar ve bağlantıyı hazırlar.
+4. Sunucuna ad ver, oluştur ve **Daveti Kopyala** ile aldığın davet bağlantısını arkadaşlarınla paylaş.
 
-Sorun giderme ve elle kurulum ayrıntıları için [İngilizce kurulum rehberi](docs/ai-kurulum.md) sayfasına bakabilirsin.
+Halihazırda çalışan bir Worker sunucun varsa **Mevcut Sunucu** sekmesine geçip `*.workers.dev` adresini doğrulayarak bağlanabilirsin. Sorun giderme ve elle kurulum ayrıntıları için [İngilizce kurulum rehberi](docs/ai-kurulum.md) sayfasına bakabilirsin.
 
 <div align="center">
   <img src="docs/media/kurulum-demosu.gif" alt="Kordon kurulum demosu" width="860" />
@@ -71,13 +71,13 @@ Sorun giderme ve elle kurulum ayrıntıları için [İngilizce kurulum rehberi](
    npx wrangler login
    npx wrangler deploy
    ```
-3. Çıkan `*.workers.dev` adresini Kordon'a yapıştır, bağlantıyı test et ve oda davetini paylaş.
+3. Çıkan `*.workers.dev` adresini Kordon'da **Mevcut Sunucu** sekmesine yapıştır, bağlantıyı test et ve oda davetini paylaş.
 
 </details>
 
 ### Cloudflare sunucunu güncelleme
 
-Masaüstü uygulamasının otomatik güncellemeleri Cloudflare Worker sunucunu kendiliğinden güncellemez. Sunucunu yeni sürüme taşımak için güncel kodu çekip `server-worker` klasöründen yeniden dağıt:
+Masaüstü uygulamasının otomatik güncellemeleri Cloudflare Worker sunucunu kendiliğinden güncellemez. Mevcut sunucunu yeni sürüme taşımak için Kordon'da **Kendi Sunucunu Kur** altındaki **Otomatik Kurulum** akışını bir Cloudflare anahtarıyla yeniden çalıştırabilir veya güncel kodu çekip `server-worker` klasöründen yeniden dağıtabilirsin:
 
 ```bash
 git pull

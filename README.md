@@ -47,14 +47,14 @@ Download the `_x64-setup.exe` installer from the official [GitHub Releases](http
 
 ### Host your own server
 
-Only one person in the group needs to deploy a server:
+Only one person in the group needs to deploy a server, and no GitHub account is needed:
 
-1. In Kordon, open **Host Your Server → Deploy to Cloudflare**.
-2. Pick your Cloudflare account and approve the Worker deployment.
-3. Paste your `*.workers.dev` URL into Kordon and test the connection.
-4. Create a room and share the copied invite link with friends.
+1. In Kordon, open **Host Your Own Server** and click **Get Cloudflare Token**.
+2. Sign in to Cloudflare, choose the **Edit Cloudflare Workers** template, pick your account, and create the token.
+3. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon deploys the server directly to your Cloudflare account and connects it for you.
+4. Name your server, create it, and share the invite link from **Copy Invite** with friends.
 
-For troubleshooting and manual deployment details, see the [Self-hosting guide](docs/ai-kurulum.md).
+If you already have a running Worker server, switch to the **Existing Server** tab to test and connect its `*.workers.dev` address. For troubleshooting and manual deployment details, see the [Self-hosting guide](docs/ai-kurulum.md).
 
 <div align="center">
   <img src="docs/media/setup-demo-en.gif" alt="Kordon setup walkthrough" width="860" />
@@ -71,13 +71,13 @@ For troubleshooting and manual deployment details, see the [Self-hosting guide](
    npx wrangler login
    npx wrangler deploy
    ```
-3. Paste the printed `*.workers.dev` URL into Kordon, test the connection, and share your room invite.
+3. Paste the printed `*.workers.dev` URL into the **Existing Server** tab in Kordon, test the connection, and share your room invite.
 
 </details>
 
 ### Updating your Cloudflare server
 
-Desktop app auto-updates do not update your Cloudflare Worker automatically. To update your server to a newer release, pull the latest code and redeploy from `server-worker`:
+Desktop app auto-updates do not update your Cloudflare Worker automatically. To update an existing server to a newer release, open **Host Your Own Server** in Kordon and run **Automatic Setup** again with a Cloudflare token, or pull the latest code and redeploy from `server-worker`:
 
 ```bash
 git pull
