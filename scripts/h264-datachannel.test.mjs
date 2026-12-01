@@ -1,0 +1,380 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+const fakeState = {
+  decodedChunks: [],
+  closedFrames: 0,
+  trackStopped: 0,
+};
+
+class FakeEncodedVideoChunk {
+  constructor(init) {
+    Object.assign(this, init);
+  }
+}
+
+class FakeVideoFrame {
+  constructor(w, h) {
+    this.codedWidth = w;
+    this.codedHeight = h;
+    this.displayWidth = w;
+    this.displayHeight = h;
+  }
+  close() {
+    fakeState.closedFrames += 1;
+  }
+}
+
+class FakeVideoDecoder {
+  static async isConfigSupported(cfg) {
+    return { supported: true, config: cfg };
+  }
+  constructor(init) {
+    this._init = init;
+    this.state = "unconfigured";
+  }
+  configure() {
+    this.state = "configured";
+  }
+  decode(chunk) {
+    fakeState.decodedChunks.push(chunk);
+    this._init.output(new FakeVideoFrame(1280, 720));
+  }
+  close() {
+    this.state = "closed";
+  }
+}
+
+class FakeTrackGenerator {
+  constructor({ kind }) {
+    this.kind = kind;
+    this.readyState = "live";
+    this.writable = {
+      getWriter: () => ({
+        desiredSize: 1,
+        write: async () => {},
+        close: async () => {},
+      }),
+    };
+  }
+  stop() {
+    this.readyState = "ended";
+    fakeState.trackStopped += 1;
+  }
+}
+
+class FakeDataChannel {
+  constructor(label) {
+    this.label = label;
+    this.readyState = "connecting";
+    this.binaryType = "blob";
+    this.bufferedAmount = 0;
+    this.sent = [];
+    this.onopen = null;
+    this.onmessage = null;
+    this.onclose = null;
+  }
+  send(data) {
+    this.sent.push(data);
+  }
+  close() {
+    this.readyState = "closed";
+    this.onclose?.();
+  }
+  emitOpen() {
+    this.readyState = "open";
+    this.onopen?.();
+  }
+  emitMessage(data) {
+    this.onmessage?.({ data });
+  }
+}
+
+globalThis.window = globalThis;
+globalThis.VideoDecoder = FakeVideoDecoder;
+globalThis.EncodedVideoChunk = FakeEncodedVideoChunk;
+globalThis.MediaStreamTrackGenerator = FakeTrackGenerator;
+
+const { outputFiles } = await build({
+  stdin: {
+    contents: [
+      'export { H264PeerChannel, H264PublishCoordinator } from "./src/lib/h264DataChannel.ts";',
+      'export { StreamStatsTracker } from "./src/lib/rtcStats.ts";',
+      'export { chunkH264Frame } from "./src/lib/h264Wire.ts";',
+    ].join("\n"),
+    resolveDir: rootDir,
+  },
+  bundle: true,
+  format: "esm",
+  write: false,
+  logLevel: "silent",
+});
+
+const { H264PeerChannel, H264PublishCoordinator, StreamStatsTracker, chunkH264Frame } = await import(
+  "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
+);
+
+test("H264PeerChannel viewer sends READY on open, decodes chunked frames, and requests keyframe on loss", async () => {
+  fakeState.decodedChunks = [];
+  fakeState.closedFrames = 0;
+  fakeState.trackStopped = 0;
+
+  let decodedTrack = null;
+  let trackClosed = 0;
+  const viewer = new H264PeerChannel({
+    onDecodedTrack: (track) => {
+      decodedTrack = track;
+    },
+    onDecodedTrackClosed: () => {
+      trackClosed += 1;
+    },
+    onPeerReady: () => {},
+    onPeerNeedKeyframe: () => {},
+    onPeerUnsupported: () => {},
+  });
+
+  const ch = new FakeDataChannel("kordon-h264");
+  viewer.attachChannel(ch);
+  assert.equal(ch.binaryType, "arraybuffer");
+
+  viewer.setWatching(true);
+  assert.ok(decodedTrack);
+  ch.emitOpen();
+  assert.deepEqual(ch.sent, ["READY"]);
+
+  // Send a chunked keyframe
+  const keyChunks = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 1000, isKeyframe: true, payload: new Uint8Array(40_000) },
+    1,
+    16000
+  );
+  for (const c of keyChunks) ch.emitMessage(c.buffer);
+  assert.equal(fakeState.decodedChunks.length, 1);
+
+  // Drop chunk 0 of frame 2, then complete frame 3 -> triggers dropped=true -> sends KEYFRAME
+  const f2 = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 2000, isKeyframe: false, payload: new Uint8Array(30_000) },
+    2,
+    16000
+  );
+  ch.emitMessage(f2[1].buffer);
+
+  const f3 = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 3000, isKeyframe: false, payload: new Uint8Array(500) },
+    3,
+    16000
+  );
+  ch.emitMessage(f3[0].buffer);
+  assert.ok(ch.sent.includes("KEYFRAME"));
+
+  await viewer.setWatching(false);
+  assert.equal(trackClosed, 1);
+  assert.equal(fakeState.trackStopped, 1);
+  viewer.close();
+});
+
+test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards bufferedAmount", () => {
+  let readyCount = 0;
+  let keyframeCount = 0;
+  let unsupportedCount = 0;
+
+  const publisher = new H264PeerChannel({
+    onDecodedTrack: () => {},
+    onDecodedTrackClosed: () => {},
+    onPeerReady: () => {
+      readyCount += 1;
+    },
+    onPeerNeedKeyframe: () => {
+      keyframeCount += 1;
+    },
+    onPeerUnsupported: () => {
+      unsupportedCount += 1;
+    },
+  });
+
+  const ch = new FakeDataChannel("kordon-h264");
+  publisher.attachChannel(ch);
+  ch.emitOpen();
+
+  assert.equal(publisher.isReadyForH264(), false);
+  ch.emitMessage("READY");
+  assert.equal(readyCount, 1);
+  assert.equal(publisher.isReadyForH264(), true);
+
+  ch.emitMessage("KEYFRAME");
+  assert.equal(keyframeCount, 1);
+
+  const deltaChunks = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 1000, isKeyframe: false, payload: new Uint8Array(2000) },
+    10,
+    16000
+  );
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 1);
+
+  // Simulate SCTP buffer pressure -> delta frame dropped, keyframe still allowed
+  ch.bufferedAmount = 1024 * 1024;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 1);
+
+  const keyChunks = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 2000, isKeyframe: true, payload: new Uint8Array(2000) },
+    11,
+    16000
+  );
+  assert.equal(publisher.sendChunks(keyChunks, true), true);
+  assert.equal(ch.sent.length, 2);
+
+  ch.emitMessage("UNSUPPORTED");
+  assert.equal(unsupportedCount, 1);
+  assert.equal(publisher.isUnsupported(), true);
+  assert.equal(publisher.isReadyForH264(), false);
+  publisher.close();
+});
+
+test("H264PublishCoordinator delivers H.264 DataChannel frames and falls back cleanly for legacy or unsupported viewers", async () => {
+  let codec = "h264";
+  let localFallbackCalls = 0;
+  let releaseFallbackCalls = 0;
+  let keyframeRequests = 0;
+  let legacyAttachCalls = 0;
+  let detachVideoCalls = 0;
+  const activeViewers = new Set(["v1"]);
+  const createdChannels = [];
+
+  const peerCh = new H264PeerChannel({
+    onDecodedTrack: () => {},
+    onDecodedTrackClosed: () => {},
+    onPeerReady: () => coord.onViewerReady("v1"),
+    onPeerNeedKeyframe: () => coord.onViewerKeyframeRequest("v1"),
+    onPeerUnsupported: () => coord.onViewerUnsupported("v1"),
+  });
+  const session = {
+    pc: {
+      createDataChannel(label) {
+        const ch = new FakeDataChannel(label);
+        createdChannels.push(ch);
+        return ch;
+      },
+    },
+    screenVideoSender: null,
+    h264: peerCh,
+  };
+
+  const coord = new H264PublishCoordinator({
+    getSession: (id) => (id === "v1" ? session : undefined),
+    isActiveViewer: (id) => activeViewers.has(id),
+    activeViewerIds: () => activeViewers,
+    getCaptureCodec: () => codec,
+    getCaptureStream: () => ({ id: "screen-1" }),
+    ensureLocalVideoTrack: () => {
+      localFallbackCalls += 1;
+      return { kind: "video" };
+    },
+    releaseLocalFallbackVideo: () => {
+      releaseFallbackCalls += 1;
+    },
+    requestCaptureKeyframe: async () => {
+      keyframeRequests += 1;
+    },
+    attachLegacySenders: async () => {
+      legacyAttachCalls += 1;
+    },
+    detachVideoSender: () => {
+      detachVideoCalls += 1;
+    },
+  });
+
+  await coord.attachViewer("v1");
+  assert.equal(createdChannels.length, 1);
+  assert.equal(localFallbackCalls, 0);
+
+  // Viewer opens channel and sends READY -> no local fallback decode needed
+  createdChannels[0].emitOpen();
+  createdChannels[0].emitMessage("READY");
+  assert.equal(keyframeRequests, 1);
+  assert.equal(localFallbackCalls, 0);
+
+  // Broadcast 24-byte loopback H.264 frame -> chunked and sent over DataChannel
+  const h264Pkt = new ArrayBuffer(24 + 100);
+  const dv = new DataView(h264Pkt);
+  dv.setUint32(0, 1920, true);
+  dv.setUint32(4, 1080, true);
+  dv.setUint32(8, 3, true);
+  dv.setBigUint64(12, 5000n, true);
+  dv.setUint32(20, 1, true);
+  coord.broadcastEncodedFrame(h264Pkt);
+  assert.equal(createdChannels[0].sent.length, 1);
+
+  // Unsupported viewer triggers legacy fallback decode on demand, and removing releases it
+  createdChannels[0].emitMessage("UNSUPPORTED");
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(localFallbackCalls, 1);
+  assert.equal(coord.hasLegacyViewers(), true);
+  assert.ok(legacyAttachCalls >= 2);
+  coord.removeViewer("v1");
+  assert.equal(coord.hasLegacyViewers(), false);
+  assert.equal(releaseFallbackCalls, 1);
+
+  // NV12 mode attaches legacy senders immediately without creating DataChannel
+  codec = "nv12";
+  const prevChannels = createdChannels.length;
+  await coord.attachViewer("v1");
+  assert.equal(createdChannels.length, prevChannels);
+  assert.equal(detachVideoCalls, 0);
+  coord.reset();
+  peerCh.close();
+});
+
+test("H264PublishCoordinator exposes live GPU publish telemetry merged by StreamStatsTracker", async () => {
+  let now = 10_000;
+  let codec = "h264";
+  const coord = new H264PublishCoordinator({
+    getSession: () => undefined,
+    isActiveViewer: () => false,
+    activeViewerIds: () => [],
+    getCaptureCodec: () => codec,
+    getCaptureStream: () => ({ id: "screen-local" }),
+    ensureLocalVideoTrack: () => null,
+    releaseLocalFallbackVideo: () => {},
+    requestCaptureKeyframe: async () => {},
+    attachLegacySenders: async () => {},
+    detachVideoSender: () => {},
+    nowMs: () => now,
+  });
+
+  assert.equal(coord.getStats(), null);
+
+  for (let i = 0; i < 60; i += 1) {
+    const pkt = new ArrayBuffer(24 + 10_000);
+    const dv = new DataView(pkt);
+    dv.setUint32(0, 1920, true);
+    dv.setUint32(4, 1080, true);
+    dv.setUint32(8, 3, true);
+    dv.setBigUint64(12, BigInt(i * 16_666), true);
+    dv.setUint32(20, i === 0 ? 1 : 0, true);
+    coord.broadcastEncodedFrame(pkt);
+  }
+  now += 1000;
+
+  const tracker = new StreamStatsTracker();
+  const snap = await tracker.poll(new Map(), new Set(), new Set(), true, () => coord.getStats());
+  assert.ok(snap);
+  assert.deepEqual(snap.local, {
+    fps: 60,
+    width: 1920,
+    height: 1080,
+    kbps: 4800,
+    encoder: "GPU",
+  });
+
+  codec = "nv12";
+  assert.equal(coord.getStats(), null);
+  coord.reset();
+});

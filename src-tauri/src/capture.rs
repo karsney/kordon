@@ -1,14 +1,13 @@
+pub(crate) use crate::capture_nv12::compute_target_dims;
+use crate::capture_nv12::{downscale_rgba_into, encode_rgba_to_nv12_packet};
 use crate::frame_transport::FrameTransportServer;
 use base64::Engine;
-use fast_image_resize::images::{Image, ImageRef};
-use fast_image_resize::{
-    FilterType as FirFilterType, PixelType, ResizeAlg, ResizeOptions, Resizer,
-};
+use fast_image_resize::Resizer;
 use image::{imageops::FilterType, ImageBuffer, Rgba};
 use serde::Serialize;
 use std::io::Cursor;
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
     Arc, Condvar, Mutex,
 };
 use std::thread::JoinHandle;
@@ -17,6 +16,7 @@ use tauri::State;
 use xcap::{Monitor, Window};
 
 static CAPTURE_ACTIVE: AtomicBool = AtomicBool::new(false);
+pub(crate) const DEFAULT_H264_BITRATE_BPS: u32 = 6_000_000;
 
 /// Returns whether native screen/window capture is currently active and not stopped.
 pub fn is_capture_active() -> bool {
@@ -28,6 +28,8 @@ pub fn is_capture_active() -> bool {
 pub struct CaptureEndpointInfo {
     pub port: u16,
     pub token: String,
+    pub codec: String,
+    pub hardware: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -50,6 +52,9 @@ pub struct CaptureControl {
     created_at: Instant,
     transport: Arc<FrameTransportServer>,
     thread: Mutex<Option<JoinHandle<()>>>,
+    keyframe_requested: AtomicBool,
+    target_bitrate_bps: AtomicU32,
+    gpu_h264_disabled: AtomicBool,
 }
 
 impl CaptureControl {
@@ -61,6 +66,9 @@ impl CaptureControl {
             created_at: Instant::now(),
             transport,
             thread: Mutex::new(None),
+            keyframe_requested: AtomicBool::new(false),
+            target_bitrate_bps: AtomicU32::new(DEFAULT_H264_BITRATE_BPS),
+            gpu_h264_disabled: AtomicBool::new(false),
         }
     }
 
@@ -123,6 +131,47 @@ impl CaptureControl {
             return *g;
         }
         true
+    }
+
+    pub(crate) fn request_keyframe(&self) {
+        self.keyframe_requested.store(true, Ordering::Release);
+    }
+
+    pub(crate) fn take_keyframe_request(&self) -> bool {
+        self.keyframe_requested.swap(false, Ordering::AcqRel)
+    }
+
+    pub(crate) fn set_bitrate_bps(&self, bitrate_bps: u32) -> Result<(), String> {
+        if bitrate_bps == 0 {
+            return Err("Bitrate must be greater than zero".to_string());
+        }
+        self.target_bitrate_bps.store(bitrate_bps, Ordering::Release);
+        Ok(())
+    }
+
+    pub(crate) fn current_bitrate_bps(&self) -> u32 {
+        self.target_bitrate_bps.load(Ordering::Acquire)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn is_gpu_h264_disabled(&self) -> bool {
+        self.gpu_h264_disabled.load(Ordering::Acquire)
+    }
+
+    #[cfg(target_os = "windows")]
+    pub(crate) fn disable_gpu_h264(&self) {
+        self.gpu_h264_disabled.store(true, Ordering::Release);
+    }
+}
+
+pub(crate) fn resolve_capture_codec(
+    prefer_h264: Option<bool>,
+    hw_h264_available: bool,
+) -> (&'static str, bool) {
+    if prefer_h264.unwrap_or(false) && hw_h264_available {
+        ("h264", true)
+    } else {
+        ("nv12", false)
     }
 }
 
@@ -229,139 +278,35 @@ pub async fn list_capture_sources() -> Result<Vec<CaptureSource>, String> {
     .map_err(|e| format!("Failed to read capture sources: {e}"))?
 }
 
-pub(crate) fn compute_target_dims(src_w: u32, src_h: u32, max_w: u32, max_h: u32) -> (u32, u32) {
-    if max_w > 0 && max_h > 0 {
-        // Match orientation so portrait displays (e.g. 1080x1920) keep native 1080x1920 at 1080p
-        let (bound_w, bound_h) = if src_h > src_w && max_w > max_h {
-            (max_h, max_w)
-        } else {
-            (max_w, max_h)
-        };
-        if src_w > bound_w || src_h > bound_h {
-            let scale_w = bound_w as f32 / src_w as f32;
-            let scale_h = bound_h as f32 / src_h as f32;
-            let scale = scale_w.min(scale_h);
-            let dst_w = ((src_w as f32 * scale).round() as u32).max(2) & !1;
-            let dst_h = ((src_h as f32 * scale).round() as u32).max(2) & !1;
-            return (dst_w, dst_h);
-        }
-    }
-    (src_w, src_h)
-}
-
-pub(crate) fn downscale_rgba_into<'a>(
-    src_w: u32,
-    src_h: u32,
-    raw: &'a [u8],
-    max_w: u32,
-    max_h: u32,
-    resizer: &mut Resizer,
-    scratch: &'a mut Vec<u8>,
-) -> Option<(u32, u32, &'a [u8])> {
-    if src_w < 2 || src_h < 2 {
-        return None;
-    }
-    let expected_len = (src_w as usize) * (src_h as usize) * 4;
-    if raw.len() < expected_len {
-        return None;
-    }
-
-    let (dst_w, dst_h) = compute_target_dims(src_w, src_h, max_w, max_h);
-    if dst_w != src_w || dst_h != src_h {
-        let dst_len = (dst_w as usize) * (dst_h as usize) * 4;
-        scratch.resize(dst_len, 0);
-
-        if let (Ok(src_img), Ok(mut dst_img)) = (
-            ImageRef::new(src_w, src_h, &raw[..expected_len], PixelType::U8x4),
-            Image::from_slice_u8(dst_w, dst_h, scratch.as_mut_slice(), PixelType::U8x4),
-        ) {
-            let opts = ResizeOptions::new()
-                .resize_alg(ResizeAlg::Convolution(FirFilterType::Bilinear));
-            if resizer.resize(&src_img, &mut dst_img, Some(&opts)).is_ok() {
-                return Some((dst_w, dst_h, scratch.as_slice()));
-            }
-        }
-        return None;
-    }
-
-    Some((src_w, src_h, &raw[..expected_len]))
-}
-
-fn encode_nv12_band(w: usize, stride: usize, rgba_band: &[u8], y_band: &mut [u8], uv_band: &mut [u8]) {
-    for row_pair in 0..(uv_band.len() / w) {
-        let (y0_idx, y1_idx) = (row_pair * 2, row_pair * 2 + 1);
-        let r0 = &rgba_band[y0_idx * stride..y0_idx * stride + w * 4];
-        let r1 = &rgba_band[y1_idx * stride..y1_idx * stride + w * 4];
-        let (y_row0, y_row1) = y_band[y0_idx * w..(y1_idx + 1) * w].split_at_mut(w);
-        let uv_row = &mut uv_band[row_pair * w..(row_pair + 1) * w];
-        for (((c0, c1), (y0, y1)), uv_dst) in r0.chunks_exact(8).zip(r1.chunks_exact(8))
-            .zip(y_row0.chunks_exact_mut(2).zip(y_row1.chunks_exact_mut(2))).zip(uv_row.chunks_exact_mut(2))
-        {
-            let (r00, g00, b00, r01, g01, b01) = (c0[0] as i32, c0[1] as i32, c0[2] as i32, c0[4] as i32, c0[5] as i32, c0[6] as i32);
-            let (r10, g10, b10, r11, g11, b11) = (c1[0] as i32, c1[1] as i32, c1[2] as i32, c1[4] as i32, c1[5] as i32, c1[6] as i32);
-            y0[0] = (((66 * r00 + 129 * g00 + 25 * b00 + 128) >> 8) + 16) as u8;
-            y0[1] = (((66 * r01 + 129 * g01 + 25 * b01 + 128) >> 8) + 16) as u8;
-            y1[0] = (((66 * r10 + 129 * g10 + 25 * b10 + 128) >> 8) + 16) as u8;
-            y1[1] = (((66 * r11 + 129 * g11 + 25 * b11 + 128) >> 8) + 16) as u8;
-            let (r_sum, g_sum, b_sum) = (r00 + r01 + r10 + r11, g00 + g01 + g10 + g11, b00 + b01 + b10 + b11);
-            uv_dst[0] = (((-38 * r_sum - 74 * g_sum + 112 * b_sum + 512) >> 10) + 128) as u8;
-            uv_dst[1] = (((112 * r_sum - 94 * g_sum - 18 * b_sum + 512) >> 10) + 128) as u8;
-        }
-    }
-}
-
-/// Converts RGBA pixels into a binary WS packet:
-/// `[width: u32 LE, height: u32 LE, format: u32 LE (2 = NV12), timestamp_us: u64 LE, Y..., interleaved UV...]`.
-/// Crops odd edge pixels by 1 so width and height are always even for NV12.
-pub(crate) fn encode_rgba_to_nv12_packet(
-    src_w: u32, src_h: u32, rgba: &[u8], timestamp_us: u64, out: &mut Vec<u8>,
-) -> bool {
-    let (w, h) = ((src_w & !1) as usize, (src_h & !1) as usize);
-    let stride = (src_w as usize) * 4;
-    if w < 2 || h < 2 || rgba.len() < (src_h as usize) * stride {
-        return false;
-    }
-    let (y_size, uv_h) = (w * h, h / 2);
-    out.resize(20 + y_size + w * uv_h, 0);
-    out[0..4].copy_from_slice(&(w as u32).to_le_bytes());
-    out[4..8].copy_from_slice(&(h as u32).to_le_bytes());
-    out[8..12].copy_from_slice(&2u32.to_le_bytes());
-    out[12..20].copy_from_slice(&timestamp_us.to_le_bytes());
-
-    let (y_plane, uv_plane) = out[20..].split_at_mut(y_size);
-    let rgba_rows = &rgba[..h * stride];
-    let workers = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1).clamp(1, 6);
-    if workers <= 1 || w * h < 65_536 || uv_h < workers {
-        encode_nv12_band(w, stride, rgba_rows, y_plane, uv_plane);
-    } else {
-        let pairs_per_band = uv_h.div_ceil(workers).max(1);
-        std::thread::scope(|s| {
-            let (mut rgba_r, mut y_r, mut uv_r) = (rgba_rows, y_plane, uv_plane);
-            while !uv_r.is_empty() {
-                let take = (uv_r.len() / w).min(pairs_per_band);
-                let (rgba_b, rgba_n) = rgba_r.split_at(take * 2 * stride);
-                let (y_b, y_n) = y_r.split_at_mut(take * 2 * w);
-                let (uv_b, uv_n) = uv_r.split_at_mut(take * w);
-                (rgba_r, y_r, uv_r) = (rgba_n, y_n, uv_n);
-                if uv_r.is_empty() {
-                    encode_nv12_band(w, stride, rgba_b, y_b, uv_b);
-                } else {
-                    s.spawn(move || encode_nv12_band(w, stride, rgba_b, y_b, uv_b));
-                }
-            }
-        });
-    }
-    true
-}
-
 #[tauri::command]
 pub fn start_native_capture(
-    source_id: u32, source_kind: String, max_width: u32, max_height: u32, fps: u32,
+    source_id: u32,
+    source_kind: String,
+    max_width: u32,
+    max_height: u32,
+    fps: u32,
+    prefer_h264: Option<bool>,
     state: State<'_, SharedCapture>,
 ) -> Result<CaptureEndpointInfo, String> {
     stop_native_capture_inner(&state);
     let transport = FrameTransportServer::start()?;
-    let endpoint = CaptureEndpointInfo { port: transport.port(), token: transport.token().to_string() };
+    #[cfg(target_os = "windows")]
+    let hw_h264_available = if prefer_h264.unwrap_or(false) {
+        crate::mf_h264::has_hardware_h264_encoder()
+    } else {
+        false
+    };
+    #[cfg(not(target_os = "windows"))]
+    let hw_h264_available = false;
+
+    let (codec, hardware) = resolve_capture_codec(prefer_h264, hw_h264_available);
+    let use_h264 = codec == "h264";
+    let endpoint = CaptureEndpointInfo {
+        port: transport.port(),
+        token: transport.token().to_string(),
+        codec: codec.to_string(),
+        hardware,
+    };
     CAPTURE_ACTIVE.store(true, Ordering::Release);
 
     let control = Arc::new(CaptureControl::new(transport.clone()));
@@ -388,11 +333,23 @@ pub fn start_native_capture(
             #[cfg(target_os = "windows")]
             if wgc_failures < 3 {
                 let flags = crate::wgc_capture::WgcFlags {
-                    control: thread_ctrl.clone(), max_width, max_height, frame_interval,
-                    hdr_white_scale: crate::hdr_tonemap::detect_hdr_for_source(source_id, &source_kind),
+                    control: thread_ctrl.clone(),
+                    max_width,
+                    max_height,
+                    fps: clamped_fps,
+                    frame_interval,
+                    hdr_white_scale: crate::hdr_tonemap::detect_hdr_for_source(
+                        source_id,
+                        &source_kind,
+                    ),
+                    prefer_h264: use_h264,
                     transport: transport.clone(),
                 };
-                match crate::wgc_capture::run_wgc_until_paused_or_stopped(source_id, &source_kind, flags) {
+                match crate::wgc_capture::run_wgc_until_paused_or_stopped(
+                    source_id,
+                    &source_kind,
+                    flags,
+                ) {
                     Ok(()) => {
                         wgc_failures = 0;
                         continue;
@@ -489,43 +446,58 @@ pub fn stop_native_capture(state: State<'_, SharedCapture>) {
     stop_native_capture_inner(&state);
 }
 
+#[tauri::command]
+pub fn request_capture_keyframe(state: State<'_, SharedCapture>) {
+    if let Ok(guard) = state.lock() {
+        if let Some(ctrl) = guard.as_ref() {
+            ctrl.request_keyframe();
+        }
+    }
+}
+
+#[tauri::command]
+pub fn set_capture_bitrate(
+    bitrate_bps: u32,
+    state: State<'_, SharedCapture>,
+) -> Result<(), String> {
+    if bitrate_bps == 0 {
+        return Err("Bitrate must be greater than zero".to_string());
+    }
+    if let Ok(guard) = state.lock() {
+        if let Some(ctrl) = guard.as_ref() {
+            ctrl.set_bitrate_bps(bitrate_bps)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn single_band_nv12_encodes_header_y_and_interleaved_uv() {
-        let rgba: Vec<u8> = [[255u8, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255], [255, 255, 255, 255]]
-            .into_iter().chain([[10, 20, 30, 255]; 4]).flatten().collect();
-        let mut pkt = Vec::new();
-        assert!(encode_rgba_to_nv12_packet(4, 2, &rgba, 99, &mut pkt));
-        assert_eq!(pkt.len(), 20 + (4 * 2 * 3) / 2);
-        assert_eq!(&pkt[0..12], &[4, 0, 0, 0, 2, 0, 0, 0, 2, 0, 0, 0]);
-        assert_eq!(u64::from_le_bytes(pkt[12..20].try_into().unwrap()), 99);
-        assert_eq!(&pkt[20..28], &[82, 144, 41, 235, 32, 32, 32, 32]);
-        let uv = |r: i32, g: i32, b: i32| [
-            (((-38 * r - 74 * g + 112 * b + 512) >> 10) + 128) as u8,
-            (((112 * r - 94 * g - 18 * b + 512) >> 10) + 128) as u8,
-        ];
-        assert_eq!(&pkt[28..30], &uv(275, 295, 60));
-        assert_eq!(&pkt[30..32], &uv(275, 295, 570));
+    fn resolve_capture_codec_defaults_to_nv12_and_requires_hw_for_h264() {
+        assert_eq!(resolve_capture_codec(None, true), ("nv12", false));
+        assert_eq!(resolve_capture_codec(Some(false), true), ("nv12", false));
+        assert_eq!(resolve_capture_codec(Some(true), false), ("nv12", false));
+        assert_eq!(resolve_capture_codec(Some(true), true), ("h264", true));
     }
 
     #[test]
-    fn parallel_nv12_matches_single_band_reference() {
-        let (src_w, src_h) = (513u32, 361u32);
-        let rgba: Vec<u8> = (0..(src_w * src_h) as usize)
-            .flat_map(|i| [(i * 3) as u8, (i * 5) as u8, (i * 7) as u8, 255])
-            .collect();
-        let mut parallel_pkt = Vec::new();
-        assert!(encode_rgba_to_nv12_packet(src_w, src_h, &rgba, 42, &mut parallel_pkt));
-        let (w, h) = ((src_w & !1) as usize, (src_h & !1) as usize);
-        assert_eq!(parallel_pkt.len(), 20 + (w * h * 3) / 2);
-        assert_eq!(u32::from_le_bytes(parallel_pkt[8..12].try_into().unwrap()), 2);
-        let mut ref_pkt = vec![0u8; parallel_pkt.len()];
-        ref_pkt[..20].copy_from_slice(&parallel_pkt[..20]);
-        let (y, uv) = ref_pkt[20..].split_at_mut(w * h);
-        encode_nv12_band(w, src_w as usize * 4, &rgba[..h * src_w as usize * 4], y, uv);
-        assert_eq!(parallel_pkt, ref_pkt);
+    fn capture_control_tracks_keyframe_and_bitrate_updates() {
+        let transport = FrameTransportServer::start().expect("transport start");
+        let ctrl = CaptureControl::new(transport.clone());
+
+        assert!(!ctrl.take_keyframe_request());
+        ctrl.request_keyframe();
+        assert!(ctrl.take_keyframe_request());
+        assert!(!ctrl.take_keyframe_request());
+
+        assert_eq!(ctrl.current_bitrate_bps(), DEFAULT_H264_BITRATE_BPS);
+        assert!(ctrl.set_bitrate_bps(0).is_err());
+        ctrl.set_bitrate_bps(4_500_000).expect("valid bitrate");
+        assert_eq!(ctrl.current_bitrate_bps(), 4_500_000);
+
+        transport.stop();
     }
 }

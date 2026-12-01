@@ -108,7 +108,8 @@ export class StreamStatsTracker {
     peers: Map<string, PeerSession>,
     activeViewers: Set<string>,
     watchedPeers: Set<string>,
-    hasLocalStream: boolean
+    hasLocalStream: boolean,
+    getLocalH264Stats?: () => LiveStreamStats | null
   ): Promise<StreamStatsSnapshot | null> {
     const now = Date.now();
     if (now - this.lastPollAt < STATS_INTERVAL_MS - 150) return null;
@@ -118,24 +119,30 @@ export class StreamStatsTracker {
       return { local: null, remote: {} };
     }
 
-    let local: LiveStreamStats | null = null;
+    let local: LiveStreamStats | null = hasLocalStream ? (getLocalH264Stats?.() ?? null) : null;
     const remote: Record<string, LiveStreamStats> = {};
 
     for (const [peerId, session] of peers) {
       const wantOut = hasLocalStream && activeViewers.has(peerId);
       const wantIn = watchedPeers.has(peerId) && Boolean(session.remoteVideoStream);
       if (!wantOut && !wantIn) continue;
-      try {
-        const reports = await session.pc.getStats();
-        if (wantOut && !local) {
-          local = readVideoStats(reports, "outbound-rtp", this.prev, `out:${peerId}`);
+      if (wantIn) {
+        const h264Stats = session.h264.getDecoderStats();
+        if (h264Stats) remote[peerId] = h264Stats;
+      }
+      if ((wantOut && !local) || (wantIn && !remote[peerId])) {
+        try {
+          const reports = await session.pc.getStats();
+          if (wantOut && !local) {
+            local = readVideoStats(reports, "outbound-rtp", this.prev, `out:${peerId}`);
+          }
+          if (wantIn && !remote[peerId]) {
+            const inStats = readVideoStats(reports, "inbound-rtp", this.prev, `in:${peerId}`);
+            if (inStats) remote[peerId] = inStats;
+          }
+        } catch {
+          // Ignore stats error on closing connections
         }
-        if (wantIn) {
-          const inStats = readVideoStats(reports, "inbound-rtp", this.prev, `in:${peerId}`);
-          if (inStats) remote[peerId] = inStats;
-        }
-      } catch {
-        // Ignore stats error on closing connections
       }
     }
     return { local, remote };

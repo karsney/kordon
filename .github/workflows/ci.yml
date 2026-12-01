@@ -38,6 +38,7 @@ jobs:
         run: |
           npm run test:i18n
           npm run test:rtc-routing
+          npm run test:h264
           npm run test:unread
           npm run test:update-state
           npm run test:backup

@@ -1,0 +1,241 @@
+import assert from "node:assert/strict";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, "..");
+
+const decoderState = {
+  configs: [],
+  decoded: [],
+  closedCount: 0,
+  trackStopped: 0,
+  writerClosed: 0,
+  frameClosed: 0,
+  writtenFrames: 0,
+  desiredSize: 1,
+};
+
+class FakeEncodedVideoChunk {
+  constructor(init) {
+    Object.assign(this, init);
+  }
+}
+
+class FakeVideoFrame {
+  constructor(width, height) {
+    this.codedWidth = width;
+    this.codedHeight = height;
+    this.displayWidth = width;
+    this.displayHeight = height;
+    this.closed = false;
+  }
+  close() {
+    if (!this.closed) {
+      this.closed = true;
+      decoderState.frameClosed += 1;
+    }
+  }
+}
+
+class FakeVideoDecoder {
+  static async isConfigSupported(cfg) {
+    return { supported: cfg.codec === "avc1.42E028" || cfg.codec === "avc1.4D4028", config: cfg };
+  }
+  constructor(init) {
+    this._init = init;
+    this.state = "unconfigured";
+  }
+  configure(cfg) {
+    this.state = "configured";
+    decoderState.configs.push(cfg);
+  }
+  decode(chunk) {
+    decoderState.decoded.push(chunk);
+    this._init.output(new FakeVideoFrame(1920, 1080));
+  }
+  close() {
+    this.state = "closed";
+    decoderState.closedCount += 1;
+  }
+}
+
+class FakeTrackGenerator {
+  constructor({ kind }) {
+    this.kind = kind;
+    this.contentHint = "";
+    this.readyState = "live";
+    this.writable = {
+      getWriter: () => ({
+        get desiredSize() {
+          return decoderState.desiredSize;
+        },
+        write: async () => {
+          decoderState.writtenFrames += 1;
+        },
+        close: async () => {
+          decoderState.writerClosed += 1;
+        },
+      }),
+    };
+  }
+  stop() {
+    this.readyState = "ended";
+    decoderState.trackStopped += 1;
+  }
+}
+
+globalThis.window = globalThis;
+globalThis.VideoDecoder = FakeVideoDecoder;
+globalThis.EncodedVideoChunk = FakeEncodedVideoChunk;
+globalThis.MediaStreamTrackGenerator = FakeTrackGenerator;
+
+const { outputFiles } = await build({
+  stdin: {
+    contents: [
+      'export { H264DecoderStream, isWebCodecsH264Supported } from "./src/lib/h264DecoderStream.ts";',
+    ].join("\n"),
+    resolveDir: rootDir,
+  },
+  bundle: true,
+  format: "esm",
+  write: false,
+  logLevel: "silent",
+});
+
+const { H264DecoderStream, isWebCodecsH264Supported } = await import(
+  "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
+);
+
+function resetFakeState() {
+  decoderState.configs = [];
+  decoderState.decoded = [];
+  decoderState.closedCount = 0;
+  decoderState.trackStopped = 0;
+  decoderState.writerClosed = 0;
+  decoderState.frameClosed = 0;
+  decoderState.writtenFrames = 0;
+  decoderState.desiredSize = 1;
+}
+
+test("H264DecoderStream gates on keyframe, throttles keyframe requests, closes VideoFrames, and reports GPU stats", async () => {
+  resetFakeState();
+  assert.equal(isWebCodecsH264Supported(), true);
+
+  let needKeyframeCalls = 0;
+  let now = 1000;
+  const stream = new H264DecoderStream({
+    onNeedKeyframe: () => {
+      needKeyframeCalls += 1;
+    },
+    nowMs: () => now,
+  });
+
+  // Delta before first keyframe must be dropped and trigger throttled keyframe request
+  stream.pushFrame({
+    frameId: 1,
+    width: 1920,
+    height: 1080,
+    timestampUs: 1000,
+    isKeyframe: false,
+    payload: new Uint8Array(500),
+  });
+  assert.equal(decoderState.decoded.length, 0);
+  assert.equal(needKeyframeCalls, 1);
+
+  // Within 700ms throttle window -> no extra callback
+  now += 300;
+  stream.pushFrame({
+    frameId: 2,
+    width: 1920,
+    height: 1080,
+    timestampUs: 2000,
+    isKeyframe: false,
+    payload: new Uint8Array(500),
+  });
+  assert.equal(decoderState.decoded.length, 0);
+  assert.equal(needKeyframeCalls, 1);
+
+  // After 700ms -> triggers again
+  now += 500;
+  stream.notifyPacketLoss();
+  assert.equal(needKeyframeCalls, 2);
+
+  // Keyframe arrives -> configures and decodes
+  stream.pushFrame({
+    frameId: 3,
+    width: 1920,
+    height: 1080,
+    timestampUs: 33_333,
+    isKeyframe: true,
+    payload: new Uint8Array(20_000),
+  });
+  assert.equal(decoderState.configs.length, 1);
+  assert.equal(decoderState.configs[0].hardwareAcceleration, "no-preference");
+  assert.equal(decoderState.configs[0].optimizeForLatency, true);
+  assert.equal(decoderState.decoded.length, 1);
+  assert.equal(decoderState.decoded[0].type, "key");
+
+  // Subsequent delta decodes immediately
+  stream.pushFrame({
+    frameId: 4,
+    width: 1920,
+    height: 1080,
+    timestampUs: 66_666,
+    isKeyframe: false,
+    payload: new Uint8Array(5_000),
+  });
+  assert.equal(decoderState.decoded.length, 2);
+  assert.equal(decoderState.decoded[1].type, "delta");
+
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(decoderState.writtenFrames, 2);
+  assert.equal(decoderState.frameClosed, 2);
+
+  // Stats calculation
+  const firstStats = stream.getStats();
+  assert.ok(firstStats);
+  assert.equal(firstStats.width, 1920);
+  assert.equal(firstStats.height, 1080);
+  assert.equal(firstStats.encoder, "GPU");
+
+  now += 1000;
+  for (let i = 0; i < 60; i += 1) {
+    stream.pushFrame({
+      frameId: 5 + i,
+      width: 1920,
+      height: 1080,
+      timestampUs: (5 + i) * 16_666,
+      isKeyframe: false,
+      payload: new Uint8Array(10_000),
+    });
+  }
+  await new Promise((r) => setTimeout(r, 10));
+  const nextStats = stream.getStats();
+  assert.ok(nextStats);
+  assert.equal(nextStats.fps, 60);
+  assert.equal(nextStats.kbps, 4800);
+  assert.equal(nextStats.encoder, "GPU");
+
+  // Packet loss re-gates on keyframe
+  now += 1000;
+  stream.notifyPacketLoss();
+  assert.equal(needKeyframeCalls, 3);
+  const beforeDrop = decoderState.decoded.length;
+  stream.pushFrame({
+    frameId: 100,
+    width: 1920,
+    height: 1080,
+    timestampUs: 2_000_000,
+    isKeyframe: false,
+    payload: new Uint8Array(1000),
+  });
+  assert.equal(decoderState.decoded.length, beforeDrop);
+
+  await stream.close();
+  assert.equal(decoderState.closedCount, 1);
+  assert.equal(decoderState.writerClosed, 1);
+  assert.equal(decoderState.trackStopped, 1);
+});

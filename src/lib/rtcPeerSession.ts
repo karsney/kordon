@@ -8,6 +8,9 @@ import {
   applySenderBitrate, preferHardwareVideoCodecs, preferMediaQualitySdp,
   preferResilientAudioCodecs, type NegotiableSession,
 } from "./rtcNegotiation";
+import {
+  H264_DATA_CHANNEL_LABEL, H264PeerChannel,
+} from "./h264DataChannel";
 import { BoundedRecovery } from "./rtcRecovery";
 import {
   attachInboundVideoTracks, collectInboundVideoTracks, isScreenAudioTrack,
@@ -18,8 +21,10 @@ export interface PeerSession extends NegotiableSession {
   voiceSender: RTCRtpSender | null;
   screenVideoSender: RTCRtpSender | null;
   screenAudioSender: RTCRtpSender | null;
+  screenAudioTrack: MediaStreamTrack | null;
   audioNodes: PeerAudioNodes | null;
   remoteVideoStream: MediaStream | null;
+  h264: H264PeerChannel;
   recovery: BoundedRecovery;
   /** "disconnected" sonrası beklenen toparlanma kontrolü. */
   recoveryTimer: number | null;
@@ -45,6 +50,9 @@ export interface PeerSessionDeps {
   emitRemoteStreams: () => void;
   onRecover: (peerId: string, kind: PeerRecoveryKind) => void;
   onConnectionIssue: (peerId: string, failed: boolean) => void;
+  onH264Ready?: (peerId: string) => void;
+  onH264NeedKeyframe?: (peerId: string) => void;
+  onH264Unsupported?: (peerId: string) => void;
 }
 
 /** Yanıtsız kalan tekliften sonra toparlanmaya geçmeden önce beklenen süre. */
@@ -68,12 +76,37 @@ export function createPeerSession(
     rtcpMuxPolicy: "require",
   });
 
+  const h264 = new H264PeerChannel({
+    onDecodedTrack: (track) => {
+      const tracks: MediaStreamTrack[] = [track];
+      if (session.screenAudioTrack && session.screenAudioTrack.readyState !== "ended") {
+        tracks.push(session.screenAudioTrack);
+      }
+      const next = attachInboundVideoTracks(session.remoteVideoStream, tracks);
+      session.remoteVideoStream = next.stream;
+      deps.emitRemoteStreams();
+    },
+    onDecodedTrackClosed: () => {
+      session.remoteVideoStream = null;
+      deps.emitRemoteStreams();
+    },
+    onPeerReady: () => deps.onH264Ready?.(peerId),
+    onPeerNeedKeyframe: () => deps.onH264NeedKeyframe?.(peerId),
+    onPeerUnsupported: () => deps.onH264Unsupported?.(peerId),
+  });
+
   const session: PeerSession = {
     peerId, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
     expectedScreenStreamId: null, voiceStreamId: null,
-    voiceSender: null, screenVideoSender: null, screenAudioSender: null,
-    audioNodes: null, remoteVideoStream: null,
+    voiceSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
+    audioNodes: null, remoteVideoStream: null, h264,
     recovery, recoveryTimer: null, iceRecoveryTimer: null, offerTimer: null,
+  };
+
+  pc.ondatachannel = (event) => {
+    if (event.channel.label === H264_DATA_CHANNEL_LABEL) {
+      session.h264.attachChannel(event.channel);
+    }
   };
 
   const micTrack = deps.micTrack();
@@ -224,6 +257,7 @@ export function createPeerSession(
 
     if (track.kind !== "audio") return;
     if (isScreenAudioTrack(track, stream, session.expectedScreenStreamId)) {
+      session.screenAudioTrack = track;
       const attach = () => {
         const next = attachInboundVideoTracks(session.remoteVideoStream, [track]);
         session.remoteVideoStream = next.stream;
@@ -232,6 +266,7 @@ export function createPeerSession(
       attach();
       track.onunmute = attach;
       track.onended = () => {
+        if (session.screenAudioTrack === track) session.screenAudioTrack = null;
         if (!session.remoteVideoStream) return;
         session.remoteVideoStream.removeTrack(track);
         if (session.remoteVideoStream.getTracks().length === 0) session.remoteVideoStream = null;
@@ -332,6 +367,12 @@ async function applyVoiceSenderParamsIfPresent(sender: RTCRtpSender | null): Pro
  * m-line korunur, böylece izleyici bırakıp yeniden izlediğinde SDP m-line
  * sırası değişmez (eski oturumlarda görülen "order of m-lines" hatası).
  */
+export function detachScreenVideoSender(session: PeerSession): void {
+  if (session.screenVideoSender) {
+    void session.screenVideoSender.replaceTrack(null).catch(() => {});
+  }
+}
+
 export function detachScreenSenders(session: PeerSession): void {
   for (const sender of [session.screenVideoSender, session.screenAudioSender]) {
     if (sender) void sender.replaceTrack(null).catch(() => {});
@@ -340,8 +381,12 @@ export function detachScreenSenders(session: PeerSession): void {
 
 /** İzleyicinin hâlâ bağlı video izlerini yeniden görünür yapar (yeniden izleme). */
 export function reattachInboundVideo(session: PeerSession): boolean {
-  const tracks = collectInboundVideoTracks(session.pc);
+  const h264Track = session.h264.getDecoderTrack();
+  const tracks = h264Track ? [h264Track] : collectInboundVideoTracks(session.pc);
   if (tracks.length === 0) return false;
+  if (session.screenAudioTrack && session.screenAudioTrack.readyState !== "ended") {
+    tracks.push(session.screenAudioTrack);
+  }
   const next = attachInboundVideoTracks(session.remoteVideoStream, tracks);
   const changed = next.changed || next.stream !== session.remoteVideoStream;
   session.remoteVideoStream = next.stream;
@@ -357,7 +402,10 @@ export function closePeerSession(session: PeerSession): void {
   session.pc.onicecandidate = null;
   session.pc.onconnectionstatechange = null;
   session.pc.oniceconnectionstatechange = null;
+  session.pc.ondatachannel = null;
   session.pc.ontrack = null;
+  session.h264.close();
+  session.screenAudioTrack = null;
   session.pendingNegotiation = false;
   session.runNegotiation = undefined;
   session.pendingIce = [];

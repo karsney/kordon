@@ -1,0 +1,543 @@
+//! Zero-copy Direct3D 11 GPU video processor converting BGRA8 / RGBA16F textures into NV12.
+
+use std::mem::ManuallyDrop;
+
+use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Direct3D11::{
+    ID3D11Device, ID3D11DeviceContext, ID3D11Resource, ID3D11Texture2D, ID3D11VideoContext,
+    ID3D11VideoContext1, ID3D11VideoDevice, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator,
+    ID3D11VideoProcessorEnumerator1, ID3D11VideoProcessorInputView,
+    ID3D11VideoProcessorOutputView, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
+    D3D11_VIDEO_COLOR, D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA,
+    D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0,
+    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0,
+    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
+    D3D11_VPOV_DIMENSION_TEXTURE2D,
+};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
+    DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT, DXGI_FORMAT_NV12,
+    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+};
+use windows_core::Interface;
+
+/// Rounds `dim` down to an even positive pixel count (`>= 2`) required by NV12 4:2:0 subsampling.
+#[inline]
+pub fn round_even_dim(dim: u32) -> u32 {
+    (dim & !1).max(2)
+}
+
+/// Computes an even-aligned centered destination rectangle preserving aspect ratio.
+pub fn compute_aspect_fit_rect(src_w: u32, src_h: u32, dst_w: u32, dst_h: u32) -> RECT {
+    if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+        return RECT::default();
+    }
+
+    let (fit_w, fit_h) = if (src_w as u64) * (dst_h as u64) >= (dst_w as u64) * (src_h as u64) {
+        let h = (((dst_w as u64) * (src_h as u64)) / (src_w as u64)) as u32;
+        (dst_w, round_even_dim(h).min(dst_h))
+    } else {
+        let w = (((dst_h as u64) * (src_w as u64)) / (src_h as u64)) as u32;
+        (round_even_dim(w).min(dst_w), dst_h)
+    };
+
+    let left = (((dst_w - fit_w) / 2) & !1) as i32;
+    let top = (((dst_h - fit_h) / 2) & !1) as i32;
+    RECT {
+        left,
+        top,
+        right: left + fit_w as i32,
+        bottom: top + fit_h as i32,
+    }
+}
+
+struct CachedInputView {
+    tex_ptr: usize,
+    view: ID3D11VideoProcessorInputView,
+}
+
+/// Reusable GPU VideoProcessor converting BGRA8/RGBA16F capture textures into a single NV12 texture.
+pub struct D3D11Nv12Converter {
+    device: ID3D11Device,
+    _context: ID3D11DeviceContext,
+    video_device: ID3D11VideoDevice,
+    video_context: ID3D11VideoContext,
+    enumerator: ID3D11VideoProcessorEnumerator,
+    processor: ID3D11VideoProcessor,
+    nv12_tex: ID3D11Texture2D,
+    output_view: ID3D11VideoProcessorOutputView,
+    cached_input: Option<CachedInputView>,
+    last_src_format: Option<DXGI_FORMAT>,
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+}
+
+impl D3D11Nv12Converter {
+    /// Creates a GPU color-space/scale converter targeting an even-aligned `NV12` texture.
+    pub fn new(
+        device: ID3D11Device,
+        src_w: u32,
+        src_h: u32,
+        dst_w: u32,
+        dst_h: u32,
+    ) -> Result<Self, String> {
+        if src_w == 0 || src_h == 0 || dst_w == 0 || dst_h == 0 {
+            return Err(format!(
+                "Invalid D3D11Nv12Converter dimensions: {src_w}x{src_h} -> {dst_w}x{dst_h}"
+            ));
+        }
+
+        let dst_w = round_even_dim(dst_w);
+        let dst_h = round_even_dim(dst_h);
+
+        let context = unsafe { device.GetImmediateContext() }
+            .map_err(|e| format!("GetImmediateContext failed: {e}"))?;
+        let video_device: ID3D11VideoDevice = device
+            .cast()
+            .map_err(|e| format!("Device lacks ID3D11VideoDevice: {e}"))?;
+        let video_context: ID3D11VideoContext = context
+            .cast()
+            .map_err(|e| format!("Context lacks ID3D11VideoContext: {e}"))?;
+
+        let (enumerator, processor) =
+            create_processor_pair(&video_device, src_w, src_h, dst_w, dst_h)?;
+        let nv12_tex = create_nv12_texture(&device, dst_w, dst_h)?;
+        let output_view = create_output_view(&video_device, &enumerator, &nv12_tex)?;
+
+        Ok(Self {
+            device,
+            _context: context,
+            video_device,
+            video_context,
+            enumerator,
+            processor,
+            nv12_tex,
+            output_view,
+            cached_input: None,
+            last_src_format: None,
+            src_w,
+            src_h,
+            dst_w,
+            dst_h,
+        })
+    }
+
+    pub fn device(&self) -> &ID3D11Device {
+        &self.device
+    }
+
+    pub fn output_dims(&self) -> (u32, u32) {
+        (self.dst_w, self.dst_h)
+    }
+
+    /// Converts and aspect-fits `src_tex` into the reusable GPU `NV12` texture without CPU copies.
+    pub fn convert_bgra_to_nv12(
+        &mut self,
+        src_tex: &ID3D11Texture2D,
+        src_w: u32,
+        src_h: u32,
+    ) -> Result<&ID3D11Texture2D, String> {
+        if src_w == 0 || src_h == 0 {
+            return Err(format!("Invalid source texture dimensions: {src_w}x{src_h}"));
+        }
+
+        if src_w != self.src_w || src_h != self.src_h {
+            self.reconfigure_source(src_w, src_h)?;
+        }
+
+        self.sync_color_space(src_tex)?;
+        let input_view = self.get_or_create_input_view(src_tex)?;
+
+        let src_rect = RECT {
+            left: 0,
+            top: 0,
+            right: src_w as i32,
+            bottom: src_h as i32,
+        };
+        let dst_rect = compute_aspect_fit_rect(src_w, src_h, self.dst_w, self.dst_h);
+        let full_target = RECT {
+            left: 0,
+            top: 0,
+            right: self.dst_w as i32,
+            bottom: self.dst_h as i32,
+        };
+        let black = D3D11_VIDEO_COLOR {
+            Anonymous: D3D11_VIDEO_COLOR_0 {
+                RGBA: D3D11_VIDEO_COLOR_RGBA {
+                    R: 0.0,
+                    G: 0.0,
+                    B: 0.0,
+                    A: 1.0,
+                },
+            },
+        };
+
+        unsafe {
+            self.video_context
+                .VideoProcessorSetOutputBackgroundColor(&self.processor, false, &black);
+            self.video_context.VideoProcessorSetStreamSourceRect(
+                &self.processor,
+                0,
+                true,
+                Some(&src_rect),
+            );
+            self.video_context.VideoProcessorSetStreamDestRect(
+                &self.processor,
+                0,
+                true,
+                Some(&dst_rect),
+            );
+            self.video_context.VideoProcessorSetOutputTargetRect(
+                &self.processor,
+                true,
+                Some(&full_target),
+            );
+
+            let stream = D3D11_VIDEO_PROCESSOR_STREAM {
+                Enable: true.into(),
+                pInputSurface: ManuallyDrop::new(Some(input_view)),
+                ..Default::default()
+            };
+
+            self.video_context
+                .VideoProcessorBlt(&self.processor, &self.output_view, 0, &[stream])
+                .map_err(|e| format!("VideoProcessorBlt failed: {e}"))?;
+        }
+
+        Ok(&self.nv12_tex)
+    }
+
+    fn reconfigure_source(&mut self, src_w: u32, src_h: u32) -> Result<(), String> {
+        let (enumerator, processor) =
+            create_processor_pair(&self.video_device, src_w, src_h, self.dst_w, self.dst_h)?;
+        let output_view = create_output_view(&self.video_device, &enumerator, &self.nv12_tex)?;
+        self.enumerator = enumerator;
+        self.processor = processor;
+        self.output_view = output_view;
+        self.cached_input = None;
+        self.last_src_format = None;
+        self.src_w = src_w;
+        self.src_h = src_h;
+        Ok(())
+    }
+
+    fn get_or_create_input_view(
+        &mut self,
+        src_tex: &ID3D11Texture2D,
+    ) -> Result<ID3D11VideoProcessorInputView, String> {
+        let tex_ptr = src_tex.as_raw() as usize;
+        if let Some(cached) = &self.cached_input {
+            if cached.tex_ptr == tex_ptr {
+                return Ok(cached.view.clone());
+            }
+        }
+
+        let res: ID3D11Resource = src_tex
+            .cast()
+            .map_err(|e| format!("Source texture lacks ID3D11Resource: {e}"))?;
+        let desc = D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC {
+            FourCC: 0,
+            ViewDimension: D3D11_VPIV_DIMENSION_TEXTURE2D,
+            Anonymous: D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0 {
+                Texture2D: D3D11_TEX2D_VPIV {
+                    MipSlice: 0,
+                    ArraySlice: 0,
+                },
+            },
+        };
+        let mut view: Option<ID3D11VideoProcessorInputView> = None;
+        unsafe {
+            self.video_device.CreateVideoProcessorInputView(
+                &res,
+                &self.enumerator,
+                &desc,
+                Some(&mut view),
+            )
+        }
+        .map_err(|e| format!("CreateVideoProcessorInputView failed: {e}"))?;
+        let view = view.ok_or_else(|| "CreateVideoProcessorInputView returned null".to_string())?;
+        self.cached_input = Some(CachedInputView {
+            tex_ptr,
+            view: view.clone(),
+        });
+        Ok(view)
+    }
+
+    fn sync_color_space(&mut self, src_tex: &ID3D11Texture2D) -> Result<(), String> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { src_tex.GetDesc(&mut desc) };
+        if self.last_src_format == Some(desc.Format) {
+            return Ok(());
+        }
+        let is_hdr = desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        let src_cs = if is_hdr {
+            DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709
+        } else {
+            DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709
+        };
+        if is_hdr {
+            if let Ok(enum1) = self.enumerator.cast::<ID3D11VideoProcessorEnumerator1>() {
+                let ok = unsafe {
+                    enum1.CheckVideoProcessorFormatConversion(
+                        desc.Format, src_cs, DXGI_FORMAT_NV12, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709,
+                    )
+                }.map_err(|e| format!("CheckVideoProcessorFormatConversion failed: {e}"))?;
+                if !ok.as_bool() {
+                    return Err("VideoProcessor does not support HDR R16G16B16A16_FLOAT -> NV12".to_string());
+                }
+            }
+        }
+        match self.video_context.cast::<ID3D11VideoContext1>() {
+            Ok(vc1) => unsafe {
+                vc1.VideoProcessorSetStreamColorSpace1(&self.processor, 0, src_cs);
+                vc1.VideoProcessorSetOutputColorSpace1(&self.processor, DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709);
+            },
+            Err(e) if is_hdr => {
+                return Err(format!("ID3D11VideoContext1 required for HDR R16G16B16A16_FLOAT: {e}"));
+            }
+            Err(_) => {}
+        }
+        self.last_src_format = Some(desc.Format);
+        Ok(())
+    }
+}
+
+fn create_nv12_texture(
+    device: &ID3D11Device,
+    width: u32,
+    height: u32,
+) -> Result<ID3D11Texture2D, String> {
+    let desc = D3D11_TEXTURE2D_DESC {
+        Width: width,
+        Height: height,
+        MipLevels: 1,
+        ArraySize: 1,
+        Format: DXGI_FORMAT_NV12,
+        SampleDesc: DXGI_SAMPLE_DESC {
+            Count: 1,
+            Quality: 0,
+        },
+        Usage: D3D11_USAGE_DEFAULT,
+        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+        CPUAccessFlags: 0,
+        MiscFlags: 0,
+    };
+    let mut tex: Option<ID3D11Texture2D> = None;
+    unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }
+        .map_err(|e| format!("CreateTexture2D (NV12 {width}x{height}) failed: {e}"))?;
+    tex.ok_or_else(|| "CreateTexture2D returned null NV12 texture".to_string())
+}
+
+fn create_processor_pair(
+    video_device: &ID3D11VideoDevice,
+    src_w: u32,
+    src_h: u32,
+    dst_w: u32,
+    dst_h: u32,
+) -> Result<(ID3D11VideoProcessorEnumerator, ID3D11VideoProcessor), String> {
+    let content_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
+        InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
+        InputFrameRate: DXGI_RATIONAL {
+            Numerator: 60,
+            Denominator: 1,
+        },
+        InputWidth: src_w,
+        InputHeight: src_h,
+        OutputFrameRate: DXGI_RATIONAL {
+            Numerator: 60,
+            Denominator: 1,
+        },
+        OutputWidth: dst_w,
+        OutputHeight: dst_h,
+        Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
+    };
+    let enumerator = unsafe { video_device.CreateVideoProcessorEnumerator(&content_desc) }
+        .map_err(|e| format!("CreateVideoProcessorEnumerator failed: {e}"))?;
+    let processor = unsafe { video_device.CreateVideoProcessor(&enumerator, 0) }
+        .map_err(|e| format!("CreateVideoProcessor failed: {e}"))?;
+    Ok((enumerator, processor))
+}
+
+fn create_output_view(
+    video_device: &ID3D11VideoDevice,
+    enumerator: &ID3D11VideoProcessorEnumerator,
+    nv12_tex: &ID3D11Texture2D,
+) -> Result<ID3D11VideoProcessorOutputView, String> {
+    let res: ID3D11Resource = nv12_tex
+        .cast()
+        .map_err(|e| format!("NV12 texture lacks ID3D11Resource: {e}"))?;
+    let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
+        ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
+        Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
+            Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
+        },
+    };
+    let mut view: Option<ID3D11VideoProcessorOutputView> = None;
+    unsafe { video_device.CreateVideoProcessorOutputView(&res, enumerator, &desc, Some(&mut view)) }
+        .map_err(|e| format!("CreateVideoProcessorOutputView failed: {e}"))?;
+    view.ok_or_else(|| "CreateVideoProcessorOutputView returned null".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Foundation::HMODULE;
+    use windows::Win32::Graphics::Direct3D::{
+        D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
+    };
+    use windows::Win32::Graphics::Direct3D11::{
+        D3D11CreateDevice, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
+        D3D11_SDK_VERSION,
+    };
+    use windows::Win32::Graphics::Dxgi::Common::{
+        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+    };
+
+    fn create_test_video_device() -> Option<ID3D11Device> {
+        let flags = D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        let levels = [D3D_FEATURE_LEVEL_11_0];
+        for driver in [D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP] {
+            let mut dev = None;
+            let res = unsafe {
+                D3D11CreateDevice(
+                    None,
+                    driver,
+                    HMODULE::default(),
+                    flags,
+                    Some(&levels),
+                    D3D11_SDK_VERSION,
+                    Some(&mut dev),
+                    None,
+                    None,
+                )
+            };
+            if res.is_ok() {
+                if let Some(d) = dev {
+                    if d.cast::<ID3D11VideoDevice>().is_ok() {
+                        return Some(d);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    fn create_test_texture(device: &ID3D11Device, w: u32, h: u32, format: DXGI_FORMAT) -> ID3D11Texture2D {
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: w, Height: h, MipLevels: 1, ArraySize: 1, Format: format,
+            SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0, MiscFlags: 0,
+        };
+        let mut tex = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }.expect("test texture");
+        tex.unwrap()
+    }
+
+    #[test]
+    fn round_even_dim_aligns_odd_and_clamps_minimum() {
+        assert_eq!(round_even_dim(0), 2);
+        assert_eq!(round_even_dim(1), 2);
+        assert_eq!(round_even_dim(2), 2);
+        assert_eq!(round_even_dim(1921), 1920);
+        assert_eq!(round_even_dim(1080), 1080);
+    }
+
+    #[test]
+    fn aspect_fit_rect_preserves_16_9_inside_16_9() {
+        let r = compute_aspect_fit_rect(2560, 1440, 1920, 1080);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (0, 0, 1920, 1080));
+    }
+
+    #[test]
+    fn aspect_fit_rect_letterboxes_ultrawide_source() {
+        let r = compute_aspect_fit_rect(3440, 1440, 1920, 1080);
+        assert_eq!(r.left, 0);
+        assert_eq!(r.right, 1920);
+        let h = r.bottom - r.top;
+        assert_eq!(h % 2, 0);
+        assert!((h - 804).abs() <= 2, "unexpected fitted height: {h}");
+        assert_eq!(r.top, ((1080 - h) / 2) & !1);
+    }
+
+    #[test]
+    fn aspect_fit_rect_pillarboxes_tall_source() {
+        let r = compute_aspect_fit_rect(1080, 1920, 1920, 1080);
+        assert_eq!(r.top, 0);
+        assert_eq!(r.bottom, 1080);
+        let w = r.right - r.left;
+        assert_eq!(w % 2, 0);
+        assert!((w - 608).abs() <= 2, "unexpected fitted width: {w}");
+        assert_eq!(r.left, ((1920 - w) / 2) & !1);
+    }
+
+    #[test]
+    fn gpu_converter_blts_bgra_to_nv12_and_handles_source_resize() {
+        let Some(device) = create_test_video_device() else {
+            return;
+        };
+        let mut conv =
+            D3D11Nv12Converter::new(device.clone(), 640, 360, 321, 181).expect("converter init");
+        assert_eq!(conv.output_dims(), (320, 180));
+        assert_eq!(conv.device().as_raw(), device.as_raw());
+
+        let src1 = create_test_texture(&device, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM);
+        let out1 = conv.convert_bgra_to_nv12(&src1, 640, 360).expect("first blt");
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { out1.GetDesc(&mut desc) };
+        assert_eq!(desc.Format, DXGI_FORMAT_NV12);
+        assert_eq!((desc.Width, desc.Height), (320, 180));
+
+        // Second call with resized source must cleanly recreate processor and succeed
+        let src2 = create_test_texture(&device, 800, 600, DXGI_FORMAT_B8G8R8A8_UNORM);
+        let out2 = conv.convert_bgra_to_nv12(&src2, 800, 600).expect("resized blt");
+        unsafe { out2.GetDesc(&mut desc) };
+        assert_eq!(desc.Format, DXGI_FORMAT_NV12);
+        assert_eq!((desc.Width, desc.Height), (320, 180));
+    }
+
+    #[test]
+    fn gpu_converter_accepts_rgba8_on_wgc_style_bgra_only_device() {
+        let levels = [D3D_FEATURE_LEVEL_11_0];
+        let mut dev = None;
+        if unsafe {
+            D3D11CreateDevice(
+                None, D3D_DRIVER_TYPE_HARDWARE, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                Some(&levels), D3D11_SDK_VERSION, Some(&mut dev), None, None,
+            )
+        }.is_err() {
+            return;
+        }
+        let device = dev.unwrap();
+        let mut conv = D3D11Nv12Converter::new(device.clone(), 640, 360, 640, 360)
+            .expect("converter on BGRA_SUPPORT-only device");
+        let tex = create_test_texture(&device, 640, 360, DXGI_FORMAT_R8G8B8A8_UNORM);
+        let out = conv.convert_bgra_to_nv12(&tex, 640, 360).expect("VideoProcessorBlt on R8G8B8A8_UNORM");
+        let mut out_desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { out.GetDesc(&mut out_desc) };
+        assert_eq!(out_desc.Format, DXGI_FORMAT_NV12);
+    }
+
+    #[test]
+    fn gpu_converter_handles_hdr_rgba16f_or_returns_clean_error() {
+        let Some(device) = create_test_video_device() else {
+            return;
+        };
+        let mut conv = D3D11Nv12Converter::new(device.clone(), 640, 360, 640, 360).expect("converter init");
+        let hdr_tex = create_test_texture(&device, 640, 360, DXGI_FORMAT_R16G16B16A16_FLOAT);
+        match conv.convert_bgra_to_nv12(&hdr_tex, 640, 360) {
+            Ok(out) => {
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                unsafe { out.GetDesc(&mut desc) };
+                assert_eq!(desc.Format, DXGI_FORMAT_NV12);
+            }
+            Err(err) => {
+                assert!(!err.is_empty());
+            }
+        }
+    }
+}

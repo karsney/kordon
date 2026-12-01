@@ -134,13 +134,21 @@ export function StreamTile({
         setDims(`${el.videoWidth}x${el.videoHeight}`);
       }
     };
-    el.srcObject = stream;
-    el.muted = isLocal;
-    el.volume = isLocal ? 0 : volume / 100;
+    const attachAndPlay = () => {
+      el.srcObject = stream;
+      el.muted = isLocal;
+      el.volume = isLocal ? 0 : volume / 100;
+      void el.play().catch(() => {});
+    };
+    const onAddTrack = (e: MediaStreamTrackEvent) => {
+      if (e.track.kind === "video") attachAndPlay();
+    };
+    attachAndPlay();
+    stream.addEventListener("addtrack", onAddTrack);
     el.addEventListener("loadedmetadata", syncDims);
     el.addEventListener("resize", syncDims);
-    void el.play().catch(() => {});
     return () => {
+      stream.removeEventListener("addtrack", onAddTrack);
       el.removeEventListener("loadedmetadata", syncDims);
       el.removeEventListener("resize", syncDims);
       el.srcObject = null;

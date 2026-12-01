@@ -2,6 +2,8 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import { buildLocalCaptureStreamUrl } from "../config/appConfig";
 import { t } from "../i18n";
 import type { StreamConfig } from "../types/protocol";
+import { H264DecoderStream, isWebCodecsH264Supported } from "./h264DecoderStream";
+import { LOOPBACK_FMT_H264, parseH264LoopbackPacket } from "./h264Wire";
 
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -10,7 +12,13 @@ const PACKET_HEADER_BYTES = 20;
 interface CaptureEndpointInfo {
   port: number;
   token: string;
+  codec?: string;
+  hardware?: boolean;
 }
+
+type TrackGenCtor = new (opts: { kind: "video" | "audio" }) => MediaStreamTrack & {
+  writable: WritableStream<unknown>;
+};
 
 export class NativeCaptureBridge {
   private stream: MediaStream | null = null;
@@ -21,6 +29,13 @@ export class NativeCaptureBridge {
   private frameSocket: WebSocket | null = null;
   private lastVideoTimestampUs = -1;
   private usingNativeCapture = false;
+  private activeCodec: "h264" | "nv12" = "nv12";
+  private onEncodedFrame: ((buf: ArrayBuffer) => void) | null = null;
+  private onFallbackToNv12: (() => void) | null = null;
+  private fallbackDecoder: H264DecoderStream | null = null;
+  private targetWidth = 1920;
+  private targetHeight = 1080;
+  private targetFps = 30;
 
   private enqueueVideoFrame(frame: VideoFrame): void {
     if (!this.nativeWriter) {
@@ -71,6 +86,26 @@ export class NativeCaptureBridge {
     const width = view.getUint32(0, true);
     const height = view.getUint32(4, true);
     const fmt = view.getUint32(8, true);
+
+    if (fmt === LOOPBACK_FMT_H264) {
+      if (buffer.byteLength <= 24) return;
+      this.onEncodedFrame?.(buffer);
+      if (this.fallbackDecoder) {
+        const pkt = parseH264LoopbackPacket(buffer);
+        if (pkt) this.fallbackDecoder.pushFrame(pkt);
+      }
+      return;
+    }
+
+    if (this.activeCodec === "h264" && (fmt === 0 || fmt === 1 || fmt === 2) && this.stream) {
+      this.activeCodec = "nv12";
+      this.onEncodedFrame = null;
+      this.releaseLocalFallbackVideo();
+      const videoTrack = this.createNv12VideoTrack(width || this.targetWidth, height || this.targetHeight, this.targetFps);
+      this.stream.addTrack(videoTrack);
+      this.onFallbackToNv12?.();
+    }
+
     const rawTsUs = Number(view.getBigUint64(12, true));
     const payload = new Uint8Array(buffer, PACKET_HEADER_BYTES);
 
@@ -186,46 +221,106 @@ export class NativeCaptureBridge {
     return this.stream;
   }
 
+  getCodec(): "h264" | "nv12" {
+    return this.activeCodec;
+  }
+
+  private createNv12VideoTrack(width: number, height: number, fps: number): MediaStreamTrack {
+    const TrackGen = (
+      window as unknown as { MediaStreamTrackGenerator?: TrackGenCtor }
+    ).MediaStreamTrackGenerator;
+    let videoTrack: MediaStreamTrack;
+    if (TrackGen && typeof VideoFrame !== "undefined") {
+      const generator = new TrackGen({ kind: "video" });
+      this.nativeWriter = generator.writable.getWriter();
+      videoTrack = generator;
+    } else {
+      const canvas = document.createElement("canvas");
+      canvas.width = width || 1920;
+      canvas.height = height || 1080;
+      this.nativeCanvas = canvas;
+      this.nativeCanvasCtx = canvas.getContext("2d");
+      videoTrack = canvas.captureStream(fps).getVideoTracks()[0];
+    }
+    if ("contentHint" in videoTrack) {
+      videoTrack.contentHint = "motion";
+    }
+    return videoTrack;
+  }
+
+  ensureLocalVideoTrack(): MediaStreamTrack | null {
+    if (!this.stream) return null;
+    const existing = this.stream.getVideoTracks()[0];
+    if (existing && existing.readyState !== "ended") return existing;
+    if (existing) this.stream.removeTrack(existing);
+    if (this.activeCodec !== "h264" || !isWebCodecsH264Supported()) return null;
+    this.fallbackDecoder = new H264DecoderStream({
+      onNeedKeyframe: () => {
+        void this.requestCaptureKeyframe();
+      },
+    });
+    const track = this.fallbackDecoder.getTrack();
+    this.stream.addTrack(track);
+    void this.requestCaptureKeyframe();
+    return track;
+  }
+
+  releaseLocalFallbackVideo(): void {
+    const dec = this.fallbackDecoder;
+    if (!dec) return;
+    this.fallbackDecoder = null;
+    const track = dec.getTrack();
+    this.stream?.removeTrack(track);
+    void dec.close();
+  }
+
+  async requestCaptureKeyframe(): Promise<void> {
+    if (!isTauriEnv || !this.usingNativeCapture || this.activeCodec !== "h264") return;
+    await invoke("request_capture_keyframe").catch(() => {});
+  }
+
+  async setCaptureBitrate(bps: number): Promise<void> {
+    if (!isTauriEnv || !this.usingNativeCapture || this.activeCodec !== "h264" || bps <= 0) return;
+    await invoke("set_capture_bitrate", { bitrateBps: Math.round(bps) }).catch(() => {});
+  }
+
   async start(
     config: StreamConfig,
     onEnded: () => void,
-    onError: (msg: string) => void
+    onError: (msg: string) => void,
+    onEncodedFrame?: (buf: ArrayBuffer) => void,
+    onFallbackToNv12?: () => void
   ): Promise<MediaStream | null> {
     await this.stop();
+    this.targetWidth = config.width || 1920;
+    this.targetHeight = config.height || 1080;
+    this.targetFps = config.fps || 30;
 
     if (isTauriEnv) {
       this.usingNativeCapture = true;
       const createdTracks: MediaStreamTrack[] = [];
       try {
-        type TrackGenCtor = new (opts: {
-          kind: "video" | "audio";
-        }) => MediaStreamTrack & {
-          writable: WritableStream<unknown>;
-        };
         const TrackGen = (
           window as unknown as { MediaStreamTrackGenerator?: TrackGenCtor }
         ).MediaStreamTrackGenerator;
 
-        let videoTrack: MediaStreamTrack;
-        if (TrackGen && typeof VideoFrame !== "undefined") {
-          const generator = new TrackGen({ kind: "video" });
-          this.nativeWriter = generator.writable.getWriter();
-          videoTrack = generator;
-        } else {
-          const canvas = document.createElement("canvas");
-          canvas.width = config.width || 1920;
-          canvas.height = config.height || 1080;
-          this.nativeCanvas = canvas;
-          this.nativeCanvasCtx = canvas.getContext("2d");
-          const canvasStream = canvas.captureStream(config.fps);
-          videoTrack = canvasStream.getVideoTracks()[0];
-        }
+        const preferH264 = isWebCodecsH264Supported();
+        const endpoint = await invoke<CaptureEndpointInfo>("start_native_capture", {
+          sourceId: config.sourceId,
+          sourceKind: config.sourceKind,
+          maxWidth: config.width,
+          maxHeight: config.height,
+          fps: config.fps,
+          preferH264,
+        });
 
-        if ("contentHint" in videoTrack) {
-          // Prioritize smooth frame pacing over static-text throttling
-          videoTrack.contentHint = "motion";
+        this.activeCodec = endpoint.codec === "h264" ? "h264" : "nv12";
+        this.onEncodedFrame = this.activeCodec === "h264" ? (onEncodedFrame ?? null) : null;
+        this.onFallbackToNv12 = this.activeCodec === "h264" ? (onFallbackToNv12 ?? null) : null;
+
+        if (this.activeCodec === "nv12") {
+          createdTracks.push(this.createNv12VideoTrack(this.targetWidth, this.targetHeight, this.targetFps));
         }
-        createdTracks.push(videoTrack);
 
         if (config.shareAudio && TrackGen && typeof AudioData !== "undefined") {
           try {
@@ -239,13 +334,9 @@ export class NativeCaptureBridge {
 
         this.stream = new MediaStream(createdTracks);
 
-        const endpoint = await invoke<CaptureEndpointInfo>("start_native_capture", {
-          sourceId: config.sourceId,
-          sourceKind: config.sourceKind,
-          maxWidth: config.width,
-          maxHeight: config.height,
-          fps: config.fps,
-        });
+        if (this.activeCodec === "h264" && config.bitrateMbps > 0) {
+          void this.setCaptureBitrate(Math.round(config.bitrateMbps * 1_000_000));
+        }
 
         await this.connectFrameSocket(endpoint, config.fps, () => {
           void this.stop();
@@ -365,6 +456,10 @@ export class NativeCaptureBridge {
     this.closeFrameSocket();
     this.lastVideoTimestampUs = -1;
     this.usingNativeCapture = false;
+    this.activeCodec = "nv12";
+    this.onEncodedFrame = null;
+    this.onFallbackToNv12 = null;
+    this.releaseLocalFallbackVideo();
     if (isTauriEnv) {
       await invoke("stop_native_capture").catch(() => {});
       await invoke("stop_native_audio_capture").catch(() => {});

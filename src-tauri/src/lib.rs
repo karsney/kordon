@@ -1,11 +1,23 @@
 mod audio_capture;
 mod autostart;
 mod capture;
+mod capture_nv12;
 mod cs2_gsi;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod d3d11_video;
 mod frame_transport;
 mod game_activity;
 mod hdr_tonemap;
 mod hotkeys;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod mf_h264;
+#[cfg(windows)]
+#[allow(dead_code)]
+mod mf_h264_config;
+#[allow(dead_code)]
+mod video_encoder;
 #[cfg(target_os = "windows")]
 pub mod webview_setup;
 #[cfg(target_os = "windows")]
@@ -16,8 +28,9 @@ use audio_capture::{
     stop_audio_capture_inner, stop_native_audio_capture, SharedAudioCapture,
 };
 use capture::{
-    create_shared_capture, list_capture_sources, set_capture_paused,
-    start_native_capture, stop_native_capture, stop_native_capture_inner, SharedCapture,
+    create_shared_capture, list_capture_sources, request_capture_keyframe, set_capture_bitrate,
+    set_capture_paused, start_native_capture, stop_native_capture, stop_native_capture_inner,
+    SharedCapture,
 };
 use hotkeys::{capture_hotkey, create_shared_hotkeys, start_poller, HotkeyBindings, SharedHotkeys};
 use std::sync::{
@@ -103,6 +116,8 @@ pub fn run() {
             start_native_capture,
             set_capture_paused,
             stop_native_capture,
+            request_capture_keyframe,
+            set_capture_bitrate,
             start_native_audio_capture,
             set_audio_capture_paused,
             stop_native_audio_capture,

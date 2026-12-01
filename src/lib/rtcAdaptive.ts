@@ -58,6 +58,7 @@ function tierSeverity(tier: CongestionTier): number {
  */
 export class AdaptiveCongestionController {
   private states = new Map<string, HysteresisEntry>();
+  private lastNotifiedBitrateBps: number | null = null;
 
   removePeer(peerId: string): void {
     this.states.delete(peerId);
@@ -65,6 +66,7 @@ export class AdaptiveCongestionController {
 
   reset(): void {
     this.states.clear();
+    this.lastNotifiedBitrateBps = null;
   }
 
   private async inspectPeer(pc: RTCPeerConnection): Promise<{
@@ -99,9 +101,11 @@ export class AdaptiveCongestionController {
 
   async evaluateAll(
     peers: Map<string, AdaptivePeerTarget>,
-    screenConfig: StreamConfig | null
+    screenConfig: StreamConfig | null,
+    onVideoBitrateBps?: (bps: number) => void
   ): Promise<number | null> {
     let bestRttMs: number | null = null;
+    let worstTier: CongestionTier = "good";
 
     for (const [peerId, session] of peers) {
       const { rttMs, lossRatio } = await this.inspectPeer(session.pc);
@@ -128,6 +132,9 @@ export class AdaptiveCongestionController {
       }
 
       this.states.set(peerId, { tier: nextTier, cleanStreak });
+      if (tierSeverity(nextTier) > tierSeverity(worstTier)) {
+        worstTier = nextTier;
+      }
 
       if (nextTier !== prev.tier) {
         if (session.voiceSender) {
@@ -139,6 +146,14 @@ export class AdaptiveCongestionController {
             scaledStreamConfig(screenConfig, nextTier)
           );
         }
+      }
+    }
+
+    if (onVideoBitrateBps && screenConfig && peers.size > 0) {
+      const bps = Math.round(scaledStreamConfig(screenConfig, worstTier).bitrateMbps * 1_000_000);
+      if (bps !== this.lastNotifiedBitrateBps) {
+        this.lastNotifiedBitrateBps = bps;
+        onVideoBitrateBps(bps);
       }
     }
 
