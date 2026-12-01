@@ -67,14 +67,32 @@ export function ServerSetupGuideModal({
   const [roomName, setRoomName] = useState("");
   const checking = useRef<AbortController | null>(null);
   const deployAttempt = useRef(0);
+  const wasOpenRef = useRef(false);
+  const initialUrlRef = useRef(currentServerUrl);
+  initialUrlRef.current = currentServerUrl;
 
   useEffect(() => {
-    if (open) {
-      setActiveTab("auto"); setApiToken(""); setDeploying(false); setDeployErrorKey(null);
-      setRawUrl(currentServerUrl); setProbeState("idle"); setReadyState(null); setRoomName("");
+    if (open && !wasOpenRef.current) {
+      setActiveTab("auto");
+      setApiToken("");
+      setDeploying(false);
+      setDeployErrorKey(null);
+      setRawUrl(initialUrlRef.current);
+      setProbeState("idle");
+      setReadyState(null);
+      setRoomName("");
+    } else if (!open && wasOpenRef.current) {
+      checking.current?.abort();
+      deployAttempt.current += 1;
+      setApiToken("");
     }
-    return () => { checking.current?.abort(); deployAttempt.current += 1; setApiToken(""); };
-  }, [open, currentServerUrl]);
+    wasOpenRef.current = open;
+  }, [open]);
+
+  useEffect(() => () => {
+    checking.current?.abort();
+    deployAttempt.current += 1;
+  }, []);
 
   const probeError =
     probeState === "invalid" || probeState === "unreachable" || probeState === "incompatible"
@@ -230,9 +248,9 @@ export function ServerSetupGuideModal({
                     {t("modals.serverSetup.getCloudflareToken")} <ExternalLink aria-hidden="true" className="h-4 w-4" />
                   </button>
                   <ol className="space-y-1 text-xs leading-relaxed text-[#b5bac1]">
-                    <li>1. {t("modals.serverSetup.autoStep1Line1Before")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line1Action")}</strong>{t("modals.serverSetup.autoStep1Line1After")}</li>
-                    <li>2. {t("modals.serverSetup.autoStep1Line2Before")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line2Template")}</strong>{t("modals.serverSetup.autoStep1Line2Middle")}<strong className="text-[#f2f3f5]">{t("modals.serverSetup.autoStep1Line2UseTemplate")}</strong>{t("modals.serverSetup.autoStep1Line2After")}</li>
-                    <li>3. {t("modals.serverSetup.autoStep1Line3")}</li>
+                    <li>{t("modals.serverSetup.autoStep1Line1")}</li>
+                    <li>{t("modals.serverSetup.autoStep1Line2")}</li>
+                    <li>{t("modals.serverSetup.autoStep1Line3")}</li>
                   </ol>
                 </div>
 
@@ -265,6 +283,11 @@ export function ServerSetupGuideModal({
                     {deploying && <LoaderCircle aria-hidden="true" className="h-4 w-4 motion-safe:animate-spin" />}
                     {deploying ? t("modals.serverSetup.deployingServer") : t("modals.serverSetup.deployServerAuto")}
                   </button>
+                  {deploying && (
+                    <p role="status" className="text-[11px] leading-relaxed text-[#949ba4]">
+                      {t("modals.serverSetup.deployingHint")}
+                    </p>
+                  )}
                 </form>
               </>
             ) : (

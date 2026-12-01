@@ -47,10 +47,10 @@ Download the `_x64-setup.exe` installer from the official [GitHub Releases](http
 
 ### Host your own server
 
-Only one person in the group needs to deploy a server, and no GitHub account is needed:
+Only one person in the group needs to deploy a server:
 
 1. In Kordon, open **Host Your Own Server** and click **Get Cloudflare Token**.
-2. Sign in to Cloudflare, choose the **Edit Cloudflare Workers** template, pick your account, and create the token.
+2. Sign in to Cloudflare, click **Create Token**, pick **Edit Cloudflare Workers**, enter any name, choose **All zones** and **All accounts**, then click **Continue to summary** and **Create Token**.
 3. Paste the token into Kordon and click **Deploy Server Automatically**. Kordon deploys the server directly to your Cloudflare account and connects it for you.
 4. Name your server, create it, and share the invite link from **Copy Invite** with friends.
 

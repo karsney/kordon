@@ -7,8 +7,8 @@ use std::time::Duration;
 const WORKER_SCRIPT: &str = include_str!("../resources/kordon-worker.mjs");
 const CF_API_BASE: &str = "https://api.cloudflare.com/client/v4";
 const WORKER_NAME: &str = "kordon-worker";
-const HEALTH_POLL_ATTEMPTS: usize = 6;
-const HEALTH_POLL_DELAY_MS: u64 = 1500;
+const HEALTH_POLL_ATTEMPTS: usize = 10;
+const HEALTH_POLL_DELAY_MS: u64 = 2000;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct CfDeployResult {
@@ -170,6 +170,20 @@ async fn upload_worker_script(
     Err((status, body.errors, msg))
 }
 
+async fn wait_for_health(client: &Client, health_url: &str) -> bool {
+    for attempt in 0..HEALTH_POLL_ATTEMPTS {
+        if let Ok(r) = client.get(health_url).send().await {
+            if r.status() == StatusCode::OK {
+                return true;
+            }
+        }
+        if attempt + 1 < HEALTH_POLL_ATTEMPTS {
+            tokio::time::sleep(Duration::from_millis(HEALTH_POLL_DELAY_MS)).await;
+        }
+    }
+    false
+}
+
 #[tauri::command]
 pub async fn deploy_cloudflare_worker(api_token: String) -> Result<CfDeployResult, String> {
     let token = api_token.trim();
@@ -205,13 +219,7 @@ pub async fn deploy_cloudflare_worker(api_token: String) -> Result<CfDeployResul
 
     let server_url = format_worker_url(&subdomain);
     let health_url = format!("{server_url}/api/health");
-    let mut healthy = false;
-    for attempt in 0..HEALTH_POLL_ATTEMPTS {
-        if let Ok(r) = client.get(&health_url).send().await {
-            if r.status().is_success() { healthy = true; break; }
-        }
-        if attempt + 1 < HEALTH_POLL_ATTEMPTS { tokio::time::sleep(Duration::from_millis(HEALTH_POLL_DELAY_MS)).await; }
-    }
+    let healthy = wait_for_health(&client, &health_url).await;
     if !healthy { if let Some(err) = enable_err { return Err(err); } }
     Ok(CfDeployResult { server_url, subdomain, updated })
 }

@@ -47,10 +47,10 @@ Resmi [GitHub Releases](https://github.com/karsney/kordon/releases/latest) sayfa
 
 ### Kendi sunucunu kur
 
-Gruptan yalnızca bir kişinin sunucu kurması yeterlidir ve GitHub hesabı gerekmez:
+Gruptan yalnızca bir kişinin sunucu kurması yeterlidir:
 
 1. Kordon'da **Kendi Sunucunu Kur** penceresini açıp **Cloudflare Anahtarı Al** butonuna tıkla.
-2. Cloudflare hesabına gir, **Edit Cloudflare Workers** şablonunu seç, hesabını belirle ve anahtarı oluştur.
+2. Cloudflare'e girip **Create Token** de, **Edit Cloudflare Workers** seç, bir isim yaz, **All zones** ve **All accounts** seçip **Continue to summary** ardından **Create Token** de.
 3. Anahtarı Kordon'a yapıştırıp **Sunucuyu Otomatik Kur** butonuna bas. Kordon sunucunu doğrudan Cloudflare hesabına kurar ve bağlantıyı hazırlar.
 4. Sunucuna ad ver, oluştur ve **Daveti Kopyala** ile aldığın davet bağlantısını arkadaşlarınla paylaş.
 
