@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { toast } from "sonner";
 import {
   AudioWaveform, Check, ChevronDown, Copy, HeadphoneOff, Headphones,
   Lock, LogOut, Mic, MicOff, MonitorOff, MonitorUp, Pencil, PhoneOff, Plus,
@@ -120,6 +121,7 @@ export function ChannelSidebar({
       const shareText = formatShareableInvite(activeServerUrl, APP_CONFIG.server.defaultUrl, room.inviteCode);
       await navigator.clipboard.writeText(shareText);
       setCopied(true);
+      toast.success(t("voice.sidebar.inviteCopied"));
       window.setTimeout(() => setCopied(false), 1600);
     } catch {
       onError(t("voice.sidebar.copyInviteError"));
@@ -517,7 +519,7 @@ export function ChannelSidebar({
       <CreateChannelDialog kind={createKind} isOwner={isOwner} onClose={() => setCreateKind(null)} onCreate={onCreateChannel} />
       <RenameChannelDialog channel={renameTarget} isOwner={isOwner} onClose={() => setRenameTarget(null)} onUpdate={onUpdateChannel} />
       <ServerIconModal open={iconModalOpen} roomName={room.name} currentIconUrl={room.iconUrl} onClose={() => setIconModalOpen(false)} onSaveIcon={onUpdateRoomIcon} onError={onError} />
-      <ServerSettingsModal open={serverSettingsOpen} room={room} you={you} onClose={() => setServerSettingsOpen(false)} onUpdateName={onUpdateRoomName} onOpenIconModal={() => setIconModalOpen(true)} onUpdatePin={onUpdateRoomPin} onRotateInvite={onRotateInvite} onSetMemberRole={onSetMemberRole} onTransferOwnership={onTransferOwnership} />
+      <ServerSettingsModal open={serverSettingsOpen} room={room} activeServerUrl={activeServerUrl} you={you} onClose={() => setServerSettingsOpen(false)} onUpdateName={onUpdateRoomName} onOpenIconModal={() => setIconModalOpen(true)} onUpdatePin={onUpdateRoomPin} onRotateInvite={onRotateInvite} onSetMemberRole={onSetMemberRole} onTransferOwnership={onTransferOwnership} />
     </aside>
   );
 }

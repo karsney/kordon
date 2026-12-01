@@ -160,4 +160,31 @@ export const modals = {
     remove: "Remove Icon",
     selectFailed: "Could not select image.",
   },
+  quickSwitcher: {
+    title: "Quick Switcher",
+    inputPlaceholder: "Jump to a server, channel, or action...",
+    empty: "No matching results found.",
+    groups: {
+      servers: "Servers",
+      channels: "Channels",
+      actions: "Quick Actions",
+    },
+    channelKinds: {
+      text: "Text",
+      voice: "Voice",
+    },
+    activeBadge: "Active",
+    actions: {
+      openSettings: "Open Settings",
+      muteMic: "Mute Microphone",
+      unmuteMic: "Unmute Microphone",
+      hostServer: "Host Your Own Server",
+    },
+    keywords: {
+      settings: "settings profile voice notifications hotkeys",
+      mic: "microphone mute unmute audio",
+      hostServer: "host server setup cloudflare create",
+    },
+    shortcutHint: "Ctrl+K",
+  },
 } as const;

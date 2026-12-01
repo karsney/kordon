@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
+import { toast } from "sonner";
 import { AlertTriangle, Download, Trash2, Upload } from "lucide-react";
 import { useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
@@ -65,6 +66,7 @@ export function ProfileSettingsTab({
     const trimmed = nextName.trim();
     if (trimmed.length >= 2) {
       onChange(trimmed, nextColor, nextPhoto ?? "");
+      toast.success(t("settings.profile.profileSaved"));
     }
   };
 
@@ -249,6 +251,9 @@ export function ProfileSettingsTab({
                   ? t("settings.profile.exportSuccess")
                   : t("settings.profile.exportFailed"),
               });
+              if (exported) {
+                toast.success(t("settings.profile.exportSuccess"));
+              }
             }}
             className="flex h-9 items-center gap-2 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]"
           >
@@ -300,6 +305,7 @@ export function ProfileSettingsTab({
               const next = pendingBackup;
               setPendingBackup(null);
               onRestoreBackup(next);
+              toast.success(t("settings.profile.importSuccess"));
             }}
             confirmLabel={t("settings.profile.importConfirmAction")}
           />

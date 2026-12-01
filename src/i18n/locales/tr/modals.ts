@@ -164,4 +164,31 @@ export const modals: TranslationDict["modals"] = {
     remove: "Görseli Kaldır",
     selectFailed: "Görsel seçilemedi.",
   },
+  quickSwitcher: {
+    title: "Hızlı Geçiş",
+    inputPlaceholder: "Sunucu, kanal veya işleme atla...",
+    empty: "Eşleşen sonuç bulunamadı.",
+    groups: {
+      servers: "Sunucular",
+      channels: "Kanallar",
+      actions: "Hızlı İşlemler",
+    },
+    channelKinds: {
+      text: "Metin",
+      voice: "Ses",
+    },
+    activeBadge: "Aktif",
+    actions: {
+      openSettings: "Ayarları Aç",
+      muteMic: "Mikrofonu Kapat",
+      unmuteMic: "Mikrofonu Aç",
+      hostServer: "Kendi Sunucunu Kur",
+    },
+    keywords: {
+      settings: "ayarlar profil ses bildirim kısayol",
+      mic: "mikrofon sustur ses aç kapat",
+      hostServer: "sunucu kur cloudflare oluştur",
+    },
+    shortcutHint: "Ctrl+K",
+  },
 };

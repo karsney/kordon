@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState } from "react";
-import { invoke } from "@tauri-apps/api/core";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
-import type { HotkeyBinding } from "./types/protocol";
 import { I18nProvider, resolveLocale, translate } from "./i18n";
+import { captureHotkeyBinding } from "./lib/hotkeyCapture";
 import { loadLayoutWidths, saveLayoutWidths, type LayoutWidths } from "./lib/storage";
 import { useKordonSession } from "./hooks/useKordonSession";
 import { useAppUpdate, type UpdateCheckStatus } from "./hooks/useAppUpdate";
@@ -26,6 +25,8 @@ import { MemberListSidebar } from "./components/MemberListSidebar";
 import { PinPromptDialog, ChannelPinPromptDialog } from "./components/ChannelDialogs";
 import { ServerUnreachableState } from "./components/ServerUnreachableState";
 import { ErrorToastBanner } from "./components/ErrorToastBanner";
+import { KordonToaster } from "./components/KordonToaster";
+import { QuickSwitcherModal } from "./components/QuickSwitcherModal";
 
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -35,6 +36,7 @@ export default function App() {
   const [shareModalOpen, setShareModalOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [serverGuideOpen, setServerGuideOpen] = useState(false);
+  const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [showMembers, setShowMembers] = useState(true);
   const [showVoiceChat, setShowVoiceChat] = useState(false);
   const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
@@ -54,23 +56,7 @@ export default function App() {
     unlockChannel: session.unlockChannel,
   });
 
-  const handleCaptureHotkey = async (): Promise<HotkeyBinding | null> => {
-    if (!isTauriEnv) {
-      return new Promise((resolve) => {
-        const handler = (e: KeyboardEvent) => {
-          e.preventDefault();
-          window.removeEventListener("keydown", handler);
-          resolve({ vk: e.keyCode, name: e.code || e.key });
-        };
-        window.addEventListener("keydown", handler, { once: true });
-      });
-    }
-    try {
-      return await invoke<HotkeyBinding | null>("capture_hotkey");
-    } catch {
-      return null;
-    }
-  };
+  const handleCaptureHotkey = () => captureHotkeyBinding(isTauriEnv);
 
   const handleCheckUpdates = (): Promise<UpdateCheckStatus> => appUpdate.checkNow();
 
@@ -109,6 +95,9 @@ export default function App() {
 
   const showWelcome =
     !session.profile || (!session.room && session.savedRooms.length === 0);
+  const canOpenQuickSwitcher =
+    !showWelcome && !shareModalOpen && !settingsOpen && !serverGuideOpen &&
+    !channelDelete.target && !channelPin.request && !session.pinPrompt;
   const locale = resolveLocale(session.settings.language ?? "auto");
 
   const titlebarContext = useMemo(() => {
@@ -522,6 +511,26 @@ export default function App() {
         onCancel={session.cancelPinPrompt}
         onSubmit={session.submitPinPrompt}
       />
+
+      <QuickSwitcherModal
+        open={quickSwitcherOpen}
+        canOpen={canOpenQuickSwitcher}
+        savedRooms={session.savedRooms}
+        activeRoomId={session.room?.roomId ?? session.activeRoomId}
+        channels={session.room?.channels ?? []}
+        activeView={session.activeView}
+        isMuted={Boolean(session.you?.muted)}
+        onOpenChange={setQuickSwitcherOpen}
+        onSelectRoom={session.selectSavedRoom}
+        onSelectTextChannel={(cid) => session.setActiveView({ kind: "text", channelId: cid })}
+        onSelectVoiceChannel={(cid) => void session.selectVoiceChannel(cid)}
+        onRequestChannelUnlock={(ch) => channelPin.open(ch)}
+        onOpenSettings={() => setSettingsOpen(true)}
+        onToggleMute={session.toggleMute}
+        onOpenServerGuide={() => setServerGuideOpen(true)}
+      />
+
+      <KordonToaster />
       </div>
     </I18nProvider>
   );

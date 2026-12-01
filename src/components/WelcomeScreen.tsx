@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { Cloud, LogIn, Plus, Upload } from "lucide-react";
 import { SUPPORTED_LOCALES, useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
@@ -84,6 +85,7 @@ export function WelcomeScreen({
               return;
             }
             onRestoreBackup(parsed.backup);
+            toast.success(t("settings.profile.importSuccess"));
           })
           .catch(() => {
             setRestoreError(t("settings.profile.backupErrors.READ_FAILED"));

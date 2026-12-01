@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, UserX, Volume2, X } from "lucide-react";
+import { Ban, Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, Volume2, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
@@ -199,7 +199,7 @@ export function UserProfilePopover({
                             }}
                             className="flex h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-md bg-kordon-red/15 px-1.5 text-[11px] font-semibold text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
                           >
-                            <UserX className="h-3.5 w-3.5 shrink-0" />
+                            <Ban className="w-3.5 h-3.5 shrink-0 stroke-[2]" />
                             <span className="truncate">{t("voice.profile.kickFromServer")}</span>
                           </button>
                         )}

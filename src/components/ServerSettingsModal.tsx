@@ -1,5 +1,8 @@
 import { useEffect, useState } from "react";
-import { Crown, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
+import { toast } from "sonner";
+import { Copy, Crown, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
+import { APP_CONFIG } from "../config/appConfig";
+import { formatShareableInvite } from "../lib/inviteCode";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
@@ -12,6 +15,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 interface ServerSettingsModalProps {
   open: boolean;
   room: RoomSnapshot;
+  activeServerUrl: string;
   you: PeerState | null;
   onClose: () => void;
   onUpdateName: (name: string) => void;
@@ -28,7 +32,7 @@ const PIN_INPUT_CLASS =
 
 /** Unified server settings modal for name, icon, PIN lock, guarded invite rotation, and member roles. */
 export function ServerSettingsModal({
-  open, room, you, onClose, onUpdateName, onOpenIconModal,
+  open, room, activeServerUrl, you, onClose, onUpdateName, onOpenIconModal,
   onUpdatePin, onRotateInvite, onSetMemberRole, onTransferOwnership,
 }: ServerSettingsModalProps) {
   const { locale, t } = useI18n();
@@ -50,6 +54,15 @@ export function ServerSettingsModal({
 
   const isOwner = Boolean(you && you.clientId === room.ownerId);
   const pinValid = isValidNewPin(pinInput);
+  const copyInvite = async () => {
+    try {
+      const shareText = formatShareableInvite(activeServerUrl, APP_CONFIG.server.defaultUrl, room.inviteCode);
+      await navigator.clipboard.writeText(shareText);
+      toast.success(t("voice.sidebar.inviteCopied"));
+    } catch {
+      toast.error(t("voice.sidebar.copyInviteError"));
+    }
+  };
   const combinedMembers = [
     ...room.peers.map((p) => ({
       clientId: p.clientId, nickname: p.nickname, avatarColor: p.avatarColor, avatarUrl: p.avatarUrl,
@@ -108,6 +121,7 @@ export function ServerSettingsModal({
                 if (!nameInput.trim()) return;
                 onUpdateName(nameInput.trim());
                 setSavedNoteKey("modals.serverSettings.nameUpdated");
+                toast.success(t("modals.serverSettings.nameUpdated"));
               }}
               className="space-y-2"
             >
@@ -142,6 +156,7 @@ export function ServerSettingsModal({
                 onUpdatePin(pinInput);
                 setPinInput("");
                 setSavedNoteKey("modals.serverSettings.pinUpdated");
+                toast.success(t("modals.serverSettings.pinUpdated"));
               }}
               className="space-y-2.5 rounded-xl border border-[#282934] bg-[#121217] p-3.5"
             >
@@ -183,6 +198,7 @@ export function ServerSettingsModal({
                     onClick={() => {
                       onUpdatePin(null);
                       setSavedNoteKey("modals.serverSettings.pinRemoved");
+                      toast.success(t("modals.serverSettings.pinRemoved"));
                     }}
                     className="h-9 shrink-0 rounded-md bg-[#23242e] px-3 text-xs font-medium text-kordon-red hover:bg-kordon-red/15"
                   >
@@ -204,14 +220,24 @@ export function ServerSettingsModal({
                   <div className="truncate text-xs text-[#828694]">{room.inviteCode}</div>
                 </div>
                 {rotateStep === 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setRotateStep(1)}
-                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
-                  >
-                    <RefreshCw className="h-3.5 w-3.5" />
-                    {t("modals.serverSettings.rotateInvite")}
-                  </button>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void copyInvite()}
+                      className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
+                    >
+                      <Copy className="h-3.5 w-3.5" />
+                      {t("common.actions.copy")}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRotateStep(1)}
+                      className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      {t("modals.serverSettings.rotateInvite")}
+                    </button>
+                  </div>
                 )}
               </div>
 
@@ -227,6 +253,7 @@ export function ServerSettingsModal({
                       onRotateInvite();
                       setRotateStep(0);
                       setSavedNoteKey("modals.serverSettings.inviteRotated");
+                      toast.success(t("modals.serverSettings.inviteRotated"));
                     }}
                   />
                 </div>
@@ -315,6 +342,7 @@ export function ServerSettingsModal({
               onClick={() => {
                 if (!transferTarget) return;
                 onTransferOwnership(transferTarget.clientId);
+                toast.success(t("modals.serverSettings.ownershipTransferred"));
                 setTransferTarget(null);
                 onClose();
               }}
