@@ -99,13 +99,13 @@ export function DeleteChannelDialog({
             </p>
           )}
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 border-t border-white/[0.06] pt-3">
             <button
               type="button"
               onClick={onCancel}
               disabled={submitting}
               autoFocus
-              className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white disabled:opacity-50"
+              className="h-9 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#35373e] disabled:opacity-50"
             >
               {t("common.actions.cancel")}
             </button>

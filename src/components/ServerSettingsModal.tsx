@@ -216,10 +216,10 @@ export function ServerSettingsModal({
               </div>
 
               {rotateStep === 1 && (
-                <div className="shrink-0 rounded-lg border border-kordon-red/60 bg-kordon-red/10 p-3 text-center text-xs text-[#f4f4f6]">
-                  <p>{t("modals.serverSettings.rotateInviteWarning")}</p>
+                <div className="shrink-0 rounded-lg border border-kordon-red/60 bg-kordon-red/10 p-3 text-left text-xs text-[#f4f4f6]">
+                  <p className="leading-relaxed">{t("modals.serverSettings.rotateInviteWarning")}</p>
                   <ConfirmActions
-                    className="mt-2.5"
+                    className="mt-3"
                     cancelLabel={t("common.actions.cancel")}
                     confirmLabel={t("modals.serverSettings.rotateInvite")}
                     onCancel={() => setRotateStep(0)}
@@ -301,12 +301,12 @@ export function ServerSettingsModal({
                 : ""}
             </DialogDescription>
           </DialogHeader>
-          <div className="flex justify-end gap-2 pt-2">
+          <div className="flex justify-end gap-2 border-t border-white/[0.06] pt-3">
             <button
               type="button"
               onClick={() => setTransferTarget(null)}
               autoFocus
-              className="h-9 rounded-md px-3 text-xs font-medium text-[#b2b5be] hover:bg-[#23242e] hover:text-white"
+              className="h-9 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#35373e]"
             >
               {t("common.actions.cancel")}
             </button>

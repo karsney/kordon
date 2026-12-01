@@ -80,7 +80,7 @@ export const settings = {
   app: {
     title: "App",
     brandName: "Kordon",
-    version: "Version {version}",
+    version: "Version v{version}",
     checkUpdates: "Check for updates",
     checkingUpdates: "Checking...",
     languageLabel: "Language",
