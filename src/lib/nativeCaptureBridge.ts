@@ -193,7 +193,7 @@ export class NativeCaptureBridge {
   ): Promise<MediaStream | null> {
     await this.stop();
 
-    if (isTauriEnv && config.captureMode !== "gpu") {
+    if (isTauriEnv) {
       this.usingNativeCapture = true;
       const createdTracks: MediaStreamTrack[] = [];
       try {

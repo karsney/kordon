@@ -208,11 +208,11 @@ export function WelcomeScreen({
               onClick={() => setMode("join")}
               className="flex items-center justify-between rounded-lg border border-[#2c2e33] bg-[#2b2d31] px-4 py-3.5 text-left transition-colors hover:border-kordon-green hover:bg-[#313338]"
             >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-kordon-green/20 text-kordon-green">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-kordon-green/20 text-kordon-green">
                   <LogIn className="h-5 w-5" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="font-semibold text-[#f2f3f5]">
                     {t("common.welcome.joinWithInviteTitle")}
                   </div>
@@ -228,17 +228,17 @@ export function WelcomeScreen({
               onClick={() => (serverUrl ? setMode("create") : onOpenServerGuide())}
               className="flex items-center justify-between rounded-lg border border-[#2c2e33] bg-[#2b2d31] px-4 py-3.5 text-left transition-colors hover:border-kordon-red hover:bg-[#313338]"
             >
-              <div className="flex items-center gap-3">
-                <div className="flex h-10 w-10 items-center justify-center rounded-full bg-kordon-red/20 text-kordon-red">
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-kordon-red/20 text-kordon-red">
                   <Plus className="h-5 w-5" />
                 </div>
-                <div>
+                <div className="min-w-0 flex-1">
                   <div className="font-semibold text-[#f2f3f5]">
                     {serverUrl
                       ? t("common.welcome.createServerTitle")
                       : t("common.welcome.setupServerTitle")}
                   </div>
-                  <div className="text-xs text-[#80848e]">
+                  <div className="text-xs text-[#a1a4af]">
                     {serverUrl
                       ? t("common.welcome.createServerDesc")
                       : t("common.welcome.setupServerDesc")}

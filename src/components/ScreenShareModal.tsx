@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { RefreshCw, Monitor, AppWindow, X, Zap } from "lucide-react";
+import { RefreshCw, Monitor, AppWindow, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type {
@@ -114,23 +114,21 @@ export function ScreenShareModal({
     }
   };
 
-  const handleStart = (captureMode: "native" | "gpu" = "native") => {
-    if (captureMode === "native" && isTauriEnv && !selected) return;
+  const handleStart = () => {
+    if (isTauriEnv && !selected) return;
     const res = RESOLUTIONS[preset];
     const autoBitrate = APP_CONFIG.stream.autoBitrateMbps[preset][fps];
-    const isGpu = captureMode === "gpu";
     const nextConfig: StreamConfig = {
-      sourceId: isGpu ? 0 : (selected?.id ?? 0),
-      sourceKind: isGpu ? "monitor" : (selected?.kind ?? "monitor"),
-      sourceTitle: isGpu ? t("modals.screenShare.defaultScreen") : (selected?.title ?? t("modals.screenShare.defaultScreen")),
-      sourcePid: isGpu ? null : (selected?.pid ?? null),
+      sourceId: selected?.id ?? 0,
+      sourceKind: selected?.kind ?? "monitor",
+      sourceTitle: selected?.title ?? t("modals.screenShare.defaultScreen"),
+      sourcePid: selected?.pid ?? null,
       shareAudio,
       preset,
       width: res.width,
       height: res.height,
       fps,
       bitrateMbps: autoBitrate,
-      captureMode,
     };
     onStartStream(nextConfig);
     onClose();
@@ -139,60 +137,58 @@ export function ScreenShareModal({
   const renderGrid = (items: CaptureSource[]) => {
     if (loading && items.length === 0) {
       return (
-        <div className="flex h-36 items-center justify-center rounded-lg border border-white/[0.06] bg-[#18191c] text-sm text-[#80848e]">
+        <div className="flex h-[248px] items-center justify-center rounded-lg border border-white/[0.06] bg-[#18191c] text-sm text-[#80848e]">
           {t("modals.screenShare.loading")}
         </div>
       );
     }
     if (items.length === 0) {
       return (
-        <div className="flex h-36 items-center justify-center rounded-lg border border-white/[0.06] bg-[#18191c] text-sm text-[#80848e]">
+        <div className="flex h-[248px] items-center justify-center rounded-lg border border-white/[0.06] bg-[#18191c] text-sm text-[#80848e]">
           {t("modals.screenShare.noSources")}
         </div>
       );
     }
 
     return (
-      <div
-        className={`grid max-h-[268px] grid-cols-2 gap-3 overflow-y-auto ${
-          items.length > 4 ? "pr-1" : ""
-        }`}
-      >
-        {items.map((src) => {
-          const isSelected =
-            selected?.id === src.id && selected?.kind === src.kind;
-          const displayTitle = formatSourceTitle(src.title);
-          return (
-            <button
-              key={`${src.kind}-${src.id}`}
-              type="button"
-              onClick={() => setSelected(src)}
-              className={`group flex flex-col overflow-hidden rounded-lg border text-left transition-all ${
-                isSelected
-                  ? "border-kordon-red bg-kordon-red/12 ring-1 ring-kordon-red"
-                  : "border-white/[0.06] bg-[#18191c] hover:border-white/[0.14] hover:bg-[#1e2024]"
-              }`}
-            >
-              <div className="flex h-24 w-full shrink-0 items-center justify-center overflow-hidden bg-[#111214]">
-                {src.thumbnailDataUrl && (
-                  <img
-                    src={src.thumbnailDataUrl}
-                    alt={displayTitle}
-                    className="max-h-full max-w-full object-contain"
-                  />
-                )}
-              </div>
-              <div className="border-t border-white/[0.06] px-3 py-2">
-                <div className="truncate text-xs font-semibold text-[#f2f3f5]">
-                  {displayTitle}
+      <div className="h-[248px] overflow-y-auto pr-1">
+        <div className="grid grid-cols-2 gap-3">
+          {items.map((src) => {
+            const isSelected =
+              selected?.id === src.id && selected?.kind === src.kind;
+            const displayTitle = formatSourceTitle(src.title);
+            return (
+              <button
+                key={`${src.kind}-${src.id}`}
+                type="button"
+                onClick={() => setSelected(src)}
+                className={`group flex flex-col overflow-hidden rounded-lg border text-left transition-all ${
+                  isSelected
+                    ? "border-kordon-red bg-kordon-red/12 ring-1 ring-kordon-red"
+                    : "border-white/[0.06] bg-[#18191c] hover:border-white/[0.14] hover:bg-[#1e2024]"
+                }`}
+              >
+                <div className="flex h-24 w-full shrink-0 items-center justify-center overflow-hidden bg-[#111214]">
+                  {src.thumbnailDataUrl && (
+                    <img
+                      src={src.thumbnailDataUrl}
+                      alt={displayTitle}
+                      className="max-h-full max-w-full object-contain"
+                    />
+                  )}
                 </div>
-                <div className="truncate text-[11px] tabular-nums text-[#80848e]">
-                  {src.width}×{src.height}
+                <div className="border-t border-white/[0.06] px-3 py-2">
+                  <div className="truncate text-xs font-semibold text-[#f2f3f5]">
+                    {displayTitle}
+                  </div>
+                  <div className="truncate text-[11px] tabular-nums text-[#80848e]">
+                    {src.width}×{src.height}
+                  </div>
                 </div>
-              </div>
-            </button>
-          );
-        })}
+              </button>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -204,22 +200,13 @@ export function ScreenShareModal({
 
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="flex max-w-[580px] flex-col gap-4 border-white/[0.06] p-5" hideClose>
+      <DialogContent className="flex w-[min(92vw,580px)] max-w-[580px] flex-col gap-4 border-white/[0.06] p-5" hideClose>
         <DialogHeader className="mb-0">
           <div className="flex items-center justify-between gap-3">
             <DialogTitle className="min-w-0 truncate text-base">
               {isStreaming ? t("modals.screenShare.titleStreaming") : t("modals.screenShare.title")}
             </DialogTitle>
             <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => handleStart("gpu")}
-                title={t("modals.screenShare.directGpuHint")}
-                className="flex h-7 items-center gap-1 rounded-md border border-white/[0.08] bg-[#1e2024] px-2 text-[11px] font-medium text-[#dbdee1] transition-colors hover:border-white/[0.16] hover:bg-[#313338] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-kordon-red"
-              >
-                <Zap className="h-3 w-3 text-kordon-red" />
-                {t("modals.screenShare.directGpu")}
-              </button>
               <button
                 type="button"
                 onClick={() => void loadSources()}
@@ -323,7 +310,7 @@ export function ScreenShareModal({
             </button>
             <button
               type="button"
-              onClick={() => handleStart("native")}
+              onClick={handleStart}
               disabled={isTauriEnv && !selected}
               className="h-8 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white transition-all hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
             >

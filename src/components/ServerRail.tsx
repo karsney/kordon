@@ -287,7 +287,7 @@ export function ServerRail({
           if (!next) setAddTab("create");
         }}
       >
-        <DialogContent>
+        <DialogContent className="w-[420px] max-w-[92vw]">
           <DialogHeader>
             <DialogTitle>{t("modals.addServer.addServer")}</DialogTitle>
           </DialogHeader>
@@ -303,127 +303,144 @@ export function ServerRail({
             </TabsList>
 
             <TabsContent value="create">
-              {!hasServerUrl ? (
-                <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
-                  <p className="leading-relaxed">
-                    {t("modals.addServer.setupRequiredDesc")}
-                  </p>
+              <div className="flex h-[244px] flex-col justify-between">
+                {!hasServerUrl ? (
+                  <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
+                    <p className="leading-relaxed">
+                      {t("modals.addServer.setupRequiredDesc")}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setOpen(false);
+                        onOpenServerGuide();
+                      }}
+                      className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
+                    >
+                      {t("common.welcome.setupServerTitle")}
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        if (!roomName.trim()) return;
+                        onCreateRoom(roomName.trim());
+                        setRoomName("");
+                        setOpen(false);
+                      }}
+                      className="flex flex-col gap-4"
+                    >
+                      <div>
+                        <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                          {t("common.welcome.serverNameLabel")}
+                        </label>
+                        <input
+                          type="text"
+                          value={roomName}
+                          onChange={(e) => setRoomName(e.target.value)}
+                          placeholder={t("common.welcome.serverNamePlaceholder")}
+                          maxLength={32}
+                          autoFocus
+                          required
+                          className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        disabled={!roomName.trim()}
+                        className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
+                      >
+                        {t("common.actions.create")}
+                      </button>
+                    </form>
+                    <div className="border-t border-[#2c2e33] pt-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onOpenServerGuide();
+                        }}
+                        className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
+                      >
+                        <Cloud className="h-3.5 w-3.5 text-kordon-red" />
+                        {t("common.welcome.setupServerTitle")}
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="join">
+              <div className="flex h-[244px] flex-col justify-between">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    if (!parsedInvite) return;
+                    onJoinByCode(inviteCode, pin);
+                    setInviteCode("");
+                    setPin("");
+                    setOpen(false);
+                  }}
+                  className="flex flex-col gap-3"
+                >
+                  <div>
+                    <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                      {t("common.welcome.inviteCodeLabel")}
+                    </label>
+                    <input
+                      id="server-rail-invite"
+                      type="text"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      placeholder={t("common.welcome.inviteCodePlaceholder")}
+                      autoCapitalize="characters"
+                      spellCheck={false}
+                      maxLength={180}
+                      required
+                      className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+                      {t("common.welcome.serverPinLabel")}
+                    </label>
+                    <input
+                      type="password"
+                      value={pin}
+                      onChange={(e) => setPin(e.target.value)}
+                      placeholder={t("common.welcome.serverPinPlaceholder")}
+                      maxLength={12}
+                      className="h-9 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-xs tabular-nums text-[#f2f3f5] outline-none focus:border-kordon-red"
+                    />
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={!parsedInvite}
+                    className="h-10 rounded-md bg-kordon-green text-sm font-semibold text-[#111214] hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
+                  >
+                    {t("common.actions.join")}
+                  </button>
+                </form>
+
+                <div className="border-t border-[#2c2e33] pt-3">
                   <button
                     type="button"
                     onClick={() => {
                       setOpen(false);
                       onOpenServerGuide();
                     }}
-                    className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
+                    className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
                   >
+                    <Cloud className="h-3.5 w-3.5 text-kordon-red" />
                     {t("common.welcome.setupServerTitle")}
                   </button>
                 </div>
-              ) : (
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    if (!roomName.trim()) return;
-                    onCreateRoom(roomName.trim());
-                    setRoomName("");
-                    setOpen(false);
-                  }}
-                  className="flex flex-col gap-4"
-                >
-                  <div>
-                    <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                      {t("common.welcome.serverNameLabel")}
-                    </label>
-                    <input
-                      type="text"
-                      value={roomName}
-                      onChange={(e) => setRoomName(e.target.value)}
-                      placeholder={t("common.welcome.serverNamePlaceholder")}
-                      maxLength={32}
-                      autoFocus
-                      required
-                      className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    disabled={!roomName.trim()}
-                    className="h-10 rounded-md bg-kordon-red text-sm font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
-                  >
-                    {t("common.actions.create")}
-                  </button>
-                </form>
-              )}
-            </TabsContent>
-
-            <TabsContent value="join">
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!parsedInvite) return;
-                  onJoinByCode(inviteCode, pin);
-                  setInviteCode("");
-                  setPin("");
-                  setOpen(false);
-                }}
-                className="flex flex-col gap-3.5"
-              >
-                <div>
-                  <label htmlFor="server-rail-invite" className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    {t("common.welcome.inviteCodeLabel")}
-                  </label>
-                  <input
-                    id="server-rail-invite"
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder={t("common.welcome.inviteCodePlaceholder")}
-                    autoCapitalize="characters"
-                    spellCheck={false}
-                    maxLength={180}
-                    required
-                    className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
-                    {t("common.welcome.serverPinLabel")}
-                  </label>
-                  <input
-                    type="password"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder={t("common.welcome.serverPinPlaceholder")}
-                    maxLength={12}
-                    className="h-9 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-xs tabular-nums text-[#f2f3f5] outline-none focus:border-kordon-red"
-                  />
-                </div>
-                <button
-                  type="submit"
-                  disabled={!parsedInvite}
-                  className="h-10 rounded-md bg-kordon-green text-sm font-semibold text-[#111214] hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-45"
-                >
-                  {t("common.actions.join")}
-                </button>
-              </form>
+              </div>
             </TabsContent>
           </Tabs>
-
-          {(hasServerUrl || addTab === "join") && (
-            <div className="mt-4 border-t border-[#2c2e33] pt-3">
-              <button
-                type="button"
-                onClick={() => {
-                  setOpen(false);
-                  onOpenServerGuide();
-                }}
-                className="flex w-full items-center justify-center gap-2 rounded-lg border border-dashed border-[#2c2e33] px-3 py-2 text-xs font-medium text-[#b5bac1] transition-colors hover:border-kordon-red/60 hover:text-white"
-              >
-                <Cloud className="h-3.5 w-3.5 text-kordon-red" />
-                {t("common.welcome.setupServerTitle")}
-              </button>
-            </div>
-          )}
         </DialogContent>
       </Dialog>
     </nav>

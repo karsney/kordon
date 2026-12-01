@@ -115,8 +115,6 @@ export const modals: TranslationDict["modals"] = {
     appAudio: "Uygulama sesi",
     screenAudio: "Ekran sesi",
     refreshAria: "Kaynakları yenile",
-    directGpu: "Doğrudan GPU",
-    directGpuHint: "Sıfır kopya 60 FPS donanım yayını",
     appsTab: "Uygulamalar",
     screensTab: "Ekranlar",
     resolution: "Çözünürlük",

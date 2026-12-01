@@ -112,8 +112,6 @@ export const modals = {
     appAudio: "Application audio",
     screenAudio: "System audio",
     refreshAria: "Refresh sources",
-    directGpu: "Direct GPU",
-    directGpuHint: "Zero-copy 60 FPS hardware stream via browser capture",
     appsTab: "Applications",
     screensTab: "Screens",
     resolution: "Resolution",
