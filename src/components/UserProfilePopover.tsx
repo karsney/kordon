@@ -46,8 +46,10 @@ export function UserProfilePopover({
   const [open, setOpen] = useState(false);
   const [avatarLightbox, setAvatarLightbox] = useState(false);
   const bannerColor = peer.avatarColor || APP_CONFIG.avatars.colors[0];
-  const canManage = isOwner && !offline && !isSelf && Boolean(peer.channelId);
-  const hasManagement = canManage && Boolean(onKickPeer || onDisconnectVoice);
+  const canDisconnectVoice =
+    isOwner && !offline && !isSelf && Boolean(peer.channelId) && Boolean(onDisconnectVoice);
+  const canKick = isOwner && !isSelf && Boolean(onKickPeer);
+  const hasManagement = canDisconnectVoice || canKick;
 
   return (
     <>
@@ -139,7 +141,7 @@ export function UserProfilePopover({
                 : t(PRESENCE_META[peer.presenceStatus ?? "online"].labelKey)}
             </div>
 
-            {(isSelf || (!offline && (onChangeVolume || hasManagement))) && (
+            {(isSelf || (!offline && Boolean(onChangeVolume)) || hasManagement) && (
               <div className="mt-3 border-t border-[#2c2e33] pt-3">
                 {isSelf ? (
                   onEditProfile && (
@@ -157,7 +159,7 @@ export function UserProfilePopover({
                   )
                 ) : (
                   <>
-                    {onChangeVolume && (
+                    {!offline && onChangeVolume && (
                       <div>
                         <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
                           <span className="text-[#b5bac1]">{t("voice.profile.userVolume")}</span>
@@ -176,8 +178,8 @@ export function UserProfilePopover({
                     )}
 
                     {hasManagement && (
-                      <div className="mt-3 flex items-stretch gap-1.5">
-                        {onDisconnectVoice && (
+                      <div className={`${!offline && onChangeVolume ? "mt-3" : ""} flex items-stretch gap-1.5`}>
+                        {canDisconnectVoice && onDisconnectVoice && (
                           <button
                             type="button"
                             onClick={() => {
@@ -190,7 +192,7 @@ export function UserProfilePopover({
                             <span className="truncate">{t("voice.profile.disconnectVoice")}</span>
                           </button>
                         )}
-                        {onKickPeer && (
+                        {canKick && onKickPeer && (
                           <button
                             type="button"
                             onClick={() => {

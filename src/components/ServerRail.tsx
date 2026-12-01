@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { BellOff, Cloud, Plus } from "lucide-react";
+import { BellOff, Cloud, Plus, Settings } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
 import { parseInviteInput } from "../lib/inviteCode";
@@ -30,6 +30,7 @@ interface ServerRailProps {
   onCreateRoom: (name: string) => void;
   onJoinByCode: (inviteCode: string, pin?: string) => void;
   onOpenServerGuide: () => void;
+  onOpenSettings?: () => void;
 }
 
 const NOTIFICATION_MODES = [
@@ -87,6 +88,7 @@ export function ServerRail({
   onCreateRoom,
   onJoinByCode,
   onOpenServerGuide,
+  onOpenSettings,
 }: ServerRailProps) {
   const { locale, plural, t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -280,6 +282,24 @@ export function ServerRail({
         </Tooltip>
       </div>
 
+      {onOpenSettings && (
+        <div className="mt-auto shrink-0 border-t border-[#23242e] pt-2">
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                aria-label={t("voice.sidebar.userSettingsTooltip")}
+                className="flex h-12 w-12 items-center justify-center rounded-[24px] bg-[#18191c] text-[#b5bac1] transition-all duration-150 hover:rounded-[16px] hover:bg-[#2b2d31] hover:text-white"
+              >
+                <Settings className="h-5 w-5" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">{t("voice.sidebar.userSettingsTooltip")}</TooltipContent>
+          </Tooltip>
+        </div>
+      )}
+
       <Dialog
         open={open}
         onOpenChange={(next) => {
@@ -303,7 +323,7 @@ export function ServerRail({
             </TabsList>
 
             <TabsContent value="create">
-              <div className="flex h-[244px] flex-col justify-between">
+              <div className="flex min-h-[244px] flex-col justify-between gap-3">
                 {!hasServerUrl ? (
                   <div className="flex flex-col gap-3 text-xs text-[#b5bac1]">
                     <p className="leading-relaxed">
@@ -374,7 +394,7 @@ export function ServerRail({
             </TabsContent>
 
             <TabsContent value="join">
-              <div className="flex h-[244px] flex-col justify-between">
+              <div className="flex min-h-[244px] flex-col justify-between gap-3">
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
@@ -395,13 +415,18 @@ export function ServerRail({
                       type="text"
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
-                      placeholder={t("common.welcome.inviteCodePlaceholder")}
+                      placeholder={hasServerUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
                       autoCapitalize="characters"
                       spellCheck={false}
                       maxLength={180}
                       required
                       className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
                     />
+                    {!hasServerUrl && (
+                      <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
+                        {t("common.welcome.inviteHintFirstJoin")}
+                      </p>
+                    )}
                   </div>
                   <div>
                     <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">

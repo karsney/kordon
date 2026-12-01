@@ -4,7 +4,7 @@
 
 # Kordon
 
-Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer herkes Kordon'u indirir ve hesap açmadan davet bağlantısıyla katılır.
+Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran paylaşımı sunan hafif bir Windows masaüstü uygulamasıdır. Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer herkes Kordon'u indirir ve hesap açmadan davet bağlantısıyla katılır.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
@@ -37,7 +37,7 @@ Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer her
 
 ### Windows kurulumu
 
-[Sürümler](https://github.com/karsney/kordon/releases/latest) sayfasından `_x64-setup.exe` dosyasını indirip çalıştır. `.sig` ve `latest.json` uzantılı dosyalar yalnızca uygulama içi otomatik güncelleyici tarafından kullanılır. Kurulum dosyası henüz Authenticode sertifikasıyla imzalanmadığı için ilk açılışta Windows SmartScreen penceresinde **Ek bilgi → Yine de çalıştır** seçeneğini kullan.
+Resmi [GitHub Releases](https://github.com/karsney/kordon/releases/latest) sayfasından `_x64-setup.exe` kurucusunu indir; istersen dosya bütünlüğünü `SHA256SUMS.txt` ile doğrulayabilirsin. `.sig` ve `latest.json` uzantılı dosyalar yalnızca uygulama içi otomatik güncelleyici tarafından kullanılır. Kurucu henüz Authenticode sertifikasıyla imzalanmadığı için ilk açılışta Windows SmartScreen tanınmayan yayıncı uyarısı gösterebilir.
 
 ### Bir sunucuya katıl
 
@@ -75,11 +75,21 @@ Sorun giderme ve elle kurulum ayrıntıları için [İngilizce kurulum rehberi](
 
 </details>
 
+### Cloudflare sunucunu güncelleme
+
+Masaüstü uygulamasının otomatik güncellemeleri Cloudflare Worker sunucunu kendiliğinden güncellemez. Sunucunu yeni sürüme taşımak için güncel kodu çekip `server-worker` klasöründen yeniden dağıt:
+
+```bash
+git pull
+cd server-worker
+npx wrangler deploy
+```
+
 ## Verilerin nerede duruyor?
 
-- **Yerel profil ve yedekler:** Profilin, tercihlerin ve `.kordon` yedeklerin kendi cihazında kalır. `.kordon` yedek dosyaları oturum kimlik bilgilerini ve kayıtlı davetlerini içeren şifresiz JSON dosyalarıdır; bu nedenle asla herkese açık paylaşma.
+- **Yerel profil ve yedekler:** Profil ayarların cihazında yerel olarak saklanır; görünen adın, avatarın ve sunucuya özel oturum anahtarın ise bağlandığın sunuculara gönderilir. `.kordon` yedek dosyaları oturum kimlik bilgilerini ve kayıtlı davetlerini içeren şifresiz JSON dosyalarıdır; bu nedenle asla herkese açık paylaşma.
 - **Mesajlar ve dosya ekleri:** Yazılı mesajlar ve yüklenen dosyalar sunucuyu barındıran kişinin Cloudflare Worker oda depolamasında tutulur ve sunucu sahibine karşı uçtan uca şifreli değildir. Her odada en güncel 150 mesaj ve 20 dosya yüklemesi saklanır.
-- **Ses ve ekran paylaşımı:** Medya mümkün olduğunda doğrudan eşler arası WebRTC üzerinden akar; yalnızca sunucu sahibinin sunucusunda yapılandırılmışsa TURN aktarımına geçer.
+- **Ses ve ekran paylaşımı:** Medya mümkün olduğunda doğrudan eşler arası WebRTC üzerinden akar; yalnızca sunucu sahibinin sunucusunda yapılandırılmışsa TURN aktarımına geçer. Eşler arası bağlantı kurulumu sırasında ağ adreslerini bulmak için herkese açık Cloudflare ve Google STUN sunucuları kullanılabilir; ses ve görüntü medyası Google üzerinden geçmez.
 - **Uygulama güncellemeleri:** Otomatik güncelleme denetimleri yalnızca GitHub Releases uç noktasını sorgular.
 - **Üçüncü taraf adları:** Etkinlik durumunda gösterilen oyun adları ilgili sahiplerine aittir.
 

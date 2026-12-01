@@ -36,6 +36,13 @@ export const settings: TranslationDict["settings"] = {
       INVALID_SETTINGS: "Yedek dosyasındaki ayarlar geçersiz.",
       READ_FAILED: "Seçilen yedek dosyası okunamadı.",
     },
+    resetTitle: "Profili Sıfırla / Hesabı Sil",
+    resetDesc:
+      "Yerel profilini, oturum anahtarlarını ve kayıtlı sunucu listeni bu cihazdan temizler; baştan başlayabilir veya yedek yükleyebilirsin.",
+    resetAction: "Profili Sıfırla",
+    resetWarning:
+      "Bu işlem cihazındaki yerel kimliğini ve sunucu listeni siler. Mevcut hesabını korumak istiyorsan önce yedek dışa aktar.",
+    resetConfirmAction: "Sıfırlamayı Onayla",
   },
   voice: {
     microphoneLabel: "Mikrofon",

@@ -4,7 +4,7 @@
 
 # Kordon
 
-One person in the group hosts the server on their own Cloudflare account. Everyone else downloads Kordon and joins with an invite link, with no account required.
+Kordon is a lightweight Windows desktop app for voice chat, text channels, and screen sharing with friend groups. One person in the group hosts the server on their own Cloudflare account. Everyone else downloads Kordon and joins with an invite link, with no account required.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
@@ -37,7 +37,7 @@ One person in the group hosts the server on their own Cloudflare account. Everyo
 
 ### Install on Windows
 
-Download the `_x64-setup.exe` file from [Releases](https://github.com/karsney/kordon/releases/latest) and run it. Files ending in `.sig` and `latest.json` are only used by the built-in auto-updater. Because the binary is not yet Authenticode-signed, click **More info → Run anyway** on the Windows SmartScreen prompt.
+Download the `_x64-setup.exe` installer from the official [GitHub Releases](https://github.com/karsney/kordon/releases/latest) page and verify its checksum against `SHA256SUMS.txt` if desired. Files ending in `.sig` and `latest.json` are only used by the built-in auto-updater. Because the installer is not yet Authenticode-signed, Windows SmartScreen may show an unrecognized publisher warning on first launch.
 
 ### Join a server
 
@@ -75,11 +75,21 @@ For troubleshooting and manual deployment details, see the [Self-hosting guide](
 
 </details>
 
+### Updating your Cloudflare server
+
+Desktop app auto-updates do not update your Cloudflare Worker automatically. To update your server to a newer release, pull the latest code and redeploy from `server-worker`:
+
+```bash
+git pull
+cd server-worker
+npx wrangler deploy
+```
+
 ## Where does your data live?
 
-- **Local profile and backups:** Your profile, preferences, and `.kordon` backups stay on your device. `.kordon` backups are unencrypted JSON containing your session credentials and saved invites, so never share them publicly.
+- **Local profile and backups:** Profile settings are saved locally on your device, while your display name, avatar, and per-server session key are sent to servers you connect to. `.kordon` backups are unencrypted JSON containing your session credentials and saved invites, so never share them publicly.
 - **Messages and attachments:** Text messages and uploaded attachments are stored in the host's Cloudflare Worker room storage and are not end-to-end encrypted against the server host. History is kept per room for the latest 150 messages and 20 file uploads.
-- **Voice and screen sharing:** Media uses direct peer-to-peer WebRTC whenever possible, falling back to a TURN relay only if configured on the host's server.
+- **Voice and screen sharing:** Media uses direct peer-to-peer WebRTC whenever possible, falling back to a TURN relay only if configured on the host's server. During peer-to-peer connection setup, public Cloudflare and Google STUN servers may be used to discover network addresses; voice and video media do not pass through Google.
 - **App updates:** Automatic update checks contact GitHub Releases only.
 - **Third-party notices:** Game names shown in activity status belong to their respective owners.
 

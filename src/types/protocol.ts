@@ -25,6 +25,7 @@ export interface GameActivity {
 export interface UserProfile {
   clientId: string;
   clientSecret?: string;
+  serverSecrets?: Record<string, string>;
   nickname: string;
   avatarColor: string;
   avatarUrl?: string;

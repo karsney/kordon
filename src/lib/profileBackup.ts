@@ -155,6 +155,18 @@ export function exportProfileBackup(): boolean {
   return true;
 }
 
+function validateServerSecrets(
+  value: unknown
+): Record<string, string> | null {
+  if (!isRecord(value)) return null;
+  const out: Record<string, string> = {};
+  for (const [host, secret] of Object.entries(value)) {
+    if (!host.trim() || !isNonEmptyString(secret)) return null;
+    out[host.trim()] = secret.trim();
+  }
+  return out;
+}
+
 function parseProfile(raw: unknown): UserProfile | null {
   if (!isRecord(raw)) return null;
   if (!isNonEmptyString(raw.clientId) || !isNonEmptyString(raw.nickname)) return null;
@@ -171,12 +183,19 @@ function parseProfile(raw: unknown): UserProfile | null {
   ) {
     return null;
   }
+  let serverSecrets: Record<string, string> | undefined;
+  if (raw.serverSecrets !== undefined) {
+    const validated = validateServerSecrets(raw.serverSecrets);
+    if (!validated) return null;
+    serverSecrets = validated;
+  }
   const clientSecret = raw.clientSecret?.trim() ? raw.clientSecret.trim() : undefined;
   const avatarColor = raw.avatarColor?.trim() || AVATAR_COLORS[0];
   const avatarUrl = raw.avatarUrl?.trim() ? raw.avatarUrl : undefined;
   return {
     clientId: raw.clientId.trim(),
     ...(clientSecret ? { clientSecret } : {}),
+    ...(serverSecrets ? { serverSecrets } : {}),
     nickname: raw.nickname.trim(),
     avatarColor,
     ...(avatarUrl ? { avatarUrl } : {}),

@@ -26,6 +26,7 @@ interface ProfileSettingsTabProps {
   avatarUrl?: string;
   onChange: (nickname: string, avatarColor: string, avatarUrl?: string) => void;
   onRestoreBackup: (backup: ProfileBackup) => void;
+  onResetProfile: () => void;
 }
 
 export function ProfileSettingsTab({
@@ -34,6 +35,7 @@ export function ProfileSettingsTab({
   avatarUrl,
   onChange,
   onRestoreBackup,
+  onResetProfile,
 }: ProfileSettingsTabProps) {
   const { t } = useI18n();
   const [name, setName] = useState(nickname);
@@ -44,6 +46,7 @@ export function ProfileSettingsTab({
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const [backupStatus, setBackupStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pendingBackup, setPendingBackup] = useState<ProfileBackup | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const backupFileRef = useRef<HTMLInputElement | null>(null);
   const nicknameId = useId();
@@ -277,6 +280,56 @@ export function ProfileSettingsTab({
           >
             {backupStatus.text}
           </p>
+        )}
+      </div>
+
+      <div className="flex flex-col gap-3 rounded-xl border border-kordon-red/30 bg-[#232428] p-5">
+        <div>
+          <h3 className="text-sm font-semibold text-[#f2f3f5]">
+            {t("settings.profile.resetTitle")}
+          </h3>
+          <p className="mt-1 text-xs leading-relaxed text-[#a1a4af]">
+            {t("settings.profile.resetDesc")}
+          </p>
+        </div>
+
+        {!confirmReset ? (
+          <div>
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="flex h-9 items-center gap-2 rounded-md bg-kordon-red/15 px-3.5 text-xs font-semibold text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              {t("settings.profile.resetAction")}
+            </button>
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3 rounded-lg border border-kordon-red/40 bg-[#18191c] p-3.5">
+            <p className="flex items-start gap-2 text-xs leading-relaxed text-[#f2f3f5]">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f0b232]" />
+              <span>{t("settings.profile.resetWarning")}</span>
+            </p>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmReset(false);
+                  onResetProfile();
+                }}
+                className="h-8 rounded-md bg-kordon-red px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#a51919]"
+              >
+                {t("settings.profile.resetConfirmAction")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="h-8 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#dbdee1] transition-colors hover:bg-[#313338]"
+              >
+                {t("common.actions.cancel")}
+              </button>
+            </div>
+          </div>
         )}
       </div>
 

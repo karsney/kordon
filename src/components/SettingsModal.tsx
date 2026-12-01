@@ -21,6 +21,7 @@ interface SettingsModalProps {
   onCaptureHotkey: () => Promise<HotkeyBinding | null>;
   onCheckUpdates: () => Promise<UpdateCheckStatus>;
   onRestoreBackup: (backup: ProfileBackup) => void;
+  onResetProfile: () => void;
   onClose: () => void;
 }
 
@@ -35,6 +36,7 @@ export function SettingsModal({
   onCaptureHotkey,
   onCheckUpdates,
   onRestoreBackup,
+  onResetProfile,
   onClose,
 }: SettingsModalProps) {
   const { t } = useI18n();
@@ -230,6 +232,7 @@ export function SettingsModal({
               avatarUrl={profile.avatarUrl}
               onChange={onSaveProfile}
               onRestoreBackup={onRestoreBackup}
+              onResetProfile={onResetProfile}
             />
           )}
 

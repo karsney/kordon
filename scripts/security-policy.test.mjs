@@ -250,6 +250,98 @@ async function run() {
     );
     assert.equal(rateLimitedUpload.status, 429);
 
+    // 2d. Offline member kick authorization, memberSecrets cleanup, and members-updated broadcast
+    const adminUser = await connectClient(wsUrl);
+    adminUser.send({
+      type: "hello",
+      clientId: "admin-member",
+      clientSecret: "admin-secret",
+      nickname: "Admin",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    await adminUser.nextOfType("room-snapshot");
+    realLegacyOwner.send({ type: "member-set-role", targetClientId: "admin-member", role: "admin" });
+    await realLegacyOwner.nextOfType("members-updated");
+    await adminUser.nextOfType("members-updated");
+
+    const offlineMember = await connectClient(wsUrl);
+    offlineMember.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-old-secret",
+      nickname: "OfflineUser",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    await offlineMember.nextOfType("room-snapshot");
+    offlineMember.close();
+    await realLegacyOwner.nextOfType("peer-left");
+    await sleep(100);
+
+    realLegacyOwner.drain();
+    adminUser.drain();
+    member.drain();
+
+    // Regular member cannot kick offline member; admin cannot kick owner or another admin/self.
+    member.send({ type: "kick-peer", targetPeerId: "offline-target" });
+    adminUser.send({ type: "kick-peer", targetPeerId: "legacy-owner" });
+    adminUser.send({ type: "kick-peer", targetPeerId: "admin-member" });
+    await sleep(120);
+    assert.equal(realLegacyOwner.types().includes("members-updated"), false);
+    assert.equal(realLegacyOwner.types().includes("kicked"), false);
+
+    // Owner kicks offline member -> removed from room.members, members-updated broadcast, secret cleared.
+    realLegacyOwner.send({ type: "kick-peer", targetPeerId: "offline-target" });
+    const membersAfterKick = await realLegacyOwner.nextOfType("members-updated");
+    assert.equal(membersAfterKick.members.some((m) => m.clientId === "offline-target"), false);
+
+    // Reconnect is blocked with KICKED.
+    const reconnectTry = await connectClient(wsUrl);
+    reconnectTry.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-old-secret",
+      nickname: "OfflineUser",
+      action: "reconnect",
+      roomId: "legacy-sec-room",
+      inviteCode: "KRD-SEC1",
+    });
+    const kickedErr = await reconnectTry.nextOfType("error");
+    assert.equal(kickedErr.code, "KICKED");
+    reconnectTry.close();
+
+    // Fresh intentional join without PIN fails (not known member anymore), with PIN + new secret succeeds.
+    const joinNoPin = await connectClient(wsUrl);
+    joinNoPin.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-fresh-secret",
+      nickname: "OfflineUser",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+    });
+    const joinPinReq = await joinNoPin.nextOfType("error");
+    assert.equal(joinPinReq.code, "PIN_REQUIRED");
+    joinNoPin.close();
+
+    const joinFresh = await connectClient(wsUrl);
+    joinFresh.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-fresh-secret",
+      nickname: "OfflineUser",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    const freshSnap = await joinFresh.nextOfType("room-snapshot");
+    assert.equal(freshSnap.snapshot.roomId, "legacy-sec-room");
+    joinFresh.close();
+
+    adminUser.close();
     member.close();
     realLegacyOwner.close();
   } finally {

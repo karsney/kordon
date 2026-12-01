@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { APP_CONFIG } from "../config/appConfig";
 import {
-  isChannelPinErrorCode, normalizeReactiveError, resolveLocale, resolveReactiveText,
-  resolveServerError, translate, type ReactiveText, type TranslationKey, type TranslationParams,
+  normalizeReactiveError, resolveLocale, resolveReactiveText,
+  translate, type ReactiveText, type TranslationKey, type TranslationParams,
 } from "../i18n";
 import type {
   AppSettings, ClientToServerMessage, GameActivity, PeerState, PresenceStatus,
@@ -11,13 +11,13 @@ import type {
 import * as store from "../lib/storage";
 import { applyProfileBackup, type ProfileBackup } from "../lib/profileBackup";
 import { parseInviteInput } from "../lib/inviteCode";
-import { applyOptimisticChatEdit, applyOwnershipTransfer, helloIdentity, mergeChannelMessages, patchRoomAndSaved, resumableWatcherIds, streamInfoOf } from "../lib/sessionHelpers";
+import { applyOptimisticChatEdit, applyOwnershipTransfer, buildHelloForServer, helloIdentity, mergeChannelMessages, patchRoomAndSaved, streamInfoOf } from "../lib/sessionHelpers";
+import { handleRoomSnapshotMessage, handleServerErrorMessage, type SessionMessageContext } from "../lib/sessionMessageHandlers";
 import { handlePeerJoined, handlePeerLeft, handlePeerResumed, handlePeerUpdated, type PeerMessageContext } from "../lib/sessionPeerHandlers";
 import { soundEngine } from "../lib/soundEngine";
 import { connectRoomSignaling, SignalingClient, type SignalingStatus } from "../lib/signalingClient";
 import { type RemoteStreamEntry, type StreamStatsSnapshot } from "../lib/rtcEngine";
 import { createSessionRtcEngine } from "../lib/sessionRtcFactory";
-import { resyncVoiceSession } from "../lib/voiceResync";
 import type { MediaTransport } from "../types/mediaTransport";
 import { useTauriEvents } from "./useTauriEvents";
 import { useTypingIndicators } from "./useTypingIndicators";
@@ -27,7 +27,6 @@ import { useAutoAfk } from "./useAutoAfk";
 import { useWatchIntent } from "./useWatchIntent";
 import { useRoomSnapshot } from "./useRoomSnapshot";
 import { useServerReachability } from "./useServerReachability";
-import { emitChannelDeleteError } from "../lib/channelDeleteEvents";
 
 type RoomHello = Extract<ClientToServerMessage, { type: "hello" }>;
 export interface PinPromptState { hello: RoomHello; serverUrl: string; roomName?: string }
@@ -93,6 +92,7 @@ export function useKordonSession() {
 
   const youRef = useRef<PeerState | null>(null); youRef.current = you;
   const profileRef = useRef(profile); profileRef.current = profile;
+  const savedRoomsRef = useRef(savedRooms); savedRoomsRef.current = savedRooms;
   const settingsRef = useRef(settings); settingsRef.current = settings;
   const setErrorBanner = useCallback((msg: ReactiveText | null) => {
     setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
@@ -132,8 +132,10 @@ export function useKordonSession() {
 
   useEffect(() => {
     if (!room || !profile) return;
+    const srv = currentServerUrlRef.current || settingsRef.current.serverUrl;
+    const scopedSecret = srv ? profile.serverSecrets?.[store.serverOriginKey(srv)] : undefined;
     signalingRef.current?.updateHello({
-      type: "hello", ...helloIdentity(profile), activity: activityRef.current,
+      type: "hello", ...helloIdentity(profile, scopedSecret), activity: activityRef.current,
       action: "reconnect", roomId: room.roomId, inviteCode: room.inviteCode,
       voiceChannelId: you?.channelId ?? null,
       muted: you?.muted ?? false,
@@ -147,18 +149,23 @@ export function useKordonSession() {
     rtcRef.current?.setLocalPreviewActive(false);
   }, [clearWatches]);
 
+  const teardownSession = useCallback((clearLastHello = true) => {
+    clearAllTyping(); resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel();
+    signalingRef.current?.disconnect(); setStatus("disconnected"); setRoom(null);
+    setPinPrompt(null); setChannelPinErrorState(null);
+    if (clearLastHello) {
+      lastHelloRef.current = null; pendingUnlockRef.current = null;
+      restorePreviousRoomRef.current = false; resetReachability();
+    }
+  }, [clearAllTyping, resetLocalVoiceUi, resetReachability, setRoom]);
+
   /** Kick/oturum geçersizleşmesi: medya, izleme ve otomatik reconnect kapanır. */
   const applyKickedSession = useCallback(async (reason: ReactiveText) => {
-    clearAllTyping();
-    resetLocalVoiceUi();
-    await rtcRef.current?.leaveVoiceChannel();
     const roomId = roomRef.current?.roomId;
     if (roomId) clearUnreadRoom(roomId);
-    setRoom(null);
+    teardownSession(false);
     setErrorBanner(reason);
-    // Kullanıcı davet koduyla bilinçli olarak yeniden katılabilir.
-    signalingRef.current?.disconnect();
-  }, [clearAllTyping, resetLocalVoiceUi, clearUnreadRoom, setErrorBanner]);
+  }, [clearUnreadRoom, teardownSession, setErrorBanner]);
 
   const applyVoiceFlags = useCallback((muted: boolean, deafened: boolean) => {    rtcRef.current?.setVoiceFlags(muted, deafened);
     signalingRef.current?.send({ type: "voice-state", muted, deafened });
@@ -206,57 +213,18 @@ export function useKordonSession() {
       resetLocalVoiceUi,
       clearPeerTyping,
     };
+    const sessionCtx: SessionMessageContext = {
+      roomRef, profileRef, savedRoomsRef, settingsRef, lastHelloRef, pendingUnlockRef,
+      restorePreviousRoomRef, preserveErrorOnceRef, currentServerUrlRef, localStreamingRef,
+      streamConfigRef, watchedRef, activityRef, signalingRef, rtcRef, connectToRoomRef,
+      setRoom, setProfile, setSavedRooms, setActiveRoomId, setActiveView, setStatus,
+      setPinPrompt, setChannelPinErrorState, setErrorBanner, resetReachability,
+      clearAllTyping, resetLocalVoiceUi, pruneWatches, teardownSession, applyKickedSession,
+    };
     switch (msg.type) {
-      case "room-snapshot": {
-        const attempt = lastHelloRef.current;
-        restorePreviousRoomRef.current = false;
-        resetReachability();
-        setPinPrompt(null);
-        setChannelPinErrorState(null);
-        const isSameRoomReconnect = Boolean(
-          roomRef.current && roomRef.current.roomId === msg.snapshot.roomId
-        );
-        if (roomRef.current && !isSameRoomReconnect) {
-          clearAllTyping();
-          // Unread counts are per server; switching rooms must not clear other servers.
-          resetLocalVoiceUi();
-        }
-        setRoom(msg.snapshot);
-        // Anlık görüntüde artık yayında/beklemede olmayan eşler için birikmiş
-        // izleme niyeti kalmasın; geçici resume (`streamingPending`) korunur.
-        pruneWatches(resumableWatcherIds(msg.snapshot, msg.you.clientId, msg.you.channelId));
-        if (preserveErrorOnceRef.current) preserveErrorOnceRef.current = false;
-        else setErrorBanner(null);
-        const firstText = msg.snapshot.channels.find((c) => c.kind === "text")?.id || "txt-genel";
-        setActiveView((prev) =>
-          msg.snapshot.channels.some((c) => c.id === prev.channelId) ? prev : { kind: "text", channelId: firstText }
-        );
-        const srv = attempt?.serverUrl || settingsRef.current.serverUrl;
-        currentServerUrlRef.current = srv;
-        setSavedRooms(store.upsertSavedRoom({ roomId: msg.snapshot.roomId, name: msg.snapshot.name, inviteCode: msg.snapshot.inviteCode, serverUrl: srv, iconUrl: msg.snapshot.iconUrl, lastJoinedAt: Date.now() }));
-        setActiveRoomId(msg.snapshot.roomId);
-        store.saveActiveRoomId(msg.snapshot.roomId);
-        if (msg.you.channelId) {
-          await rtcRef.current?.joinVoiceChannel(
-            msg.snapshot.peers.filter((p) => p.channelId === msg.you.channelId),
-            isSameRoomReconnect
-          );
-          if (isSameRoomReconnect && attempt === lastHelloRef.current) {
-            // Sinyal koptuktan sonra dönen oturumda medya yolunu tazele:
-            // eş PeerConnection'ları eski kalmış olabilir.
-            await resyncVoiceSession({
-              rtc: rtcRef.current,
-              send: (m) => signalingRef.current?.send(m),
-              localStreaming: localStreamingRef.current,
-              streamConfig: streamConfigRef.current,
-              watchedPeerIds: watchedRef.current,
-            });
-          }
-        } else if (isSameRoomReconnect) {
-          await rtcRef.current?.leaveVoiceChannel();
-        }
+      case "room-snapshot":
+        await handleRoomSnapshotMessage(sessionCtx, msg);
         break;
-      }
       case "peer-joined":
         handlePeerJoined(peerContext, msg.peer);
         break;
@@ -342,30 +310,14 @@ export function useKordonSession() {
       case "kicked":
         await applyKickedSession({ kicked: msg });
         break;
-      case "error": {
-        if (msg.code.startsWith("CHANNEL_DELETE_")) { emitChannelDeleteError({ message: resolveServerError(msg), serverError: msg, channelId: msg.channelId, requestId: msg.requestId }); break; }
-        if (isChannelPinErrorCode(msg.code, Boolean(pendingUnlockRef.current))) { setChannelPinErrorState({ serverError: msg }); break; }
-        if (msg.code === "KICKED") { await applyKickedSession({ serverError: msg }); break; }
-        setErrorBanner({ serverError: msg });
-        if (msg.code === "PIN_REQUIRED" && lastHelloRef.current) { setPinPrompt(lastHelloRef.current); signalingRef.current?.disconnect(); break; }
-        if (restorePreviousRoomRef.current) {
-          restorePreviousRoomRef.current = false; signalingRef.current?.disconnect();
-          const curRoom = roomRef.current, curProfile = profileRef.current;
-          if (curRoom && curProfile) {
-            preserveErrorOnceRef.current = true;
-            void connectToRoomRef.current?.({
-              type: "hello", ...helloIdentity(curProfile), activity: activityRef.current,
-              action: "join", roomId: curRoom.roomId, inviteCode: curRoom.inviteCode,
-            }, currentServerUrlRef.current);
-          }
-        } else if (!signalingRef.current?.isRoomReady) signalingRef.current?.disconnect();
+      case "error":
+        await handleServerErrorMessage(sessionCtx, msg);
         break;
-      }
       case "pong":
         setPingMs(Math.max(1, Date.now() - msg.ts));
         break;
     }
-  }, [clearAllTyping, clearPeerTyping, markTyping, resetLocalVoiceUi, dropWatch, requestWatch, applyKickedSession, recordIncomingMessage, resetReachability]);
+  }, [clearAllTyping, clearPeerTyping, markTyping, resetLocalVoiceUi, dropWatch, requestWatch, pruneWatches, teardownSession, applyKickedSession, recordIncomingMessage, resetReachability, setErrorBanner, setRoom]);
 
   const connectToRoom = useCallback(
     (hello: RoomHello, overrideServerUrl?: string, roomNameHint?: string) => {
@@ -393,7 +345,11 @@ export function useKordonSession() {
     overrideServerUrl?: string,
     roomNameHint?: string
   ) => {
-    connectToRoom({ type: "hello", ...helloIdentity(p), activity: activityRef.current, ...params }, overrideServerUrl, roomNameHint);
+    const srv = overrideServerUrl || settingsRef.current.serverUrl;
+    const identity = buildHelloForServer(p, srv, savedRoomsRef.current, (next) => {
+      profileRef.current = next; setProfile(next);
+    });
+    connectToRoom({ type: "hello", ...identity, activity: activityRef.current, ...params }, overrideServerUrl, roomNameHint);
   };
 
   useEffect(() => {
@@ -448,19 +404,31 @@ export function useKordonSession() {
     },
     saveUserProfile: (nickname: string, avatarColor: string, avatarUrl?: string) => {
       const nextUrl = avatarUrl === undefined ? profile?.avatarUrl : avatarUrl || undefined;
-      const next: UserProfile = { clientId: profile?.clientId || store.createClientId(), clientSecret: profile?.clientSecret || store.createClientSecret(), nickname, avatarColor, avatarUrl: nextUrl, presenceStatus: profile?.presenceStatus ?? "online" };
+      const next: UserProfile = {
+        clientId: profile?.clientId || store.createClientId(),
+        clientSecret: profile?.clientSecret || store.createClientSecret(),
+        ...(profile?.serverSecrets ? { serverSecrets: profile.serverSecrets } : {}),
+        nickname, avatarColor, avatarUrl: nextUrl, presenceStatus: profile?.presenceStatus ?? "online",
+      };
       store.saveProfile(next); setProfile(next);
       signalingRef.current?.send({ type: "update-profile", nickname, avatarColor, avatarUrl: nextUrl ?? "" });
     },
     restoreBackup: (backup: ProfileBackup) => {
       const applied = applyProfileBackup(backup);
       if (youRef.current?.channelId) signalingRef.current?.send({ type: "join-channel", channelId: null });
-      clearAllTyping(); resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnect();
-      setRoom(null); setPinPrompt(null); setChannelPinErrorState(null); setErrorBanner(null);
+      teardownSession(); setErrorBanner(null);
+      savedRoomsRef.current = applied.savedRooms; profileRef.current = applied.profile;
       setProfile(applied.profile); setSavedRooms(applied.savedRooms); setSettings(applied.settings);
       setActiveRoomId(applied.activeRoomId); void rtcRef.current?.updateSettings(applied.settings);
       const first = applied.savedRooms[0];
       if (first) connectWithProfile(applied.profile, { action: "join", roomId: first.roomId, inviteCode: first.inviteCode }, first.serverUrl, first.name);
+    },
+    resetProfile: () => {
+      if (youRef.current?.channelId) signalingRef.current?.send({ type: "join-channel", channelId: null });
+      teardownSession(); setErrorBanner(null);
+      store.resetLocalProfile();
+      savedRoomsRef.current = []; profileRef.current = null;
+      setSavedRooms([]); setActiveRoomId(null); setPeerVolumes({}); setProfile(null);
     },
     updatePresenceStatus,
     createRoom: (roomName: string, overrideServerUrl?: string) => {
@@ -471,7 +439,7 @@ export function useKordonSession() {
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);
       if (!profile || !parsed) { setErrorBanner({ key: "errors.invalidInvite" }); return; }
-      restorePreviousRoomRef.current = true;
+      restorePreviousRoomRef.current = Boolean(roomRef.current);
       connectWithProfile(profile, { action: "join", inviteCode: parsed.inviteCode, pin: pin?.trim() || undefined }, parsed.serverUrl);
     },
     selectSavedRoom: (saved: SavedRoomRef) => {

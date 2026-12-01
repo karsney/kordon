@@ -22,6 +22,8 @@ export const errors: TranslationDict["errors"] = {
   canvasContextFailed: "Canvas 2D bağlamı oluşturulamadı.",
   server: {
     INVALID_CLIENT: "Geçersiz istemci kimliği.",
+    INVALID_SESSION:
+      "Bu sunucu için oturum doğrulanamadı. Eski bir yedek yüklediyseniz veya uygulamayı sıfırladıysanız Ayarlar üzerinden yeni hesap açabilir ya da sunucu sahibinden destek isteyebilirsiniz.",
     INVITE_EXHAUSTED: "Davet kodu üretilemedi. Lütfen tekrar deneyin.",
     ROOM_NOT_FOUND: "Sunucu bulunamadı veya davet kodu geçersiz.",
     KICKED: "Sunucudan çıkarıldın. Yeniden katılmak için davet kodunu kullan.",

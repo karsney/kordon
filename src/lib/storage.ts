@@ -6,6 +6,7 @@ import type {
   StreamConfig,
   UserProfile,
 } from "../types/protocol";
+import { normalizeServerUrl } from "./inviteCode";
 
 const KEYS = APP_CONFIG.storageKeys;
 
@@ -68,6 +69,72 @@ export function saveProfile(profile: UserProfile): void {
       ? { ...profile, clientSecret: createClientSecret() }
       : profile;
   writeJson(KEYS.PROFILE, normalized);
+}
+
+/** Clears local identity and server state while keeping app/audio preferences. */
+export function resetLocalProfile(): void {
+  for (const key of [
+    KEYS.PROFILE,
+    KEYS.LEGACY_PROFILE,
+    KEYS.ROOMS,
+    KEYS.ACTIVE_ROOM,
+    KEYS.MUTED_CHANNELS,
+    KEYS.PEER_VOLUMES,
+  ]) {
+    localStorage.removeItem(key);
+  }
+}
+
+export function serverOriginKey(serverUrl: string): string {
+  const normalized = normalizeServerUrl(serverUrl);
+  if (!normalized) return "";
+  try {
+    return new URL(normalized).host.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Returns an isolated `clientSecret` scoped to `serverUrl`'s host.
+ * Existing saved rooms on the same host inherit `profile.clientSecret` once so
+ * upgrades do not invalidate prior sessions.
+ */
+export function resolveClientSecretForServer(
+  profile: UserProfile,
+  serverUrl: string,
+  savedRooms: SavedRoomRef[] = loadSavedRooms()
+): { profile: UserProfile; clientSecret: string; changed: boolean } {
+  const serverKey = serverOriginKey(serverUrl);
+  const existingBaseSecret = profile.clientSecret?.trim() || "";
+  if (!serverKey) {
+    return {
+      profile,
+      clientSecret: existingBaseSecret || createClientSecret(),
+      changed: false,
+    };
+  }
+  const existingScoped = profile.serverSecrets?.[serverKey]?.trim();
+  if (existingScoped) {
+    return { profile, clientSecret: existingScoped, changed: false };
+  }
+  const hasSavedRoomOnHost = savedRooms.some(
+    (r) => Boolean(r.serverUrl) && serverOriginKey(r.serverUrl || "") === serverKey
+  );
+  const secret =
+    hasSavedRoomOnHost && existingBaseSecret
+      ? existingBaseSecret
+      : createClientSecret();
+  const nextProfile: UserProfile = {
+    ...profile,
+    clientSecret: existingBaseSecret || createClientSecret(),
+    serverSecrets: {
+      ...profile.serverSecrets,
+      [serverKey]: secret,
+    },
+  };
+  saveProfile(nextProfile);
+  return { profile: nextProfile, clientSecret: secret, changed: true };
 }
 
 export function createClientId(): string {

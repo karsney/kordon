@@ -3,6 +3,7 @@ import type { TranslationKey } from "./types";
 
 const SERVER_ERROR_KEYS = {
   INVALID_CLIENT: "errors.server.INVALID_CLIENT",
+  INVALID_SESSION: "errors.server.INVALID_SESSION",
   INVITE_EXHAUSTED: "errors.server.INVITE_EXHAUSTED",
   ROOM_NOT_FOUND: "errors.server.ROOM_NOT_FOUND",
   KICKED: "errors.server.KICKED",

@@ -20,6 +20,8 @@ export const errors = {
   canvasContextFailed: "Could not create Canvas 2D context.",
   server: {
     INVALID_CLIENT: "Invalid client identity.",
+    INVALID_SESSION:
+      "Session verification failed for this server. If you restored an older backup or wiped your app data, ask the host or create a fresh profile in Settings.",
     INVITE_EXHAUSTED: "Could not generate an invite code. Please try again.",
     ROOM_NOT_FOUND: "Server not found or invite code is invalid.",
     KICKED: "You were removed from the server. Use the invite code to rejoin.",

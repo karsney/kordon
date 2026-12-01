@@ -1913,39 +1913,59 @@ export class RoomHub extends DurableObject<Env> {
       }
 
       case "kick-peer": {
-        const callerRole = roleOf(room, peer.clientId);
-        if (callerRole === "member") return;
         const targetId = String(msg.targetPeerId || "");
-        if (!targetId || targetId === peer.clientId) return;
-        if (roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
-        const target = this.findSocketByClientId(targetId);
-        const pendingTarget = target ? null : await this.clearPendingLeave(targetId);
+        if (!canModeratePeer(room, peer.clientId, targetId)) return;
+        const targets = this.getActiveSockets().filter(([, p]) => p.clientId === targetId);
+        const pendingTarget = await this.clearPendingLeave(targetId);
+        const hadMember = Boolean(room.members?.some((m) => m.clientId === targetId));
+        const hadAdmin = Boolean(room.adminIds?.includes(targetId));
+        if (targets.length === 0 && !pendingTarget && !hadMember && !hadAdmin) return;
+
         // Kick anında oturum devamı geçersizleşir; bilinçli `join` etkilenmez.
         await this.markKickedClient(targetId);
-        if (target && target[1].clientId !== peer.clientId) {
-          this.setPeer(target[0], null);
-          try {
-            target[0].send(
-              JSON.stringify({
-                type: "kicked",
-                code: "KICKED_BY_MODERATOR",
-                reason: "Yetkili tarafından çıkarıldın.",
-              })
-            );
-            target[0].close(1000, "Kicked");
-          } catch {
-            // ignore
+
+        const secrets = await this.loadMemberSecrets();
+        if (targetId in secrets) {
+          const nextSecrets = { ...secrets };
+          delete nextSecrets[targetId];
+          await this.saveMemberSecrets(nextSecrets);
+        }
+
+        if (targets.length > 0) {
+          for (const [targetWs] of targets) {
+            this.setPeer(targetWs, null);
+            try {
+              targetWs.send(
+                JSON.stringify({
+                  type: "kicked",
+                  roomId: room.roomId,
+                  code: "KICKED_BY_MODERATOR",
+                  reason: "Yetkili tarafından çıkarıldın.",
+                })
+              );
+              targetWs.close(1000, "Kicked");
+            } catch {
+              // ignore
+            }
           }
-          this.broadcast({ type: "peer-left", clientId: target[1].clientId });
+          this.broadcast({ type: "peer-left", clientId: targetId });
         } else if (pendingTarget) {
           // Bekleme penceresindeki üye kick ile gerçekten ayrılmış sayılır.
           this.broadcast({ type: "peer-left", clientId: targetId });
         }
-        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
-        if (room.members?.some((m) => m.clientId === targetId) || timersChanged) {
+
+        if (hadMember) {
           room.members = (room.members || []).filter((m) => m.clientId !== targetId);
+        }
+        if (hadAdmin) {
           room.adminIds = (room.adminIds || []).filter((id) => id !== targetId);
+        }
+        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
+        if (hadMember || hadAdmin || timersChanged) {
           await this.saveRoom(room);
+        }
+        if (hadMember) {
+          this.broadcast({ type: "members-updated", members: room.members });
         }
         if (timersChanged) this.broadcastChannels(room);
         break;

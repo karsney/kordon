@@ -334,7 +334,7 @@ export function WelcomeScreen({
                 type="text"
                 value={inviteCode}
                 onChange={(e) => setInviteCode(e.target.value)}
-                placeholder={t("common.welcome.inviteCodePlaceholder")}
+                placeholder={serverUrl ? t("common.welcome.inviteCodePlaceholder") : t("common.welcome.inviteLinkPlaceholder")}
                 autoCapitalize="characters"
                 spellCheck={false}
                 maxLength={180}
@@ -342,6 +342,11 @@ export function WelcomeScreen({
                 required
                 className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
               />
+              {!serverUrl && (
+                <p className="mt-1.5 text-[11px] leading-relaxed text-[#80848e]">
+                  {t("common.welcome.inviteHintFirstJoin")}
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">

@@ -82,8 +82,11 @@ export const common: TranslationDict["common"] = {
     serverNameLabel: "Sunucu Adı",
     serverNamePlaceholder: "Sunucu adı",
     joinServerTitle: "Sunucuya Katıl",
-    inviteCodeLabel: "Davet kodu",
+    inviteCodeLabel: "Davet Bağlantısı veya Kodu",
     inviteCodePlaceholder: "KRD-4F8A",
+    inviteLinkPlaceholder: "kordon://sunucu/KRD-XXXX",
+    inviteHintFirstJoin:
+      "İlk kez katılıyorsan arkadaşının gönderdiği tam davet bağlantısını yapıştır. KRD-XXXX gibi kısa kodlar aynı sunucuya bağlıyken çalışır.",
     serverPinLabel: "Sunucu PIN",
     serverPinPlaceholder: "İsteğe bağlı",
     restoreBackup: "Yedekten geri yükle",

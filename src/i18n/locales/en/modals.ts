@@ -1,11 +1,16 @@
 export const modals = {
   serverSetup: {
     title: "Host Your Own Server",
-    description: "Runs on your Cloudflare account.",
+    description: "Set up your own free server in three quick steps.",
+    step1Title: "Create your free server",
     deployCloudflare: "Deploy to Cloudflare",
     deployHint:
-      "Pick your account in the browser, confirm deployment, and paste the server URL below.",
-    cliSummary: "Deploy via CLI",
+      "Opens Cloudflare in your browser. Log in or sign up for free and approve Deploy.",
+    step2Title: "Paste your server address",
+    step2Hint:
+      "When Cloudflare finishes, copy the {domain} address shown there and paste it below.",
+    step3Title: "Name your server and start",
+    cliSummary: "Command line setup",
     cliIntro:
       "Install Node.js, download Kordon's source code, and open a terminal in the project folder.",
     createAccountLink: "Create Cloudflare account",
@@ -17,7 +22,7 @@ export const modals = {
     copyInviteAction: "Copy Invite",
     copyInviteAfter: " in the server menu to share with friends.",
     saveAddressOnly: "Save address only",
-    createServer: "Create Server",
+    createServer: "Create Server & Start",
     testingConnection: "Testing connection…",
     testConnection: "Test Connection",
     errors: {

@@ -1,5 +1,5 @@
 import type { ChatMessage, ClientToServerMessage, PeerState, RoomMember, RoomSnapshot, SavedRoomRef, StreamConfig, UserProfile } from "../types/protocol";
-import { upsertSavedRoom } from "./storage";
+import { resolveClientSecretForServer, upsertSavedRoom } from "./storage";
 
 export function mergeChannelMessages(prev: ChatMessage[], incoming: ChatMessage[]): ChatMessage[] {
   const seen = new Set(prev.map((m) => m.id));
@@ -68,13 +68,26 @@ export function patchRoomAndSaved(
   return next;
 }
 
-export function helloIdentity(p: UserProfile) {
+export function helloIdentity(p: UserProfile, serverSecret?: string) {
+  const clientSecret = serverSecret ?? p.clientSecret;
   return {
     clientId: p.clientId,
-    ...(p.clientSecret ? { clientSecret: p.clientSecret } : {}),
+    ...(clientSecret ? { clientSecret } : {}),
     nickname: p.nickname, avatarColor: p.avatarColor,
     avatarUrl: p.avatarUrl, presenceStatus: p.presenceStatus ?? "online",
   };
+}
+
+export function buildHelloForServer(
+  profile: UserProfile,
+  serverUrl: string,
+  savedRooms: SavedRoomRef[],
+  onProfileChange: (next: UserProfile) => void
+) {
+  if (!serverUrl) return helloIdentity(profile);
+  const resolved = resolveClientSecretForServer(profile, serverUrl, savedRooms);
+  if (resolved.changed) onProfileChange(resolved.profile);
+  return helloIdentity(resolved.profile, resolved.clientSecret);
 }
 
 export function resumableWatcherIds(snapshot: RoomSnapshot, selfClientId: string, voiceChannelId: string | null): Set<string> {

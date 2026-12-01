@@ -3,11 +3,16 @@ import type { TranslationDict } from "../../types.ts";
 export const modals: TranslationDict["modals"] = {
   serverSetup: {
     title: "Kendi Sunucunu Kur",
-    description: "Sunucu senin Cloudflare hesabında çalışır.",
-    deployCloudflare: "Cloudflare'da Kur",
+    description: "Üç kısa adımda kendi ücretsiz sunucunu aç.",
+    step1Title: "Ücretsiz sunucunu oluştur",
+    deployCloudflare: "Cloudflare'e Tek Tıkla Kur",
     deployHint:
-      "Tarayıcıda hesabını seç, kurulumu onayla ve Cloudflare’ın verdiği adresi aşağıya yapıştır.",
-    cliSummary: "Komutla kur",
+      "Tarayıcıda Cloudflare açılır. Ücretsiz giriş yap veya hesap aç ve Deploy butonuna bas.",
+    step2Title: "Sunucu adresini yapıştır",
+    step2Hint:
+      "Cloudflare işlemi bitince ekranda çıkan {domain} adresini kopyalayıp aşağıya yapıştır.",
+    step3Title: "Sunucuna ad ver ve başla",
+    cliSummary: "Komut satırı kurulumu",
     cliIntro:
       "Node.js kur, Kordon kaynak kodunu indir ve proje klasöründe terminal aç.",
     createAccountLink: "Cloudflare hesabı aç",
@@ -17,9 +22,9 @@ export const modals: TranslationDict["modals"] = {
     serverNameLabel: "Sunucu adı",
     copyInviteBefore: "Odayı açtıktan sonra sunucu menüsünde ",
     copyInviteAction: "Daveti Kopyala",
-    copyInviteAfter: "’yı seç ve arkadaşlarına gönder.",
+    copyInviteAfter: " seçeneğine tıkla ve arkadaşlarına gönder.",
     saveAddressOnly: "Yalnızca adresi kaydet",
-    createServer: "Sunucu Oluştur",
+    createServer: "Sunucuyu Oluştur ve Başlat",
     testingConnection: "Bağlantı deneniyor…",
     testConnection: "Bağlantıyı Test Et",
     errors: {

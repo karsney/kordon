@@ -1442,25 +1442,32 @@ export function createKordonDevServer(options = {}) {
           break;
         }
         case "kick-peer": {
-          const callerRole = roleOf(room, peer.clientId);
-          if (callerRole === "member") return;
           const targetId = String(msg.targetPeerId || "");
-          if (!targetId || targetId === peer.clientId || roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
-          const target = findPeerSocket(joinedRoomId, targetId);
-          const pendingTarget = target ? null : clearPendingLeave(joinedRoomId, targetId);
+          if (!canModeratePeer(room, peer.clientId, targetId)) return;
+          const targets = Array.from(roomMap.entries()).filter(([, p]) => p.clientId === targetId);
+          const pendingTarget = clearPendingLeave(joinedRoomId, targetId);
+          const hadMember = Boolean(room.members?.some((m) => m.clientId === targetId));
+          const hadAdmin = Boolean(room.adminIds?.includes(targetId));
+          if (targets.length === 0 && !pendingTarget && !hadMember && !hadAdmin) return;
+
           // Kick anında oturum devamı geçersizleşir; bilinçli `join` etkilenmez.
           markKickedClient(joinedRoomId, targetId);
-          if (target && target[1].clientId !== peer.clientId) {
-            sendJson(target[0], {
-              type: "kicked",
-              code: "KICKED_BY_MODERATOR",
-              reason: "Yetkili tarafından çıkarıldın.",
-            });
-            target[0].end();
-            roomMap.delete(target[0]);
+          getSecretMap(joinedRoomId).delete(targetId);
+
+          if (targets.length > 0) {
+            for (const [targetSocket] of targets) {
+              roomMap.delete(targetSocket);
+              sendJson(targetSocket, {
+                type: "kicked",
+                roomId: room.roomId,
+                code: "KICKED_BY_MODERATOR",
+                reason: "Yetkili tarafından çıkarıldın.",
+              });
+              targetSocket.end();
+            }
             broadcastRoom(joinedRoomId, {
               type: "peer-left",
-              clientId: target[1].clientId,
+              clientId: targetId,
             });
           } else if (pendingTarget) {
             // Bekleme penceresindeki üye kick ile gerçekten ayrılmış sayılır.
@@ -1469,15 +1476,21 @@ export function createKordonDevServer(options = {}) {
               clientId: targetId,
             });
           }
-          const hadMember = Boolean(room.members?.some((m) => m.clientId === targetId));
-          const hadAdmin = Boolean(room.adminIds?.includes(targetId));
+
           if (hadMember) room.members = (room.members || []).filter((m) => m.clientId !== targetId);
           if (hadAdmin) room.adminIds = (room.adminIds || []).filter((id) => id !== targetId);
-          if (syncVoiceTimers(room, roomPeers(joinedRoomId))) {
+          const timersChanged = syncVoiceTimers(room, roomPeers(joinedRoomId));
+          if (hadMember || hadAdmin || timersChanged) {
             persist();
+          }
+          if (hadMember) {
+            broadcastRoom(joinedRoomId, {
+              type: "members-updated",
+              members: room.members,
+            });
+          }
+          if (timersChanged) {
             broadcastChannels(joinedRoomId);
-          } else if (hadMember || hadAdmin) {
-            persist();
           }
           break;
         }

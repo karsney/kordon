@@ -24,6 +24,8 @@ test("Cloudflare deployment points to the standalone Worker folder of the public
   const url = new URL(buildCloudflareDeployUrl("example-org/kordon"));
   assert.equal(url.origin, "https://deploy.workers.cloudflare.com");
   assert.equal(url.searchParams.get("url"), "https://github.com/example-org/kordon/tree/main/server-worker");
+  const fullRepoUrl = new URL(buildCloudflareDeployUrl("https://github.com/karsney/kordon"));
+  assert.equal(fullRepoUrl.searchParams.get("url"), "https://github.com/karsney/kordon/tree/main/server-worker");
   assert.equal(buildCloudflareDeployUrl(""), "");
   assert.equal(buildCloudflareDeployUrl("https://example.org/redirect"), "");
 });

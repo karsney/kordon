@@ -75,19 +75,20 @@ export function MemberListSidebar({
     const isSelf = peer.clientId === you?.clientId;
     const voiceName = channelNameOf(peer.channelId);
     const vol = peerVolumes[peer.clientId] ?? APP_CONFIG.audio.defaultPeerVolumePct;
+    const canKickMember = Boolean(you) && !isSelf && canModerate && roleRank(you!) > roleRank(peer);
 
     return (
       <UserProfilePopover
         key={peer.clientId}
         peer={peer}
         isSelf={isSelf}
-        isOwner={canModerate && !isSelf && (Boolean(you?.isOwner) || roleRank(peer) < 2)}
+        isOwner={canKickMember}
         voiceChannelName={offline ? null : voiceName}
         volumePct={vol}
         side="left"
         offline={offline}
         onChangeVolume={offline ? undefined : onChangePeerVolume}
-        onKickPeer={offline ? undefined : onKickPeer}
+        onKickPeer={canKickMember ? onKickPeer : undefined}
         onDisconnectVoice={offline ? undefined : onDisconnectVoice}
         onEditProfile={onOpenSettings}
       >

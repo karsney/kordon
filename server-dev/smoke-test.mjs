@@ -1230,6 +1230,170 @@ try {
     }
   }
 
+  // --- Offline member kick & secret/role cleanup ---
+  {
+    const kickDataFile = path.join(os.tmpdir(), `kordon-smoke-offline-kick-${Date.now()}.json`);
+    const kickServer = createKordonDevServer({ dataFile: kickDataFile });
+    await new Promise((res) => kickServer.listen(0, "127.0.0.1", res));
+    const kickAddr = kickServer.address();
+    const kickPort = typeof kickAddr === "object" && kickAddr ? kickAddr.port : 8787;
+    const kickUrl = `ws://127.0.0.1:${kickPort}/ws`;
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    try {
+      const owner = await connectClient(kickUrl);
+      owner.send({
+        type: "hello",
+        clientId: "kick-owner",
+        clientSecret: "kick-owner-secret",
+        nickname: "Sahip",
+        action: "create",
+        roomName: "Kick Oda",
+      });
+      const ownerSnap = await owner.nextOfType("room-snapshot");
+      const kickRoomId = ownerSnap.snapshot.roomId;
+      const kickInvite = ownerSnap.snapshot.inviteCode;
+
+      owner.send({ type: "room-update", pin: "2468" });
+      await owner.nextOfType("room-updated");
+
+      const admin = await connectClient(kickUrl);
+      admin.send({
+        type: "hello",
+        clientId: "kick-admin",
+        clientSecret: "kick-admin-secret",
+        nickname: "Yonetici",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      await admin.nextOfType("room-snapshot");
+      await owner.nextOfType("peer-joined");
+
+      owner.send({ type: "member-set-role", targetClientId: "kick-admin", role: "admin" });
+      await owner.nextOfType("members-updated");
+      await admin.nextOfType("members-updated");
+
+      const regular = await connectClient(kickUrl);
+      regular.send({
+        type: "hello",
+        clientId: "kick-regular",
+        clientSecret: "kick-regular-secret",
+        nickname: "Uye",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      await regular.nextOfType("room-snapshot");
+
+      const offlineUser = await connectClient(kickUrl);
+      offlineUser.send({
+        type: "hello",
+        clientId: "kick-offline",
+        clientSecret: "offline-secret-1",
+        nickname: "Cevrimdisi",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      await offlineUser.nextOfType("room-snapshot");
+      offlineUser.close();
+      await owner.nextOfType("peer-left");
+      await sleep(100);
+
+      owner.drain();
+      admin.drain();
+      regular.drain();
+
+      // Regular member cannot kick offline member.
+      regular.send({ type: "kick-peer", targetPeerId: "kick-offline" });
+      // Admin cannot kick owner or self.
+      admin.send({ type: "kick-peer", targetPeerId: "kick-owner" });
+      admin.send({ type: "kick-peer", targetPeerId: "kick-admin" });
+      await sleep(120);
+      assert.equal(owner.types().includes("members-updated"), false);
+      assert.equal(owner.types().includes("kicked"), false);
+
+      // Owner kicks offline member -> removed from room.members & members-updated broadcast.
+      owner.send({ type: "kick-peer", targetPeerId: "kick-offline" });
+      const afterKickOwner = await owner.nextOfType("members-updated");
+      const afterKickRegular = await regular.nextOfType("members-updated");
+      assert.equal(afterKickOwner.members.some((m) => m.clientId === "kick-offline"), false);
+      assert.equal(afterKickRegular.members.some((m) => m.clientId === "kick-offline"), false);
+
+      // Kicked offline member cannot auto-reconnect.
+      const offlineReconnect = await connectClient(kickUrl);
+      offlineReconnect.send({
+        type: "hello",
+        clientId: "kick-offline",
+        clientSecret: "offline-secret-1",
+        nickname: "Cevrimdisi",
+        action: "reconnect",
+        roomId: kickRoomId,
+        inviteCode: kickInvite,
+      });
+      const reconnectErr = await offlineReconnect.nextOfType("error");
+      assert.equal(reconnectErr.code, "KICKED");
+      offlineReconnect.close();
+
+      // Kicked offline member's memberSecrets entry was cleared: must pass room PIN and can bind a fresh secret.
+      const offlineNoPin = await connectClient(kickUrl);
+      offlineNoPin.send({
+        type: "hello",
+        clientId: "kick-offline",
+        clientSecret: "offline-secret-2",
+        nickname: "Cevrimdisi",
+        action: "join",
+        inviteCode: kickInvite,
+      });
+      const noPinErr = await offlineNoPin.nextOfType("error");
+      assert.equal(noPinErr.code, "PIN_REQUIRED");
+      offlineNoPin.close();
+
+      const offlineRejoin = await connectClient(kickUrl);
+      offlineRejoin.send({
+        type: "hello",
+        clientId: "kick-offline",
+        clientSecret: "offline-secret-2",
+        nickname: "Cevrimdisi",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      const rejoinSnap = await offlineRejoin.nextOfType("room-snapshot");
+      assert.equal(rejoinSnap.snapshot.roomId, kickRoomId);
+      offlineRejoin.close();
+
+      // Owner kicks offline admin -> removed from room.members and adminIds.
+      admin.close();
+      await owner.nextOfType("peer-left");
+      await sleep(100);
+      owner.drain();
+      owner.send({ type: "kick-peer", targetPeerId: "kick-admin" });
+      const afterAdminKick = await owner.nextOfType("members-updated");
+      assert.equal(afterAdminKick.members.some((m) => m.clientId === "kick-admin"), false);
+
+      const adminRejoin = await connectClient(kickUrl);
+      adminRejoin.send({
+        type: "hello",
+        clientId: "kick-admin",
+        clientSecret: "kick-admin-secret-2",
+        nickname: "Yonetici",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      const adminRejoinSnap = await adminRejoin.nextOfType("room-snapshot");
+      assert.equal(adminRejoinSnap.you.role, "member");
+      adminRejoin.close();
+
+      regular.close();
+      owner.close();
+    } finally {
+      kickServer.close();
+      if (fs.existsSync(kickDataFile)) fs.unlinkSync(kickDataFile);
+    }
+  }
+
   console.log("ALL SMOKE TESTS PASSED");
 } finally {
   server.close();

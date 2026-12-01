@@ -52,11 +52,15 @@ const {
   buildProfileBackup,
   getCurrentLocale,
   loadActiveRoomId,
+  loadPeerVolumes,
   loadProfile,
   loadSavedRooms,
   loadSettings,
   parseProfileBackup,
+  resetLocalProfile,
+  resolveClientSecretForServer,
   saveActiveRoomId,
+  savePeerVolume,
   saveProfile,
   saveSavedRooms,
   saveSettings,
@@ -348,4 +352,131 @@ test("loadProfile auto-generates and persists clientSecret for v1.0.0 stored pro
   assert.match(loaded.clientSecret, /^[0-9a-f]{64}$/);
   const reloaded = loadProfile();
   assert.equal(reloaded?.clientSecret, loaded.clientSecret);
+});
+
+test("resetLocalProfile clears profile and saved rooms while keeping settings", () => {
+  resetStorage();
+  saveProfile({
+    clientId: "reset-id",
+    clientSecret: "b".repeat(64),
+    nickname: "Ada",
+    avatarColor: "#b91c1c",
+  });
+  saveSavedRooms([
+    {
+      roomId: "room-reset",
+      name: "Room",
+      inviteCode: "KRD-1111",
+      serverUrl: "wss://server-a.invalid/ws",
+      lastJoinedAt: 1,
+    },
+  ]);
+  saveActiveRoomId("room-reset");
+  savePeerVolume("peer-1", 125);
+  saveSettings({ ...DEFAULT_SETTINGS, language: "tr" });
+
+  resetLocalProfile();
+
+  assert.equal(loadProfile(), null);
+  assert.deepEqual(loadSavedRooms(), []);
+  assert.equal(loadActiveRoomId(), null);
+  assert.deepEqual(loadPeerVolumes(), {});
+  assert.equal(loadSettings().language, "tr");
+});
+
+test("resolveClientSecretForServer preserves saved-host secret and isolates distinct hosts", () => {
+  resetStorage();
+  const baseSecret = "c".repeat(64);
+  const initialProfile = {
+    clientId: "cid-1",
+    clientSecret: baseSecret,
+    nickname: "Ada",
+    avatarColor: "#b91c1c",
+  };
+  const savedRooms = [
+    {
+      roomId: "room-1",
+      name: "Karam",
+      inviteCode: "KRD-1001",
+      serverUrl: "wss://karam.example.invalid/ws",
+      lastJoinedAt: 1,
+    },
+  ];
+  saveProfile(initialProfile);
+  saveSavedRooms(savedRooms);
+
+  const sameHost = resolveClientSecretForServer(
+    initialProfile,
+    "https://karam.example.invalid",
+    savedRooms
+  );
+  assert.equal(sameHost.changed, true);
+  assert.equal(sameHost.clientSecret, baseSecret);
+  assert.equal(sameHost.profile.serverSecrets?.["karam.example.invalid"], baseSecret);
+
+  const secondCall = resolveClientSecretForServer(
+    sameHost.profile,
+    "wss://karam.example.invalid/ws",
+    savedRooms
+  );
+  assert.equal(secondCall.changed, false);
+  assert.equal(secondCall.clientSecret, baseSecret);
+
+  const newHost = resolveClientSecretForServer(
+    sameHost.profile,
+    "wss://friend.example.invalid/ws",
+    savedRooms
+  );
+  assert.equal(newHost.changed, true);
+  assert.match(newHost.clientSecret, /^[0-9a-f]{64}$/);
+  assert.notEqual(newHost.clientSecret, baseSecret);
+  assert.equal(newHost.profile.serverSecrets?.["karam.example.invalid"], baseSecret);
+  assert.equal(newHost.profile.serverSecrets?.["friend.example.invalid"], newHost.clientSecret);
+  assert.deepEqual(loadProfile()?.serverSecrets, newHost.profile.serverSecrets);
+});
+
+test("serverSecrets roundtrips cleanly in .kordon backups and rejects invalid entries", () => {
+  resetStorage();
+  const profile = {
+    clientId: "cid-secrets",
+    clientSecret: "d".repeat(64),
+    serverSecrets: {
+      "alpha.example.invalid": "e".repeat(64),
+      "beta.example.invalid": "f".repeat(64),
+    },
+    nickname: "Ada",
+    avatarColor: "#23a55a",
+  };
+  saveProfile(profile);
+  saveSavedRooms([]);
+  saveSettings({ ...DEFAULT_SETTINGS, language: "en" });
+
+  const built = buildProfileBackup();
+  assert.ok(built);
+  const serialized = JSON.stringify(built);
+  resetStorage();
+
+  const parsed = parseProfileBackup(serialized);
+  assert.equal(parsed.ok, true);
+  assert.deepEqual(parsed.backup.profile.serverSecrets, profile.serverSecrets);
+
+  const applied = applyProfileBackup(parsed.backup);
+  assert.deepEqual(applied.profile.serverSecrets, profile.serverSecrets);
+  assert.deepEqual(loadProfile()?.serverSecrets, profile.serverSecrets);
+
+  const invalid = JSON.stringify({
+    format: "kordon-profile",
+    version: 1,
+    profile: {
+      clientId: "cid-bad",
+      nickname: "Ada",
+      serverSecrets: { "alpha.example.invalid": 123 },
+    },
+    savedRooms: [],
+    settings: {},
+  });
+  assert.deepEqual(parseProfileBackup(invalid), {
+    ok: false,
+    error: "INVALID_PROFILE",
+  });
 });

@@ -10,9 +10,10 @@ export const APP_CONFIG = {
   server: {
     defaultUrl: import.meta.env.VITE_KORDON_SERVER_URL || "",
     exampleHost: "my-kordon-server.user.workers.dev",
+    workersDevHost: "*.workers.dev",
     exampleWsUrl: "wss://my-kordon-server.workers.dev/ws",
     cloudflareDashUrl: "https://dash.cloudflare.com/sign-up",
-    cloudflareRepository: import.meta.env.VITE_KORDON_PUBLIC_REPOSITORY || "",
+    cloudflareRepository: import.meta.env.VITE_KORDON_PUBLIC_REPOSITORY || pkg.homepage || "",
     wranglerDocsUrl: "https://developers.cloudflare.com/workers/wrangler/",
     legacyLocalHosts: ["127.0.0.1", "localhost"] as readonly string[],
     iceFetchTimeoutMs: 3500,

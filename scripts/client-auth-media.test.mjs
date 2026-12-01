@@ -75,7 +75,7 @@ test("buildSignalingWsUrl appends hibernation routing query params", () => {
   );
 });
 
-test("helloIdentity includes optional clientSecret when present", () => {
+test("helloIdentity includes optional clientSecret when present and prefers scoped serverSecret", () => {
   const withSecret = helloIdentity({
     clientId: "c1",
     clientSecret: "sec-123",
@@ -83,6 +83,17 @@ test("helloIdentity includes optional clientSecret when present", () => {
     avatarColor: "#b91c1c",
   });
   assert.equal(withSecret.clientSecret, "sec-123");
+
+  const withScopedSecret = helloIdentity(
+    {
+      clientId: "c1",
+      clientSecret: "sec-123",
+      nickname: "Ada",
+      avatarColor: "#b91c1c",
+    },
+    "sec-scoped-456"
+  );
+  assert.equal(withScopedSecret.clientSecret, "sec-scoped-456");
 
   const withoutSecret = helloIdentity({
     clientId: "c2",

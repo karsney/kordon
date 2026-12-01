@@ -87,24 +87,127 @@ export function ServerSetupGuideModal({
           <DialogDescription>{t("modals.serverSetup.description")}</DialogDescription>
         </DialogHeader>
 
-        <div className="flex flex-col gap-3.5 text-xs text-[#b5bac1]">
+        <form onSubmit={handleSubmit} className="flex flex-col gap-3 text-xs text-[#b5bac1]">
           {cloudflareDeployUrl && (
-            <div className="space-y-2 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
+            <div className="space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-kordon-red text-[11px] font-bold text-white">
+                  1
+                </span>
+                <span className="text-sm font-semibold text-[#f2f3f5]">
+                  {t("modals.serverSetup.step1Title")}
+                </span>
+              </div>
+              <p className="leading-relaxed">{t("modals.serverSetup.deployHint")}</p>
               <button
                 type="button"
                 onClick={() => onOpenExternalUrl(cloudflareDeployUrl)}
-                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white hover:bg-[#a51919] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
+                className="flex h-10 w-full items-center justify-center gap-2 rounded-md bg-kordon-red px-3 text-sm font-semibold text-white transition-colors hover:bg-[#a51919] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-300"
               >
                 {t("modals.serverSetup.deployCloudflare")} <ExternalLink aria-hidden="true" className="h-4 w-4" />
               </button>
-              <p className="leading-relaxed">{t("modals.serverSetup.deployHint")}</p>
             </div>
           )}
-          <details className="rounded-lg border border-[#2c2e33] bg-[#18191c] p-3">
-            <summary className="cursor-pointer font-medium text-[#d7d8dd] hover:text-white">
+
+          <div className="space-y-2.5 rounded-lg border border-[#2c2e33] bg-[#18191c] p-3.5">
+            <div className="flex items-center gap-2">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#2b2d31] text-[11px] font-bold text-[#f2f3f5]">
+                2
+              </span>
+              <label htmlFor="setup-server-address" className="text-sm font-semibold text-[#f2f3f5]">
+                {t("modals.serverSetup.step2Title")}
+              </label>
+            </div>
+            <p className="leading-relaxed">
+              {t("modals.serverSetup.step2Hint", { domain: APP_CONFIG.server.workersDevHost })}
+            </p>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <input
+                type="text"
+                id="setup-server-address"
+                value={rawUrl}
+                onChange={(e) => {
+                  checking.current?.abort();
+                  setRawUrl(e.target.value);
+                  setState("idle");
+                }}
+                aria-invalid={Boolean(error)}
+                aria-describedby={error ? "setup-server-error" : undefined}
+                placeholder={APP_CONFIG.server.exampleHost}
+                autoFocus={!cloudflareDeployUrl}
+                className="h-10 min-w-0 flex-1 rounded-md border border-[#2c2e33] bg-[#111214] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
+              />
+              {!verifiedUrl && (
+                <button
+                  type="submit"
+                  disabled={state === "checking"}
+                  className="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f4f4f6] transition-colors hover:bg-[#35373e] disabled:opacity-50"
+                >
+                  {state === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
+                  {state === "checking" ? t("modals.serverSetup.testingConnection") : t("modals.serverSetup.testConnection")}
+                </button>
+              )}
+            </div>
+            {error && <p id="setup-server-error" role="alert" className="text-xs text-red-300">{error}</p>}
+            {verifiedUrl && (
+              <p role="status" className="flex items-center gap-1.5 font-medium text-kordon-green">
+                <CircleCheck aria-hidden="true" className="h-4 w-4" />
+                {t("modals.serverSetup.verifiedStatus")}
+              </p>
+            )}
+          </div>
+
+          {verifiedUrl && (
+            <div className="kordon-setup-entrance space-y-2.5 rounded-lg border border-kordon-green/40 bg-[#18191c] p-3.5">
+              <div className="flex items-center gap-2">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-kordon-green text-[11px] font-bold text-[#111214]">
+                  3
+                </span>
+                <label htmlFor="setup-server-name" className="text-sm font-semibold text-[#f2f3f5]">
+                  {t("modals.serverSetup.step3Title")}
+                </label>
+              </div>
+              <input
+                id="setup-server-name"
+                value={roomName}
+                onChange={(e) => setRoomName(e.target.value)}
+                placeholder={t("common.welcome.serverNamePlaceholder")}
+                maxLength={32}
+                autoFocus
+                className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#111214] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
+              />
+              <p className="leading-relaxed">
+                {t("modals.serverSetup.copyInviteBefore")}
+                <strong>{t("modals.serverSetup.copyInviteAction")}</strong>
+                {t("modals.serverSetup.copyInviteAfter")}
+              </p>
+              <div className="flex flex-wrap justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onSaveServerUrl(verifiedUrl);
+                    onClose();
+                  }}
+                  className="h-9 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
+                >
+                  {t("modals.serverSetup.saveAddressOnly")}
+                </button>
+                <button
+                  type="submit"
+                  disabled={!roomName.trim()}
+                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50"
+                >
+                  {t("modals.serverSetup.createServer")}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <details className="rounded-lg border border-[#2c2e33]/70 bg-[#18191c]/70 px-3 py-2 text-[11px] text-[#949ba4]">
+            <summary className="cursor-pointer font-medium text-[#b5bac1] hover:text-white">
               {t("modals.serverSetup.cliSummary")}
             </summary>
-            <div className="mt-3 space-y-2">
+            <div className="mt-2.5 space-y-2">
               <p className="leading-relaxed">{t("modals.serverSetup.cliIntro")}</p>
               <pre className="select-text overflow-x-auto rounded bg-[#0e0f12] px-3 py-2 text-[#e5e7eb]"><code>{
                 "cd server-worker\nnpm ci\nnpx wrangler login\nnpx wrangler deploy"
@@ -127,84 +230,7 @@ export function ServerSetupGuideModal({
               </div>
             </div>
           </details>
-
-          <form onSubmit={handleSubmit} className="flex flex-col gap-3 pt-1">
-            <div>
-              <label htmlFor="setup-server-address" className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-[#b5bac1]">
-                {t("modals.serverSetup.serverAddressLabel")}
-              </label>
-              <input
-                type="text"
-                id="setup-server-address"
-                value={rawUrl}
-                onChange={(e) => {
-                  checking.current?.abort();
-                  setRawUrl(e.target.value);
-                  setState("idle");
-                }}
-                aria-invalid={Boolean(error)}
-                aria-describedby={error ? "setup-server-error" : undefined}
-                placeholder={APP_CONFIG.server.exampleHost}
-                autoFocus={!cloudflareDeployUrl}
-                className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 font-mono text-xs text-[#f2f3f5] outline-none focus:border-kordon-red"
-              />
-              {error && <p id="setup-server-error" role="alert" className="mt-1 text-xs text-red-300">{error}</p>}
-            </div>
-
-            {verifiedUrl && (
-              <div className="kordon-setup-entrance space-y-2.5">
-                <p role="status" className="flex items-center gap-1.5 font-medium text-kordon-green">
-                  <CircleCheck aria-hidden="true" className="h-4 w-4" />
-                  {t("modals.serverSetup.verifiedStatus")}
-                </p>
-                <label htmlFor="setup-server-name" className="block font-semibold text-[#b5bac1]">
-                  {t("modals.serverSetup.serverNameLabel")}
-                </label>
-                <input
-                  id="setup-server-name"
-                  value={roomName}
-                  onChange={(e) => setRoomName(e.target.value)}
-                  maxLength={32}
-                  className="h-10 w-full rounded-md border border-[#2c2e33] bg-[#18191c] px-3 text-sm text-[#f2f3f5] outline-none focus:border-kordon-red"
-                />
-                <p>
-                  {t("modals.serverSetup.copyInviteBefore")}
-                  <strong>{t("modals.serverSetup.copyInviteAction")}</strong>
-                  {t("modals.serverSetup.copyInviteAfter")}
-                </p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap justify-end gap-2 pt-1">
-              {verifiedUrl && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSaveServerUrl(verifiedUrl);
-                    onClose();
-                  }}
-                  className="h-9 rounded-md px-3 text-xs font-medium text-[#b5bac1] hover:bg-[#232428] hover:text-white"
-                >
-                  {t("modals.serverSetup.saveAddressOnly")}
-                </button>
-              )}
-              <button
-                type="submit"
-                disabled={state === "checking" || Boolean(verifiedUrl && !roomName.trim())}
-                className={`inline-flex h-9 items-center gap-1.5 rounded-md px-4 text-xs font-semibold hover:ring-1 hover:ring-inset hover:ring-white/25 disabled:opacity-50 ${
-                  cloudflareDeployUrl && !verifiedUrl ? "bg-[#303139] text-[#f4f4f6]" : "bg-kordon-red text-white"
-                }`}
-              >
-                {state === "checking" && <LoaderCircle aria-hidden="true" className="h-3.5 w-3.5 motion-safe:animate-spin" />}
-                {verifiedUrl
-                  ? t("modals.serverSetup.createServer")
-                  : state === "checking"
-                    ? t("modals.serverSetup.testingConnection")
-                    : t("modals.serverSetup.testConnection")}
-              </button>
-            </div>
-          </form>
-        </div>
+        </form>
       </DialogContent>
     </Dialog>
   );

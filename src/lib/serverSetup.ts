@@ -1,11 +1,16 @@
 import { normalizeServerUrl } from "./inviteCode";
 
 export function buildCloudflareDeployUrl(repository: string) {
-  if (!/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repository) || /\/\.{1,2}$/.test(repository)) {
+  const repo = repository
+    .trim()
+    .replace(/^https?:\/\/github\.com\//i, "")
+    .replace(/\.git$/i, "")
+    .replace(/\/+$/, "");
+  if (!/^[a-z\d][a-z\d-]*\/[a-z\d_.-]+$/i.test(repo) || /\/\.{1,2}$/.test(repo)) {
     return "";
   }
   const url = new URL("https://deploy.workers.cloudflare.com/");
-  url.searchParams.set("url", `https://github.com/${repository}/tree/main/server-worker`);
+  url.searchParams.set("url", `https://github.com/${repo}/tree/main/server-worker`);
   return url.href;
 }
 
@@ -48,7 +53,7 @@ export function probeSetupServer(
     socket.onopen = () => {
       opened = true;
       // A hello without a room or invite returns ROOM_NOT_FOUND before any room is created.
-      socket.send(JSON.stringify({ type: "hello" }));
+      socket.send(JSON.stringify({ type: "hello", clientId: "kordon-setup-probe", action: "join" }));
     };
     socket.onmessage = ({ data }) => {
       try {

@@ -151,6 +151,7 @@ export default function App() {
               onCreateRoom={session.createRoom}
               onJoinByCode={session.joinByCode}
               onOpenServerGuide={() => setServerGuideOpen(true)}
+              onOpenSettings={() => setSettingsOpen(true)}
             />
 
             {session.serverUnreachable ? (
@@ -469,6 +470,10 @@ export default function App() {
           onCheckUpdates={handleCheckUpdates}
           onRestoreBackup={(backup) => {
             session.restoreBackup(backup);
+            setSettingsOpen(false);
+          }}
+          onResetProfile={() => {
+            session.resetProfile();
             setSettingsOpen(false);
           }}
           onClose={() => setSettingsOpen(false)}

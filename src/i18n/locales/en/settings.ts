@@ -34,6 +34,13 @@ export const settings = {
       INVALID_SETTINGS: "Backup file contains invalid settings.",
       READ_FAILED: "Could not read the selected backup file.",
     },
+    resetTitle: "Reset Profile / Start Fresh",
+    resetDesc:
+      "Removes your local profile, session keys, and saved server list from this device so you can start fresh or restore a backup.",
+    resetAction: "Reset Profile",
+    resetWarning:
+      "This clears your local identity and server list on this device. Export a backup first if you want to keep your current account.",
+    resetConfirmAction: "Confirm Reset",
   },
   voice: {
     microphoneLabel: "Microphone",

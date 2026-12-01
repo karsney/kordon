@@ -80,8 +80,11 @@ export const common = {
     serverNameLabel: "Server Name",
     serverNamePlaceholder: "Server name",
     joinServerTitle: "Join Server",
-    inviteCodeLabel: "Invite code",
+    inviteCodeLabel: "Invite Link or Code",
     inviteCodePlaceholder: "KRD-4F8A",
+    inviteLinkPlaceholder: "kordon://server/KRD-XXXX",
+    inviteHintFirstJoin:
+      "First time joining? Paste the full invite link from your friend. Short codes like KRD-XXXX work after connecting to their server.",
     serverPinLabel: "Server PIN",
     serverPinPlaceholder: "Optional",
     restoreBackup: "Restore from backup",
