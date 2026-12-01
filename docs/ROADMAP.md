@@ -2,7 +2,7 @@
 
 ## Faz 0 — İlk Çalışan Sürüm (Tamamlandı ✅)
 - [x] Tauri v2 + NSIS `Setup.exe` (3.72 MB) ve `.msi` kurulum paketleri
-- [x] Cloudflare Workers + Durable Objects + Ücretsiz TURN canlı yayını (`wss://kordon-worker.traniti57.workers.dev/ws`)
+- [x] Cloudflare Workers + Durable Objects + Ücretsiz TURN canlı yayını (`wss://your-kordon-worker.workers.dev/ws`)
 - [x] Discord Onyx/Ash arayüzü (`Tailwind v4 + Radix UI`), çerçevesiz pencere, metin + ses kanalları
 - [x] CS2 güvenli Mouse 4/5 & klavye global kısayolları + Single-Instance Sistem Tepsisi
 - [x] Uygulama içi Discord tarzı ekran/uygulama seçici (sıfır izleyici uyku moduyla)

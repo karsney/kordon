@@ -1,0 +1,20 @@
+name: Feature or Translation Request
+description: Suggest a new feature, improvement, or language translation
+title: "[Request]: "
+labels:
+  - enhancement
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Describe the feature, improvement, or translation change you would like to see.
+    validations:
+      required: true
+  - type: textarea
+    id: use_case
+    attributes:
+      label: Use case
+      description: Explain the scenario and how this helps you or your group.
+    validations:
+      required: true

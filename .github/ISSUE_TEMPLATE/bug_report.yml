@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug, audio/video issue, or crash in Kordon
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: input
+    id: kordon_version
+    attributes:
+      label: Kordon version
+      description: Found in Settings or the installer filename.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: windows_version
+    attributes:
+      label: Windows version
+      placeholder: "Windows 11 24H2"
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened
+      description: Describe what went wrong and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps_to_reproduce
+    attributes:
+      label: Steps to reproduce
+      description: List the exact steps to trigger this issue.
+      placeholder: |
+        1. Open Kordon
+        2. Join a voice channel
+        3. Trigger the behavior
+    validations:
+      required: true

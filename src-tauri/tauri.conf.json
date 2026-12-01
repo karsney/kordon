@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Kordon",
-  "version": "0.15.2",
+  "version": "1.0.0",
   "identifier": "app.kordon.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -53,7 +53,7 @@
       },
       "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDREMERENjlDOUIxRTQ3NkYKUldSdlJ4NmJuTllOVGQ2QStKbDVWZGJsSDFrRXZkN0JDUG54NXNSejFpWlBiSmFDdlRvNU51bmcK",
       "endpoints": [
-        "https://kordon-worker.traniti57.workers.dev/updates/latest.json"
+        "https://github.com/karsney/kordon/releases/latest/download/latest.json"
       ]
     }
   }

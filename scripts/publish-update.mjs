@@ -4,6 +4,14 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
+const baseUrl = (process.env.KORDON_UPDATE_BASE_URL || "").trim().replace(/\/+$/, "");
+if (!baseUrl) {
+  console.error(
+    "Missing KORDON_UPDATE_BASE_URL. Set it to your update base URL, for example https://your-kordon-worker.workers.dev/updates or https://github.com/karsney/kordon/releases/latest/download.",
+  );
+  process.exit(1);
+}
+
 const pkg = JSON.parse(fs.readFileSync(path.join(rootDir, "package.json"), "utf8"));
 const version = pkg.version;
 
@@ -37,7 +45,7 @@ const manifest = {
   platforms: {
     "windows-x86_64": {
       signature,
-      url: `https://kordon-worker.traniti57.workers.dev/updates/${exeName}`,
+      url: `${baseUrl}/${exeName}`,
     },
   },
 };

@@ -10,8 +10,9 @@ import { recordDemo } from "./record.mjs";
 const source = fileURLToPath(new URL(".", import.meta.url));
 const gifOutputDir = fileURLToPath(new URL("../../docs/media/", import.meta.url));
 const mp4OutputDir = resolve(
-  process.env.KORDON_DEMO_MP4_DIR ||
-    "C:/Users/ibrah/.gemini/antigravity/brain/74921b5d-0234-43f4-9195-4ba3eb6de59e/demo_videos",
+  process.env.KORDON_DEMO_OUT ||
+    process.env.KORDON_DEMO_MP4_DIR ||
+    join(tmpdir(), "kordon-demo-videos"),
 );
 const toolDirectory = resolve(process.env.KORDON_DEMO_TOOLS || join(tmpdir(), "kordon-demo-tools"));
 const requireTool = createRequire(join(toolDirectory, "package.json"));
