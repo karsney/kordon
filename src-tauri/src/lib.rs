@@ -3,6 +3,9 @@ mod autostart;
 mod capture;
 mod capture_nv12;
 mod cs2_gsi;
+#[cfg(target_os = "windows")]
+#[allow(dead_code)]
+mod d3d11_ring;
 #[cfg(windows)]
 #[allow(dead_code)]
 mod d3d11_video;
@@ -22,6 +25,8 @@ mod video_encoder;
 pub mod webview_setup;
 #[cfg(target_os = "windows")]
 mod wgc_capture;
+#[cfg(target_os = "windows")]
+mod wgc_gpu_mailbox;
 
 use audio_capture::{
     create_shared_audio_capture, set_audio_capture_paused, start_native_audio_capture,

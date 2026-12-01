@@ -7,21 +7,22 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11DeviceContext, ID3D11Resource, ID3D11Texture2D, ID3D11VideoContext,
     ID3D11VideoContext1, ID3D11VideoDevice, ID3D11VideoProcessor, ID3D11VideoProcessorEnumerator,
     ID3D11VideoProcessorEnumerator1, ID3D11VideoProcessorInputView,
-    ID3D11VideoProcessorOutputView, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
-    D3D11_TEX2D_VPIV, D3D11_TEX2D_VPOV, D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT,
-    D3D11_VIDEO_COLOR, D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA,
-    D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE, D3D11_VIDEO_PROCESSOR_CONTENT_DESC,
-    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC, D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0,
-    D3D11_VIDEO_PROCESSOR_STREAM, D3D11_VIDEO_USAGE_PLAYBACK_NORMAL, D3D11_VPIV_DIMENSION_TEXTURE2D,
-    D3D11_VPOV_DIMENSION_TEXTURE2D,
+    ID3D11VideoProcessorOutputView, D3D11_TEX2D_VPIV, D3D11_TEXTURE2D_DESC, D3D11_VIDEO_COLOR,
+    D3D11_VIDEO_COLOR_0, D3D11_VIDEO_COLOR_RGBA, D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC,
+    D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC_0, D3D11_VIDEO_PROCESSOR_STREAM,
+    D3D11_VPIV_DIMENSION_TEXTURE2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709,
     DXGI_COLOR_SPACE_YCBCR_STUDIO_G22_LEFT_P709, DXGI_FORMAT, DXGI_FORMAT_NV12,
-    DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_RATIONAL, DXGI_SAMPLE_DESC,
+    DXGI_FORMAT_R16G16B16A16_FLOAT,
 };
 use windows_core::Interface;
+
+use crate::d3d11_ring::{
+    create_nv12_ring, create_processor_pair, enable_multithread_protection,
+    rebuild_ring_output_views,
+};
 
 /// Rounds `dim` down to an even positive pixel count (`>= 2`) required by NV12 4:2:0 subsampling.
 #[inline]
@@ -58,16 +59,16 @@ struct CachedInputView {
     view: ID3D11VideoProcessorInputView,
 }
 
-/// Reusable GPU VideoProcessor converting BGRA8/RGBA16F capture textures into a single NV12 texture.
+/// Reusable GPU VideoProcessor converting BGRA8/RGBA16F textures into a 2-slot NV12 VRAM ring.
 pub struct D3D11Nv12Converter {
     device: ID3D11Device,
-    _context: ID3D11DeviceContext,
+    context: ID3D11DeviceContext,
     video_device: ID3D11VideoDevice,
     video_context: ID3D11VideoContext,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
-    nv12_tex: ID3D11Texture2D,
-    output_view: ID3D11VideoProcessorOutputView,
+    nv12_textures: [ID3D11Texture2D; 2],
+    output_views: [ID3D11VideoProcessorOutputView; 2],
     cached_input: Option<CachedInputView>,
     last_src_format: Option<DXGI_FORMAT>,
     src_w: u32,
@@ -77,7 +78,7 @@ pub struct D3D11Nv12Converter {
 }
 
 impl D3D11Nv12Converter {
-    /// Creates a GPU color-space/scale converter targeting an even-aligned `NV12` texture.
+    /// Creates a GPU color-space/scale converter targeting an even-aligned 2-slot `NV12` ring.
     pub fn new(
         device: ID3D11Device,
         src_w: u32,
@@ -93,6 +94,7 @@ impl D3D11Nv12Converter {
 
         let dst_w = round_even_dim(dst_w);
         let dst_h = round_even_dim(dst_h);
+        enable_multithread_protection(&device);
 
         let context = unsafe { device.GetImmediateContext() }
             .map_err(|e| format!("GetImmediateContext failed: {e}"))?;
@@ -105,18 +107,18 @@ impl D3D11Nv12Converter {
 
         let (enumerator, processor) =
             create_processor_pair(&video_device, src_w, src_h, dst_w, dst_h)?;
-        let nv12_tex = create_nv12_texture(&device, dst_w, dst_h)?;
-        let output_view = create_output_view(&video_device, &enumerator, &nv12_tex)?;
+        let (nv12_textures, output_views) =
+            create_nv12_ring(&device, &video_device, &enumerator, dst_w, dst_h)?;
 
         Ok(Self {
             device,
-            _context: context,
+            context,
             video_device,
             video_context,
             enumerator,
             processor,
-            nv12_tex,
-            output_view,
+            nv12_textures,
+            output_views,
             cached_input: None,
             last_src_format: None,
             src_w,
@@ -134,13 +136,39 @@ impl D3D11Nv12Converter {
         (self.dst_w, self.dst_h)
     }
 
-    /// Converts and aspect-fits `src_tex` into the reusable GPU `NV12` texture without CPU copies.
+    /// Converts and aspect-fits `src_tex` into ring slot `0` without CPU copies.
     pub fn convert_bgra_to_nv12(
         &mut self,
         src_tex: &ID3D11Texture2D,
         src_w: u32,
         src_h: u32,
     ) -> Result<&ID3D11Texture2D, String> {
+        self.blt_into_slot(0, src_tex, src_w, src_h)?;
+        Ok(&self.nv12_textures[0])
+    }
+
+    /// Converts `src_tex` on GPU into `slot` (`0` or `1`) and returns a zero-copy COM handle.
+    pub fn convert_bgra_to_nv12_slot(
+        &mut self,
+        slot: usize,
+        src_tex: &ID3D11Texture2D,
+        src_w: u32,
+        src_h: u32,
+    ) -> Result<ID3D11Texture2D, String> {
+        self.blt_into_slot(slot, src_tex, src_w, src_h)?;
+        Ok(self.nv12_textures[slot].clone())
+    }
+
+    fn blt_into_slot(
+        &mut self,
+        slot: usize,
+        src_tex: &ID3D11Texture2D,
+        src_w: u32,
+        src_h: u32,
+    ) -> Result<(), String> {
+        if slot >= self.nv12_textures.len() {
+            return Err(format!("Invalid NV12 ring slot index: {slot}"));
+        }
         if src_w == 0 || src_h == 0 {
             return Err(format!("Invalid source texture dimensions: {src_w}x{src_h}"));
         }
@@ -204,20 +232,22 @@ impl D3D11Nv12Converter {
             };
 
             self.video_context
-                .VideoProcessorBlt(&self.processor, &self.output_view, 0, &[stream])
+                .VideoProcessorBlt(&self.processor, &self.output_views[slot], 0, &[stream])
                 .map_err(|e| format!("VideoProcessorBlt failed: {e}"))?;
+            self.context.Flush();
         }
 
-        Ok(&self.nv12_tex)
+        Ok(())
     }
 
     fn reconfigure_source(&mut self, src_w: u32, src_h: u32) -> Result<(), String> {
         let (enumerator, processor) =
             create_processor_pair(&self.video_device, src_w, src_h, self.dst_w, self.dst_h)?;
-        let output_view = create_output_view(&self.video_device, &enumerator, &self.nv12_tex)?;
+        let output_views =
+            rebuild_ring_output_views(&self.video_device, &enumerator, &self.nv12_textures)?;
         self.enumerator = enumerator;
         self.processor = processor;
-        self.output_view = output_view;
+        self.output_views = output_views;
         self.cached_input = None;
         self.last_src_format = None;
         self.src_w = src_w;
@@ -306,82 +336,6 @@ impl D3D11Nv12Converter {
     }
 }
 
-fn create_nv12_texture(
-    device: &ID3D11Device,
-    width: u32,
-    height: u32,
-) -> Result<ID3D11Texture2D, String> {
-    let desc = D3D11_TEXTURE2D_DESC {
-        Width: width,
-        Height: height,
-        MipLevels: 1,
-        ArraySize: 1,
-        Format: DXGI_FORMAT_NV12,
-        SampleDesc: DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Usage: D3D11_USAGE_DEFAULT,
-        BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
-        CPUAccessFlags: 0,
-        MiscFlags: 0,
-    };
-    let mut tex: Option<ID3D11Texture2D> = None;
-    unsafe { device.CreateTexture2D(&desc, None, Some(&mut tex)) }
-        .map_err(|e| format!("CreateTexture2D (NV12 {width}x{height}) failed: {e}"))?;
-    tex.ok_or_else(|| "CreateTexture2D returned null NV12 texture".to_string())
-}
-
-fn create_processor_pair(
-    video_device: &ID3D11VideoDevice,
-    src_w: u32,
-    src_h: u32,
-    dst_w: u32,
-    dst_h: u32,
-) -> Result<(ID3D11VideoProcessorEnumerator, ID3D11VideoProcessor), String> {
-    let content_desc = D3D11_VIDEO_PROCESSOR_CONTENT_DESC {
-        InputFrameFormat: D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE,
-        InputFrameRate: DXGI_RATIONAL {
-            Numerator: 60,
-            Denominator: 1,
-        },
-        InputWidth: src_w,
-        InputHeight: src_h,
-        OutputFrameRate: DXGI_RATIONAL {
-            Numerator: 60,
-            Denominator: 1,
-        },
-        OutputWidth: dst_w,
-        OutputHeight: dst_h,
-        Usage: D3D11_VIDEO_USAGE_PLAYBACK_NORMAL,
-    };
-    let enumerator = unsafe { video_device.CreateVideoProcessorEnumerator(&content_desc) }
-        .map_err(|e| format!("CreateVideoProcessorEnumerator failed: {e}"))?;
-    let processor = unsafe { video_device.CreateVideoProcessor(&enumerator, 0) }
-        .map_err(|e| format!("CreateVideoProcessor failed: {e}"))?;
-    Ok((enumerator, processor))
-}
-
-fn create_output_view(
-    video_device: &ID3D11VideoDevice,
-    enumerator: &ID3D11VideoProcessorEnumerator,
-    nv12_tex: &ID3D11Texture2D,
-) -> Result<ID3D11VideoProcessorOutputView, String> {
-    let res: ID3D11Resource = nv12_tex
-        .cast()
-        .map_err(|e| format!("NV12 texture lacks ID3D11Resource: {e}"))?;
-    let desc = D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC {
-        ViewDimension: D3D11_VPOV_DIMENSION_TEXTURE2D,
-        Anonymous: D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC_0 {
-            Texture2D: D3D11_TEX2D_VPOV { MipSlice: 0 },
-        },
-    };
-    let mut view: Option<ID3D11VideoProcessorOutputView> = None;
-    unsafe { video_device.CreateVideoProcessorOutputView(&res, enumerator, &desc, Some(&mut view)) }
-        .map_err(|e| format!("CreateVideoProcessorOutputView failed: {e}"))?;
-    view.ok_or_else(|| "CreateVideoProcessorOutputView returned null".to_string())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -389,12 +343,14 @@ mod tests {
     use windows::Win32::Graphics::Direct3D::{
         D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP, D3D_FEATURE_LEVEL_11_0,
     };
+    use windows::Win32::Graphics::Direct3D10::ID3D10Multithread;
     use windows::Win32::Graphics::Direct3D11::{
-        D3D11CreateDevice, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT,
-        D3D11_SDK_VERSION,
+        D3D11CreateDevice, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+        D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_CREATE_DEVICE_VIDEO_SUPPORT, D3D11_SDK_VERSION,
+        D3D11_USAGE_DEFAULT,
     };
     use windows::Win32::Graphics::Dxgi::Common::{
-        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM,
+        DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_SAMPLE_DESC,
     };
 
     fn create_test_video_device() -> Option<ID3D11Device> {
@@ -539,5 +495,39 @@ mod tests {
                 assert!(!err.is_empty());
             }
         }
+    }
+
+    #[test]
+    fn gpu_converter_two_slot_ring_blts_distinct_nv12_textures() {
+        let Some(device) = create_test_video_device() else {
+            return;
+        };
+        let mut conv =
+            D3D11Nv12Converter::new(device.clone(), 640, 360, 640, 360).expect("converter init");
+
+        if let Ok(mt) = device.cast::<ID3D10Multithread>() {
+            assert!(unsafe { mt.GetMultithreadProtected() }.as_bool());
+        }
+
+        let src0 = create_test_texture(&device, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM);
+        let src1 = create_test_texture(&device, 640, 360, DXGI_FORMAT_B8G8R8A8_UNORM);
+
+        let out0 = conv
+            .convert_bgra_to_nv12_slot(0, &src0, 640, 360)
+            .expect("slot 0 blt");
+        let out1 = conv
+            .convert_bgra_to_nv12_slot(1, &src1, 640, 360)
+            .expect("slot 1 blt");
+
+        assert_ne!(out0.as_raw(), out1.as_raw(), "ring slots must own distinct VRAM textures");
+
+        for tex in [&out0, &out1] {
+            let mut desc = D3D11_TEXTURE2D_DESC::default();
+            unsafe { tex.GetDesc(&mut desc) };
+            assert_eq!(desc.Format, DXGI_FORMAT_NV12);
+            assert_eq!((desc.Width, desc.Height), (640, 360));
+        }
+
+        assert!(conv.convert_bgra_to_nv12_slot(2, &src0, 640, 360).is_err());
     }
 }

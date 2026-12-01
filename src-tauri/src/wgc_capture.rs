@@ -21,8 +21,9 @@ use crate::capture_nv12::{compute_target_dims, downscale_rgba_into, encode_rgba_
 use crate::d3d11_video::{round_even_dim, D3D11Nv12Converter};
 use crate::frame_transport::FrameTransportServer;
 use crate::hdr_tonemap::tonemap_rgba16f_to_rgba8_scaled;
-use crate::mf_h264::MfH264Encoder;
-use crate::video_encoder::{encode_h264_wire_packet, VideoEncoderBackend, VideoEncoderConfig};
+use crate::wgc_gpu_mailbox::{
+    run_gpu_h264_loop, vsync_jitter_tolerance, GpuFrameMailbox, GpuFramePayload, GpuPendingFrame,
+};
 
 struct CapturedRawFrame {
     width: u32,
@@ -114,12 +115,14 @@ impl FrameMailbox {
 }
 
 struct EncoderGuard {
+    gpu_mailbox: Arc<GpuFrameMailbox>,
     mailbox: Arc<FrameMailbox>,
     handle: Option<JoinHandle<()>>,
 }
 
 impl Drop for EncoderGuard {
     fn drop(&mut self) {
+        self.gpu_mailbox.close();
         self.mailbox.close();
         if let Some(h) = self.handle.take() {
             let _ = h.join();
@@ -127,49 +130,10 @@ impl Drop for EncoderGuard {
     }
 }
 
-struct GpuH264Pipeline {
-    converter: D3D11Nv12Converter,
-    encoder: MfH264Encoder,
-    dst_w: u32,
-    dst_h: u32,
-    bitrate_bps: u32,
-}
+struct SendConverter(D3D11Nv12Converter);
 
-// Safety: Owned exclusively by `WgcHandler` and accessed under its `&mut self` lock;
-// D3D11 device is multithread-protected by `MfH264Encoder` and COM runs in MTA.
-unsafe impl Send for GpuH264Pipeline {}
-
-impl GpuH264Pipeline {
-    fn create(
-        frame: &Frame,
-        src_w: u32,
-        src_h: u32,
-        dst_w: u32,
-        dst_h: u32,
-        fps: u32,
-        bitrate_bps: u32,
-    ) -> Result<Self, String> {
-        let device = frame.device().clone();
-        let converter = D3D11Nv12Converter::new(device.clone(), src_w, src_h, dst_w, dst_h)?;
-        let (out_w, out_h) = converter.output_dims();
-        let encoder = MfH264Encoder::new(
-            device,
-            VideoEncoderConfig {
-                width: out_w,
-                height: out_h,
-                fps,
-                bitrate_bps,
-            },
-        )?;
-        Ok(Self {
-            converter,
-            encoder,
-            dst_w: out_w,
-            dst_h: out_h,
-            bitrate_bps,
-        })
-    }
-}
+// Safety: Owned exclusively by `WgcHandler` under `&mut self`; D3D11 device is multithread-protected.
+unsafe impl Send for SendConverter {}
 
 #[derive(Clone)]
 pub struct WgcFlags {
@@ -192,75 +156,65 @@ struct WgcHandlerFlags {
     frame_interval: Duration,
     hdr_enabled: bool,
     prefer_h264: bool,
-    transport: Arc<FrameTransportServer>,
     mailbox: Arc<FrameMailbox>,
+    gpu_mailbox: Arc<GpuFrameMailbox>,
 }
 
 struct WgcHandler {
     flags: WgcHandlerFlags,
     next_due: Option<Instant>,
-    gpu_pipeline: Option<GpuH264Pipeline>,
+    gpu_converter: Option<SendConverter>,
     gpu_failed: bool,
-    wire_buf: Vec<u8>,
 }
 
 impl WgcHandler {
-    fn try_encode_gpu_h264(
-        &mut self,
-        frame: &Frame,
-        timestamp_us: u64,
-    ) -> Result<bool, String> {
+    fn try_submit_gpu_h264(&mut self, frame: &Frame, timestamp_us: u64) -> Result<(), String> {
         let src_w = frame.width();
         let src_h = frame.height();
         let (target_w, target_h) =
             compute_target_dims(src_w, src_h, self.flags.max_width, self.flags.max_height);
         let (dst_w, dst_h) = (round_even_dim(target_w), round_even_dim(target_h));
-        let desired_bitrate = self.flags.control.current_bitrate_bps();
 
-        let needs_recreate = match &self.gpu_pipeline {
-            Some(p) => p.dst_w != dst_w || p.dst_h != dst_h,
+        let needs_recreate = match &self.gpu_converter {
+            Some(c) => c.0.output_dims() != (dst_w, dst_h),
             None => true,
         };
         if needs_recreate {
-            self.gpu_pipeline = None;
-            self.gpu_pipeline = Some(GpuH264Pipeline::create(
-                frame,
+            self.gpu_converter = None;
+            let conv = D3D11Nv12Converter::new(
+                frame.device().clone(),
                 src_w,
                 src_h,
                 dst_w,
                 dst_h,
-                self.flags.fps,
-                desired_bitrate,
-            )?);
+            )?;
+            self.gpu_converter = Some(SendConverter(conv));
         }
 
-        let pipeline = self.gpu_pipeline.as_mut().expect("pipeline initialized");
-        if self.flags.control.take_keyframe_request() {
-            pipeline.encoder.request_keyframe();
-        }
-        if desired_bitrate != pipeline.bitrate_bps
-            && pipeline.encoder.update_bitrate(desired_bitrate).is_ok()
-        {
-            pipeline.bitrate_bps = desired_bitrate;
-        }
-
-        let nv12_tex = pipeline
-            .converter
-            .convert_bgra_to_nv12(frame.as_raw_texture(), src_w, src_h)?;
-        let ts_100ns = (timestamp_us as i64).saturating_mul(10);
-        let dur_100ns = (self.flags.frame_interval.as_micros() as i64).saturating_mul(10);
-        let packets = pipeline
-            .encoder
-            .encode_nv12_texture(nv12_tex, ts_100ns, dur_100ns)?;
-
-        for pkt in packets {
-            encode_h264_wire_packet(&pkt, &mut self.wire_buf);
-            if self.flags.transport.send_binary_frame(&self.wire_buf).is_err() {
-                self.flags.control.stop_running();
-                return Ok(true);
+        let Some(slot) = self.flags.gpu_mailbox.acquire_slot() else {
+            return Err("GPU frame mailbox closed".to_string());
+        };
+        let conv = &mut self.gpu_converter.as_mut().expect("converter initialized").0;
+        let tex = match conv.convert_bgra_to_nv12_slot(slot, frame.as_raw_texture(), src_w, src_h) {
+            Ok(tex) => tex,
+            Err(err) => {
+                self.flags.gpu_mailbox.release_slot(slot);
+                return Err(err);
             }
-        }
-        Ok(false)
+        };
+
+        let (out_w, out_h) = conv.output_dims();
+        self.flags.gpu_mailbox.push_latest(GpuPendingFrame {
+            slot,
+            payload: GpuFramePayload {
+                device: conv.device().clone(),
+                texture: tex,
+                width: out_w,
+                height: out_h,
+                timestamp_us,
+            },
+        });
+        Ok(())
     }
 }
 
@@ -273,9 +227,8 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         Ok(Self {
             flags: ctx.flags,
             next_due: None,
-            gpu_pipeline: None,
+            gpu_converter: None,
             gpu_failed,
-            wire_buf: Vec::new(),
         })
     }
 
@@ -293,9 +246,10 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         }
 
         let now = Instant::now();
+        let tolerance = vsync_jitter_tolerance(self.flags.fps);
         let next_due = match self.next_due {
             Some(due) => {
-                if now + Duration::from_millis(2) < due {
+                if now + tolerance < due {
                     return Ok(());
                 }
                 let advanced = due + self.flags.frame_interval;
@@ -309,21 +263,23 @@ impl GraphicsCaptureApiHandler for WgcHandler {
         };
 
         let timestamp_us = self.flags.control.elapsed_us();
+        if !self.gpu_failed && self.flags.control.is_gpu_h264_disabled() {
+            self.gpu_converter = None;
+            self.gpu_failed = true;
+        }
 
         if self.flags.prefer_h264 && !self.gpu_failed {
-            match self.try_encode_gpu_h264(frame, timestamp_us) {
-                Ok(stopped) => {
-                    if stopped {
-                        capture_control.stop();
-                    }
+            match self.try_submit_gpu_h264(frame, timestamp_us) {
+                Ok(()) => {
                     self.next_due = Some(next_due);
                     return Ok(());
                 }
                 Err(_) => {
-                    // Automatically fall back to CPU NV12 path if GPU VideoProcessor/MFT fails.
-                    self.gpu_pipeline = None;
+                    // Fall back to CPU NV12 path if GPU VideoProcessor/mailbox fails.
+                    self.gpu_converter = None;
                     self.gpu_failed = true;
                     self.flags.control.disable_gpu_h264();
+                    self.flags.gpu_mailbox.close();
                 }
             }
         }
@@ -360,7 +316,20 @@ impl GraphicsCaptureApiHandler for WgcHandler {
     }
 }
 
-fn run_encoder_loop(mailbox: Arc<FrameMailbox>, flags: WgcFlags) {
+fn run_encoder_loop(
+    gpu_mailbox: Arc<GpuFrameMailbox>,
+    mailbox: Arc<FrameMailbox>,
+    flags: WgcFlags,
+) {
+    if flags.prefer_h264 && !flags.control.is_gpu_h264_disabled() {
+        run_gpu_h264_loop(&gpu_mailbox, &flags);
+    }
+    if flags.control.is_running() && !flags.control.is_paused() && !mailbox.is_closed() {
+        run_cpu_nv12_loop(&mailbox, &flags);
+    }
+}
+
+fn run_cpu_nv12_loop(mailbox: &Arc<FrameMailbox>, flags: &WgcFlags) {
     let mut resizer = Resizer::new();
     let mut tonemap_scratch = Vec::new();
     let mut resize_scratch = Vec::new();
@@ -511,7 +480,9 @@ pub fn run_wgc_until_paused_or_stopped(
 ) -> Result<(), String> {
     let ctrl = flags.control.clone();
     let mailbox = FrameMailbox::new();
+    let gpu_mailbox = GpuFrameMailbox::new();
     let encoder_mailbox = mailbox.clone();
+    let encoder_gpu_mailbox = gpu_mailbox.clone();
     let handler_flags = WgcHandlerFlags {
         control: flags.control.clone(),
         max_width: flags.max_width,
@@ -520,14 +491,15 @@ pub fn run_wgc_until_paused_or_stopped(
         frame_interval: flags.frame_interval,
         hdr_enabled: flags.hdr_white_scale.is_some(),
         prefer_h264: flags.prefer_h264,
-        transport: flags.transport.clone(),
         mailbox: mailbox.clone(),
+        gpu_mailbox: gpu_mailbox.clone(),
     };
     let encoder_handle = std::thread::Builder::new()
         .name("kordon-wgc-encoder".to_string())
-        .spawn(move || run_encoder_loop(encoder_mailbox, flags))
+        .spawn(move || run_encoder_loop(encoder_gpu_mailbox, encoder_mailbox, flags))
         .map_err(|e| format!("Failed to spawn WGC encoder thread: {e}"))?;
     let _encoder_guard = EncoderGuard {
+        gpu_mailbox,
         mailbox,
         handle: Some(encoder_handle),
     };

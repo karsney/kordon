@@ -158,6 +158,9 @@ export class H264DecoderStream {
     ) {
       return true;
     }
+    if (this.decoder.state === "configured") {
+      this.decoder.reset();
+    }
     this.decoder.configure({
       codec: this.selectedCodec,
       codedWidth: width,
@@ -168,6 +171,22 @@ export class H264DecoderStream {
     this.configuredWidth = width;
     this.configuredHeight = height;
     return true;
+  }
+
+  resetForStreamChange(): void {
+    if (this.closed) return;
+    this.awaitingKeyframe = true;
+    this.configuredWidth = 0;
+    this.configuredHeight = 0;
+    this.lastKeyframeReqAt = -Infinity;
+    if (this.decoder && this.decoder.state !== "closed") {
+      try {
+        this.decoder.reset();
+      } catch {
+        // Ignore reset failure; next keyframe will reconfigure
+      }
+    }
+    this.triggerKeyframeRequest();
   }
 
   notifyPacketLoss(): void {

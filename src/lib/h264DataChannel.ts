@@ -29,13 +29,17 @@ export class H264PeerChannel {
     this.callbacks = callbacks;
   }
 
-  private sendControl(msg: "READY" | "KEYFRAME" | "UNSUPPORTED"): void {
+  private sendControl(msg: "READY" | "KEYFRAME" | "UNSUPPORTED" | "RESET"): void {
     if (!this.channel || this.channel.readyState !== "open") return;
     try {
       this.channel.send(msg);
     } catch {
       // Ignore send failure on closing DataChannel
     }
+  }
+
+  sendReset(): void {
+    this.sendControl("RESET");
   }
 
   private ensureDecoder(): H264DecoderStream | null {
@@ -92,6 +96,12 @@ export class H264PeerChannel {
           this.peerReady = false;
           this.peerUnsupported = true;
           this.callbacks.onPeerUnsupported();
+        } else if (event.data === "RESET") {
+          this.congestionDropped = false;
+          this.reassembler.reset();
+          if (this.watching) {
+            this.decoder?.resetForStreamChange();
+          }
         }
         return;
       }
@@ -384,12 +394,15 @@ export class H264PublishCoordinator {
   }
 
   reset(): void {
+    for (const peerId of this.host.activeViewerIds()) {
+      const s = this.host.getSession(peerId);
+      s?.h264.sendReset();
+    }
     for (const timer of this.fallbackTimers.values()) {
       window.clearTimeout(timer);
     }
     this.fallbackTimers.clear();
     this.legacyViewers.clear();
-    this.frameSeq = 0;
     this.encodedFrames = 0;
     this.bytesEncoded = 0;
     this.lastWidth = 0;

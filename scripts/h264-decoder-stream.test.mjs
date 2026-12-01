@@ -9,7 +9,9 @@ const rootDir = path.resolve(__dirname, "..");
 
 const decoderState = {
   configs: [],
+  events: [],
   decoded: [],
+  resetCount: 0,
   closedCount: 0,
   trackStopped: 0,
   writerClosed: 0,
@@ -51,6 +53,12 @@ class FakeVideoDecoder {
   configure(cfg) {
     this.state = "configured";
     decoderState.configs.push(cfg);
+    decoderState.events.push(`configure:${cfg.codedWidth}x${cfg.codedHeight}`);
+  }
+  reset() {
+    this.state = "unconfigured";
+    decoderState.resetCount += 1;
+    decoderState.events.push("reset");
   }
   decode(chunk) {
     decoderState.decoded.push(chunk);
@@ -111,7 +119,9 @@ const { H264DecoderStream, isWebCodecsH264Supported } = await import(
 
 function resetFakeState() {
   decoderState.configs = [];
+  decoderState.events = [];
   decoderState.decoded = [];
+  decoderState.resetCount = 0;
   decoderState.closedCount = 0;
   decoderState.trackStopped = 0;
   decoderState.writerClosed = 0;
@@ -238,4 +248,81 @@ test("H264DecoderStream gates on keyframe, throttles keyframe requests, closes V
   assert.equal(decoderState.closedCount, 1);
   assert.equal(decoderState.writerClosed, 1);
   assert.equal(decoderState.trackStopped, 1);
+});
+
+test("H264DecoderStream resets VideoDecoder before reconfiguring on resolution change and resetForStreamChange", async () => {
+  resetFakeState();
+  let needKeyframeCalls = 0;
+  let now = 5000;
+  const stream = new H264DecoderStream({
+    onNeedKeyframe: () => {
+      needKeyframeCalls += 1;
+    },
+    nowMs: () => now,
+  });
+
+  stream.pushFrame({
+    frameId: 1,
+    width: 1920,
+    height: 1080,
+    timestampUs: 1000,
+    isKeyframe: true,
+    payload: new Uint8Array(10_000),
+  });
+  assert.deepEqual(decoderState.events, ["configure:1920x1080"]);
+
+  // Resolution change must call decoder.reset() before decoder.configure()
+  stream.pushFrame({
+    frameId: 2,
+    width: 1280,
+    height: 720,
+    timestampUs: 34_000,
+    isKeyframe: true,
+    payload: new Uint8Array(8_000),
+  });
+  assert.deepEqual(decoderState.events, [
+    "configure:1920x1080",
+    "reset",
+    "configure:1280x720",
+  ]);
+  assert.equal(decoderState.decoded.length, 2);
+
+  // resetForStreamChange resets decoder, requires keyframe, and bypasses throttle to request immediately
+  now += 50;
+  stream.notifyPacketLoss();
+  assert.equal(needKeyframeCalls, 1);
+  now += 10;
+  stream.resetForStreamChange();
+  assert.equal(decoderState.resetCount, 2);
+  assert.equal(needKeyframeCalls, 2);
+
+  // Delta after resetForStreamChange is gated until next keyframe
+  stream.pushFrame({
+    frameId: 3,
+    width: 1280,
+    height: 720,
+    timestampUs: 50_000,
+    isKeyframe: false,
+    payload: new Uint8Array(2_000),
+  });
+  assert.equal(decoderState.decoded.length, 2);
+
+  stream.pushFrame({
+    frameId: 4,
+    width: 2560,
+    height: 1440,
+    timestampUs: 66_000,
+    isKeyframe: true,
+    payload: new Uint8Array(12_000),
+  });
+  assert.equal(decoderState.decoded.length, 3);
+  assert.deepEqual(decoderState.events, [
+    "configure:1920x1080",
+    "reset",
+    "configure:1280x720",
+    "reset",
+    "configure:2560x1440",
+  ]);
+
+  await stream.close();
 });

@@ -480,8 +480,8 @@ export class RtcEngine implements MediaTransport {
   }
 
   async stopScreenShare(): Promise<void> {
-    this.activeViewers.clear();
     this.h264Pub.reset();
+    this.activeViewers.clear();
     this.localPreviewActive = false;
     this.callbacks.onStreamViewerCountChange(0);
     for (const session of this.peers.values()) detachScreenSenders(session);

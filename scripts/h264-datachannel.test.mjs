@@ -11,6 +11,7 @@ const fakeState = {
   decodedChunks: [],
   closedFrames: 0,
   trackStopped: 0,
+  resetCount: 0,
 };
 
 class FakeEncodedVideoChunk {
@@ -41,6 +42,10 @@ class FakeVideoDecoder {
   }
   configure() {
     this.state = "configured";
+  }
+  reset() {
+    this.state = "unconfigured";
+    fakeState.resetCount += 1;
   }
   decode(chunk) {
     fakeState.decodedChunks.push(chunk);
@@ -377,4 +382,101 @@ test("H264PublishCoordinator exposes live GPU publish telemetry merged by Stream
   codec = "nv12";
   assert.equal(coord.getStats(), null);
   coord.reset();
+});
+
+test("H264PublishCoordinator.reset broadcasts RESET and keeps frameSeq monotonic across stream restarts", async () => {
+  const activeViewers = new Set(["v1"]);
+  const ch = new FakeDataChannel("kordon-h264");
+  const peerCh = new H264PeerChannel({
+    onDecodedTrack: () => {},
+    onDecodedTrackClosed: () => {},
+    onPeerReady: () => coord.onViewerReady("v1"),
+    onPeerNeedKeyframe: () => coord.onViewerKeyframeRequest("v1"),
+    onPeerUnsupported: () => coord.onViewerUnsupported("v1"),
+  });
+  const session = { pc: {}, screenVideoSender: null, h264: peerCh };
+  const coord = new H264PublishCoordinator({
+    getSession: (id) => (id === "v1" ? session : undefined),
+    isActiveViewer: (id) => activeViewers.has(id),
+    activeViewerIds: () => activeViewers,
+    getCaptureCodec: () => "h264",
+    getCaptureStream: () => ({ id: "screen-restart" }),
+    ensureLocalVideoTrack: () => null,
+    releaseLocalFallbackVideo: () => {},
+    requestCaptureKeyframe: async () => {},
+    attachLegacySenders: async () => {},
+    detachVideoSender: () => {},
+  });
+
+  peerCh.attachChannel(ch);
+  ch.emitOpen();
+  ch.emitMessage("READY");
+
+  const makePkt = (tsUs, keyframe) => {
+    const buf = new ArrayBuffer(24 + 128);
+    const dv = new DataView(buf);
+    dv.setUint32(0, 1920, true);
+    dv.setUint32(4, 1080, true);
+    dv.setUint32(8, 3, true);
+    dv.setBigUint64(12, BigInt(tsUs), true);
+    dv.setUint32(20, keyframe ? 1 : 0, true);
+    return buf;
+  };
+
+  for (let i = 1; i <= 50; i += 1) {
+    coord.broadcastEncodedFrame(makePkt(i * 16_666, i === 1));
+  }
+  assert.equal(ch.sent.length, 50);
+  const lastBeforeResetId = new DataView(ch.sent[49].buffer, ch.sent[49].byteOffset, 4).getUint32(0, true);
+  assert.equal(lastBeforeResetId, 50);
+
+  coord.reset();
+  assert.equal(ch.sent[50], "RESET");
+
+  coord.broadcastEncodedFrame(makePkt(1000, true));
+  assert.equal(ch.sent.length, 52);
+  const firstAfterResetId = new DataView(ch.sent[51].buffer, ch.sent[51].byteOffset, 4).getUint32(0, true);
+  assert.equal(firstAfterResetId, 51);
+  peerCh.close();
+});
+
+test("H264PeerChannel viewer handles RESET by clearing reassembler, resetting decoder, and accepting lower frameIds", async () => {
+  fakeState.decodedChunks = [];
+  fakeState.resetCount = 0;
+
+  const viewer = new H264PeerChannel({
+    onDecodedTrack: () => {},
+    onDecodedTrackClosed: () => {},
+    onPeerReady: () => {},
+    onPeerNeedKeyframe: () => {},
+    onPeerUnsupported: () => {},
+  });
+  const ch = new FakeDataChannel("kordon-h264");
+  viewer.attachChannel(ch);
+  viewer.setWatching(true);
+  ch.emitOpen();
+
+  const key50 = chunkH264Frame(
+    { width: 1920, height: 1080, timestampUs: 50_000, isKeyframe: true, payload: new Uint8Array(1000) },
+    50,
+    16000
+  );
+  for (const c of key50) ch.emitMessage(c.buffer);
+  assert.equal(fakeState.decodedChunks.length, 1);
+
+  ch.emitMessage("RESET");
+  assert.equal(fakeState.resetCount, 1);
+  assert.equal(ch.sent[ch.sent.length - 1], "KEYFRAME");
+
+  // Even if a lower frameId arrives after RESET, reassembler accepts it instead of dropping as stale.
+  const key1AfterReset = chunkH264Frame(
+    { width: 1280, height: 720, timestampUs: 1000, isKeyframe: true, payload: new Uint8Array(1000) },
+    1,
+    16000
+  );
+  for (const c of key1AfterReset) ch.emitMessage(c.buffer);
+  assert.equal(fakeState.decodedChunks.length, 2);
+
+  await viewer.setWatching(false);
+  viewer.close();
 });
