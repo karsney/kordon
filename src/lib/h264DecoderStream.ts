@@ -2,13 +2,14 @@ import type { H264LoopbackPacket, ReassembledH264Frame } from "./h264Wire";
 import type { LiveStreamStats } from "./rtcStats";
 
 const CANDIDATE_H264_CODECS = [
-  "avc1.42E028",
   "avc1.4D4028",
+  "avc1.42E028",
   "avc1.640028",
   "avc1.42001E",
 ] as const;
 
 const DEFAULT_KEYFRAME_THROTTLE_MS = 700;
+const MAX_DECODE_QUEUE_SIZE = 4;
 
 type TrackGenInstance = MediaStreamTrack & {
   writable: WritableStream<unknown>;
@@ -57,7 +58,7 @@ export class H264DecoderStream {
   private readonly track: TrackGenInstance;
   private writer: WritableStreamDefaultWriter<unknown> | null;
   private decoder: VideoDecoder | null = null;
-  private selectedCodec: string = CANDIDATE_H264_CODECS[0];
+  private selectedCodec: string = "avc1.4D4028";
   private configuredWidth = 0;
   private configuredHeight = 0;
   private awaitingKeyframe = true;
@@ -198,6 +199,11 @@ export class H264DecoderStream {
   pushFrame(frame: H264LoopbackPacket | ReassembledH264Frame): void {
     if (this.closed || !this.decoder) return;
     if (this.awaitingKeyframe && !frame.isKeyframe) {
+      this.triggerKeyframeRequest();
+      return;
+    }
+    if (!frame.isKeyframe && (this.decoder.decodeQueueSize ?? 0) > MAX_DECODE_QUEUE_SIZE) {
+      this.awaitingKeyframe = true;
       this.triggerKeyframeRequest();
       return;
     }

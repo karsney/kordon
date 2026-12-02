@@ -112,6 +112,14 @@ function sanitizePresence(raw) {
   return "online";
 }
 
+function sanitizeAvatarUrl(raw) {
+  if (typeof raw !== "string") return undefined;
+  if (raw.startsWith("data:image/webp;base64,") && raw.length <= 48_000) {
+    return raw;
+  }
+  return undefined;
+}
+
 function generateInviteCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = crypto.randomBytes(4);
@@ -226,18 +234,21 @@ export function createKordonDevServer(options = {}) {
     typeof options.resolveClientIp === "function"
       ? options.resolveClientIp
       : (req) => req.socket.remoteAddress;
-  let state = { rooms: {}, kicks: {} };
+  let state = { rooms: {}, kicks: {}, rejoinRequests: {} };
 
   if (fs.existsSync(dataFile)) {
     try {
       state = JSON.parse(fs.readFileSync(dataFile, "utf8"));
       if (!state.rooms) state.rooms = {};
       if (!state.kicks || typeof state.kicks !== "object") state.kicks = {};
+      if (!state.rejoinRequests || typeof state.rejoinRequests !== "object") {
+        state.rejoinRequests = {};
+      }
       for (const [id, r] of Object.entries(state.rooms)) {
         state.rooms[id] = normalizeRoom(r);
       }
     } catch {
-      state = { rooms: {}, kicks: {} };
+      state = { rooms: {}, kicks: {}, rejoinRequests: {} };
     }
   }
 
@@ -261,7 +272,39 @@ export function createKordonDevServer(options = {}) {
     persist();
   };
 
+  const rejoinRequestsListFor = (roomId) => {
+    const map = state.rejoinRequests?.[roomId];
+    if (!map || typeof map !== "object") return [];
+    return Object.values(map).sort((a, b) => b.requestedAt - a.requestedAt);
+  };
+
+  const upsertRejoinRequest = (roomId, req) => {
+    if (!state.rejoinRequests[roomId] || typeof state.rejoinRequests[roomId] !== "object") {
+      state.rejoinRequests[roomId] = {};
+    }
+    const rest = Object.values(state.rejoinRequests[roomId])
+      .filter((r) => r.clientId !== req.clientId)
+      .sort((a, b) => b.requestedAt - a.requestedAt)
+      .slice(0, 24);
+    const next = { [req.clientId]: req };
+    for (const entry of rest) next[entry.clientId] = entry;
+    state.rejoinRequests[roomId] = next;
+    persist();
+    return rejoinRequestsListFor(roomId);
+  };
+
+  const removeRejoinRequest = (roomId, clientId) => {
+    const roomReqs = state.rejoinRequests?.[roomId];
+    if (!roomReqs || !(clientId in roomReqs)) {
+      return { removed: false, requests: rejoinRequestsListFor(roomId) };
+    }
+    delete roomReqs[clientId];
+    persist();
+    return { removed: true, requests: rejoinRequestsListFor(roomId) };
+  };
+
   const activeRooms = new Map();
+  const pendingRejoinSockets = new Map();
   /**
    * Soketi kopan ama ses kanalından gerçekten ayrılmamış üyeler. Worker ile
    * aynı sözleşme: kısa pencere içinde dönen üye `peer-updated` (+ aynı
@@ -327,6 +370,18 @@ export function createKordonDevServer(options = {}) {
     if (!map) return;
     for (const sock of map.keys()) {
       if (sock !== excludeSocket) {
+        sendJson(sock, obj);
+      }
+    }
+  };
+
+  const broadcastToModerators = (roomId, obj) => {
+    const rm = state.rooms[roomId];
+    const map = activeRooms.get(roomId);
+    if (!rm || !map) return;
+    for (const [sock, p] of map.entries()) {
+      const role = roleOf(rm, p.clientId);
+      if (role === "owner" || role === "admin") {
         sendJson(sock, obj);
       }
     }
@@ -399,6 +454,115 @@ export function createKordonDevServer(options = {}) {
       persist();
       broadcastChannelsForRoom(roomId);
     }
+  };
+
+  const admitPeer = async (socket, room, opts, setJoinedRoomId) => {
+    const {
+      clientId,
+      nickname,
+      avatarColor,
+      avatarUrl,
+      presenceStatus,
+      action,
+      voiceChannelId,
+      muted,
+      deafened,
+      broadcastMembersUpdated,
+    } = opts;
+
+    setJoinedRoomId(room.roomId);
+    if (!activeRooms.has(room.roomId)) {
+      activeRooms.set(room.roomId, new Map());
+    }
+    const roomMap = activeRooms.get(room.roomId);
+
+    const existing = findPeerSocket(room.roomId, clientId);
+    const pendingBefore = pendingLeaves.get(pendingKey(room.roomId, clientId))?.peer ?? null;
+    const previousPeer = existing?.[1] ?? pendingBefore ?? null;
+    if (existing) {
+      roomMap.delete(existing[0]);
+      existing[0].end();
+    }
+
+    // Aynı üye kısa süre önce koptuysa bekleme penceresini kapat.
+    const pendingResume = action === "reconnect" ? clearPendingLeave(room.roomId, clientId) : null;
+
+    // Yetkili ses bağlantısını kestiyse otomatik reconnect eski kanalı
+    // geri yüklemez; üye açıkça bir kanala katılmalıdır.
+    const voiceRestoreBlocked = action === "reconnect" &&
+      (Boolean(previousPeer?.voiceRestoreBlocked) || voiceRestoreBlockedSet.has(clientId));
+    const restoredChannelId =
+      action === "reconnect" &&
+      !voiceRestoreBlocked &&
+      voiceChannelId &&
+      canRestoreVoiceChannel(room, clientId, String(voiceChannelId))
+        ? String(voiceChannelId)
+        : null;
+    const streamPending = shouldMarkStreamPending({
+      action,
+      previousChannelId: previousPeer?.channelId ?? null,
+      previousStreaming: Boolean(previousPeer?.streaming || previousPeer?.streamingPending),
+      restoredChannelId,
+    });
+
+    const role = roleOf(room, clientId);
+    const peer = {
+      clientId,
+      nickname,
+      avatarColor,
+      avatarUrl,
+      presenceStatus,
+      channelId: restoredChannelId,
+      muted: typeof muted === "boolean" ? Boolean(muted) : Boolean(pendingResume?.muted),
+      deafened:
+        typeof deafened === "boolean" ? Boolean(deafened) : Boolean(pendingResume?.deafened),
+      streaming: false,
+      streamingPending: streamPending || undefined,
+      voiceRestoreBlocked: voiceRestoreBlocked || undefined,
+      isOwner: room.ownerId === clientId,
+      role,
+    };
+    roomMap.set(socket, peer);
+    room.members = [
+      {
+        clientId: peer.clientId,
+        nickname: peer.nickname,
+        avatarColor: peer.avatarColor,
+        avatarUrl: peer.avatarUrl,
+        isOwner: peer.isOwner,
+        role: peer.role,
+        lastSeenAt: Date.now(),
+      },
+      ...(room.members || []).filter((m) => m.clientId !== peer.clientId),
+    ].slice(0, 50);
+    const timersChanged = syncVoiceTimers(room, roomPeers(room.roomId));
+    persist();
+
+    const mediaToken = await computeMediaToken(getOrCreateRoomTokenKey(room.roomId), clientId);
+    const accessibleIds = new Set(room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id));
+    const { pin, adminIds: _admins, ...safeRoom } = room;
+    const isModerator = role === "owner" || role === "admin";
+    const snapshot = {
+      ...safeRoom,
+      channels: projectChannelsFor(room, clientId),
+      messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
+      hasPin: Boolean(pin),
+      peers: roomPeers(room.roomId),
+      ...(isModerator ? { rejoinRequests: rejoinRequestsListFor(room.roomId) } : {}),
+    };
+    sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken });
+    if (pendingResume) {
+      broadcastRoom(room.roomId, { type: "peer-updated", peer }, socket);
+      if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
+        broadcastRoom(room.roomId, { type: "peer-resumed", peer }, socket);
+      }
+    } else {
+      broadcastRoom(room.roomId, { type: "peer-joined", peer }, socket);
+    }
+    if (broadcastMembersUpdated) {
+      broadcastRoom(room.roomId, { type: "members-updated", members: room.members });
+    }
+    if (timersChanged) broadcastChannelsForRoom(room.roomId);
   };
 
   const clearPendingLeave = (roomId, clientId) => {
@@ -609,11 +773,15 @@ export function createKordonDevServer(options = {}) {
 
     let buffer = Buffer.alloc(0);
     let joinedRoomId = null;
+    const setJoinedRoomId = (rid) => {
+      joinedRoomId = rid;
+    };
     let msgChain = Promise.resolve();
 
     const broadcastChannels = (rid) => broadcastChannelsForRoom(rid);
 
     const cleanup = (grace = false) => {
+      pendingRejoinSockets.delete(socket);
       if (!joinedRoomId) return;
       const rid = joinedRoomId;
       joinedRoomId = null;
@@ -705,6 +873,7 @@ export function createKordonDevServer(options = {}) {
           return;
         }
 
+        let pendingSecretHash;
         if (!justCreated) {
           const secretsMap = getSecretMap(room.roomId);
           const existingSecret = secretsMap.get(clientId);
@@ -774,97 +943,89 @@ export function createKordonDevServer(options = {}) {
           if (!existingSecret) {
             const secret = normalizeClientSecret(msg.clientSecret);
             if (secret) {
-              secretsMap.set(clientId, await sha256Hex(secret));
+              pendingSecretHash = await sha256Hex(secret);
             }
           }
         }
 
+        const avatarUrl = sanitizeAvatarUrl(msg.avatarUrl);
+        const presenceStatus = sanitizePresence(msg.presenceStatus);
+
+        if (action === "join" && !justCreated && kickedAtFor(room.roomId, clientId) !== undefined) {
+          for (const [oldSock, entry] of Array.from(pendingRejoinSockets.entries())) {
+            if (oldSock !== socket && entry.roomId === room.roomId && entry.pendingHello.clientId === clientId) {
+              pendingRejoinSockets.delete(oldSock);
+              try {
+                oldSock.end();
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          const req = {
+            clientId,
+            nickname,
+            avatarColor,
+            avatarUrl,
+            requestedAt: Date.now(),
+          };
+          const requests = upsertRejoinRequest(room.roomId, req);
+          pendingRejoinSockets.set(socket, {
+            roomId: room.roomId,
+            pendingHello: {
+              clientId,
+              nickname,
+              avatarColor,
+              avatarUrl,
+              presenceStatus,
+              muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : undefined,
+              deafened: typeof msg.deafened === "boolean" ? Boolean(msg.deafened) : undefined,
+              clientSecretHash: pendingSecretHash,
+            },
+            setJoinedRoomId,
+          });
+          sendJson(socket, {
+            type: "rejoin-pending",
+            roomId: room.roomId,
+            roomName: room.name,
+          });
+          broadcastToModerators(room.roomId, {
+            type: "rejoin-requests-updated",
+            requests,
+          });
+          return;
+        }
+
+        if (pendingSecretHash) {
+          const secretsMap = getSecretMap(room.roomId);
+          if (!secretsMap.has(clientId)) {
+            secretsMap.set(clientId, pendingSecretHash);
+          }
+        }
+
         if (action === "join" || action === "create") {
-          // Yetkilendirilmiş bilinçli katılım: kick kaydı oturum devamını engellemez.
-          clearKickedClient(room.roomId, clientId);
           // Bilinçli yeni katılım, önceki yetkili ses kesme kaydını temizler.
           voiceRestoreBlockedSet.delete(clientId);
         }
 
         cleanup();
-        joinedRoomId = room.roomId;
-        if (!activeRooms.has(room.roomId)) {
-          activeRooms.set(room.roomId, new Map());
-        }
-        const roomMap = activeRooms.get(room.roomId);
-
-        const existing = findPeerSocket(room.roomId, clientId);
-        const pendingBefore = pendingLeaves.get(pendingKey(room.roomId, clientId))?.peer ?? null;
-        const previousPeer = existing?.[1] ?? pendingBefore ?? null;
-        if (existing) {
-          roomMap.delete(existing[0]);
-          existing[0].end();
-        }
-
-        // Aynı üye kısa süre önce koptuysa bekleme penceresini kapat.
-        const pendingResume = action === "reconnect" ? clearPendingLeave(room.roomId, clientId) : null;
-
-        // Yetkili ses bağlantısını kestiyse otomatik reconnect eski kanalı
-        // geri yüklemez; üye açıkça bir kanala katılmalıdır.
-        const voiceRestoreBlocked = action === "reconnect" &&
-          (Boolean(previousPeer?.voiceRestoreBlocked) || voiceRestoreBlockedSet.has(clientId));
-        const restoredChannelId =
-          action === "reconnect" &&
-          !voiceRestoreBlocked &&
-          msg.voiceChannelId &&
-          canRestoreVoiceChannel(room, clientId, String(msg.voiceChannelId))
-            ? String(msg.voiceChannelId)
-            : null;
-        const streamPending = shouldMarkStreamPending({
-          action,
-          previousChannelId: previousPeer?.channelId ?? null,
-          previousStreaming: Boolean(previousPeer?.streaming || previousPeer?.streamingPending),
-          restoredChannelId,
-        });
-
-        const peer = {
-          clientId,
-          nickname,
-          avatarColor,
-          presenceStatus: sanitizePresence(msg.presenceStatus),
-          channelId: restoredChannelId,
-          muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : Boolean(pendingResume?.muted),
-          deafened:
-            typeof msg.deafened === "boolean" ? Boolean(msg.deafened) : Boolean(pendingResume?.deafened),
-          streaming: false,
-          streamingPending: streamPending || undefined,
-          voiceRestoreBlocked: voiceRestoreBlocked || undefined,
-          isOwner: room.ownerId === clientId,
-          role: roleOf(room, clientId),
-        };
-        roomMap.set(socket, peer);
-        room.members = [
-          { clientId: peer.clientId, nickname: peer.nickname, avatarColor: peer.avatarColor, isOwner: peer.isOwner, role: peer.role, lastSeenAt: Date.now() },
-          ...(room.members || []).filter((m) => m.clientId !== peer.clientId),
-        ].slice(0, 50);
-        const timersChanged = syncVoiceTimers(room, roomPeers(room.roomId));
-        persist();
-
-        const mediaToken = await computeMediaToken(getOrCreateRoomTokenKey(room.roomId), clientId);
-        const accessibleIds = new Set(room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id));
-        const { pin, adminIds: _admins, ...safeRoom } = room;
-        const snapshot = {
-          ...safeRoom,
-          channels: projectChannelsFor(room, clientId),
-          messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
-          hasPin: Boolean(pin),
-          peers: roomPeers(room.roomId),
-        };
-        sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken });
-        if (pendingResume) {
-          broadcastRoom(room.roomId, { type: "peer-updated", peer }, socket);
-          if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
-            broadcastRoom(room.roomId, { type: "peer-resumed", peer }, socket);
-          }
-        } else {
-          broadcastRoom(room.roomId, { type: "peer-joined", peer }, socket);
-        }
-        if (timersChanged) broadcastChannels(room.roomId);
+        await admitPeer(
+          socket,
+          room,
+          {
+            clientId,
+            nickname,
+            avatarColor,
+            avatarUrl,
+            presenceStatus,
+            action,
+            voiceChannelId: msg.voiceChannelId,
+            muted: msg.muted,
+            deafened: msg.deafened,
+          },
+          setJoinedRoomId
+        );
         return;
       }
 
@@ -1321,6 +1482,15 @@ export function createKordonDevServer(options = {}) {
           persist();
           broadcastRoom(joinedRoomId, { type: "members-updated", members: room.members });
           broadcastChannels(joinedRoomId);
+          if (onlineTarget) {
+            const requests = rejoinRequestsListFor(joinedRoomId);
+            if (requests.length > 0) {
+              sendJson(onlineTarget[0], {
+                type: "rejoin-requests-updated",
+                requests: nextRole === "admin" ? requests : [],
+              });
+            }
+          }
           break;
         }
         case "transfer-ownership": {
@@ -1385,6 +1555,12 @@ export function createKordonDevServer(options = {}) {
           });
           broadcastRoom(joinedRoomId, { type: "members-updated", members: room.members });
           broadcastChannels(joinedRoomId);
+          if (onlineTarget) {
+            const requests = rejoinRequestsListFor(joinedRoomId);
+            if (requests.length > 0) {
+              sendJson(onlineTarget[0], { type: "rejoin-requests-updated", requests });
+            }
+          }
           break;
         }
         case "voice-disconnect": {
@@ -1441,6 +1617,72 @@ export function createKordonDevServer(options = {}) {
             type: "invite-rotated",
             inviteCode: room.inviteCode,
           });
+          break;
+        }
+        case "rejoin-decision": {
+          const callerRole = roleOf(room, peer.clientId);
+          if (callerRole !== "owner" && callerRole !== "admin") return;
+          const targetClientId = String(msg.targetClientId || "").trim();
+          if (!targetClientId || typeof msg.approve !== "boolean") return;
+
+          const { removed, requests } = removeRejoinRequest(joinedRoomId, targetClientId);
+          if (removed) {
+            broadcastToModerators(joinedRoomId, {
+              type: "rejoin-requests-updated",
+              requests,
+            });
+          }
+
+          const waitingEntries = Array.from(pendingRejoinSockets.entries()).filter(
+            ([, entry]) => entry.roomId === joinedRoomId && entry.pendingHello.clientId === targetClientId
+          );
+
+          if (msg.approve) {
+            clearKickedClient(joinedRoomId, targetClientId);
+            voiceRestoreBlockedSet.delete(targetClientId);
+            if (waitingEntries.length > 0) {
+              const [targetSocket, entry] = waitingEntries[waitingEntries.length - 1];
+              for (const [dupSocket] of waitingEntries.slice(0, -1)) {
+                pendingRejoinSockets.delete(dupSocket);
+                try {
+                  dupSocket.end();
+                } catch {
+                  // ignore
+                }
+              }
+              pendingRejoinSockets.delete(targetSocket);
+              if (entry.pendingHello.clientSecretHash) {
+                const secretsMap = getSecretMap(joinedRoomId);
+                if (!secretsMap.has(targetClientId)) {
+                  secretsMap.set(targetClientId, entry.pendingHello.clientSecretHash);
+                }
+              }
+              await admitPeer(
+                targetSocket,
+                room,
+                {
+                  ...entry.pendingHello,
+                  action: "join",
+                  broadcastMembersUpdated: true,
+                },
+                entry.setJoinedRoomId
+              );
+            }
+          } else {
+            for (const [targetSocket] of waitingEntries) {
+              pendingRejoinSockets.delete(targetSocket);
+              sendJson(targetSocket, {
+                type: "rejoin-rejected",
+                roomId: room.roomId,
+                roomName: room.name,
+              });
+              try {
+                targetSocket.end();
+              } catch {
+                // ignore
+              }
+            }
+          }
           break;
         }
         case "kick-peer": {
@@ -1524,8 +1766,19 @@ export function createKordonDevServer(options = {}) {
                 pendingLeaves.delete(key);
               }
             }
+            for (const [waitingSocket, entry] of Array.from(pendingRejoinSockets.entries())) {
+              if (entry.roomId === rid) {
+                pendingRejoinSockets.delete(waitingSocket);
+                try {
+                  waitingSocket.end();
+                } catch {
+                  // ignore
+                }
+              }
+            }
             delete state.rooms[rid];
             if (state.kicks?.[rid]) delete state.kicks[rid];
+            if (state.rejoinRequests?.[rid]) delete state.rejoinRequests[rid];
             activeRooms.delete(rid);
             roomMemberSecrets.delete(rid);
             roomTokenKeys.delete(rid);

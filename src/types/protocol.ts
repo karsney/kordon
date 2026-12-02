@@ -184,6 +184,14 @@ export interface RoomMember {
   lastSeenAt: number;
 }
 
+export interface RejoinRequest {
+  clientId: string;
+  nickname: string;
+  avatarColor?: string;
+  avatarUrl?: string;
+  requestedAt: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   name: string;
@@ -194,6 +202,7 @@ export interface RoomSnapshot {
   channels: ChannelInfo[];
   peers: PeerState[];
   members?: RoomMember[];
+  rejoinRequests?: RejoinRequest[];
   messages: ChatMessage[];
 }
 
@@ -279,6 +288,7 @@ export type ClientToServerMessage =
   | { type: "voice-disconnect"; targetPeerId: string }
   | { type: "rotate-invite" }
   | { type: "kick-peer"; targetPeerId: string }
+  | { type: "rejoin-decision"; targetClientId: string; approve: boolean }
   | { type: "leave-room" }
   | { type: "typing"; channelId: string }
   | { type: "ping"; ts: number };
@@ -294,6 +304,9 @@ export type ServerToClientMessage =
   | { type: "channels-updated"; channels: ChannelInfo[] }
   | { type: "channel-unlocked"; channelId: string; messages: ChatMessage[] }
   | { type: "members-updated"; members: RoomMember[] }
+  | { type: "rejoin-pending"; roomId: string; roomName: string }
+  | { type: "rejoin-rejected"; roomId: string; roomName: string }
+  | { type: "rejoin-requests-updated"; requests: RejoinRequest[] }
   | { type: "invite-rotated"; inviteCode: string }
   | { type: "chat-message"; message: ChatMessage }
   | { type: "chat-updated"; message: ChatMessage }

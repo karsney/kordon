@@ -184,10 +184,11 @@ test("H264PeerChannel viewer sends READY on open, decodes chunked frames, and re
   viewer.close();
 });
 
-test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards bufferedAmount with 500ms keyframe throttle", () => {
+test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards bufferedAmount with 512KB/768KB caps, 1500ms cooldown, and onCongestion", () => {
   let readyCount = 0;
   let keyframeCount = 0;
   let unsupportedCount = 0;
+  const congestionEvents = [];
   let now = 1_000;
 
   const publisher = new H264PeerChannel({
@@ -201,6 +202,9 @@ test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards 
     },
     onPeerUnsupported: () => {
       unsupportedCount += 1;
+    },
+    onCongestion: (congested) => {
+      congestionEvents.push({ congested, at: now });
     },
     nowMs: () => now,
   });
@@ -225,37 +229,69 @@ test("H264PeerChannel publisher reacts to READY/KEYFRAME/UNSUPPORTED and guards 
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 1);
 
-  // 1 MB burst (within 2 MB budget) must NOT trigger congestion drop
-  ch.bufferedAmount = 1024 * 1024;
+  // 512 KB burst (within 512 KB budget) must NOT trigger congestion drop
+  ch.bufferedAmount = 512 * 1024;
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 2);
   assert.equal(keyframeCount, 1);
+  assert.deepEqual(congestionEvents, []);
 
-  // > 2 MB SCTP buffer pressure -> delta frame dropped & immediate keyframe requested (500ms throttle)
-  ch.bufferedAmount = 2 * 1024 * 1024 + 1;
+  // > 512 KB SCTP buffer pressure -> delta frame dropped, onCongestion(true) & keyframe requested (1500ms cooldown)
+  ch.bufferedAmount = 512 * 1024 + 1;
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 2);
   assert.equal(keyframeCount, 2);
+  assert.deepEqual(congestionEvents, [{ congested: true, at: 1000 }]);
 
-  // Subsequent drops within 500ms must be throttled
-  now += 200;
+  // Subsequent drops within 1500ms must be throttled
+  now += 1000;
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 2);
   assert.equal(keyframeCount, 2);
+  assert.equal(congestionEvents.length, 1);
 
-  // After >= 500ms while still congested, another keyframe request is allowed
-  now += 350;
+  // After >= 1500ms while still congested, another keyframe request is allowed
+  now += 600;
   assert.equal(publisher.sendChunks(deltaChunks, false), true);
   assert.equal(ch.sent.length, 2);
   assert.equal(keyframeCount, 3);
 
+  // Critical congestion (> 768 KB): even keyframes are skipped and congestionDropped stays true
   const keyChunks = chunkH264Frame(
     { width: 1280, height: 720, timestampUs: 2000, isKeyframe: true, payload: new Uint8Array(2000) },
     11,
     16000
   );
+  ch.bufferedAmount = 768 * 1024 + 1;
+  assert.equal(publisher.sendChunks(keyChunks, true), true);
+  assert.equal(ch.sent.length, 2);
+
+  // Once buffer drains <= 768 KB, keyframe is sent and clears congestionDropped
+  ch.bufferedAmount = 768 * 1024;
   assert.equal(publisher.sendChunks(keyChunks, true), true);
   assert.equal(ch.sent.length, 3);
+
+  // Clean sends above 256 KB do not clear congestion state
+  now += 2000;
+  ch.bufferedAmount = 300 * 1024;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(ch.sent.length, 4);
+  assert.equal(congestionEvents.length, 1);
+
+  // Clean sends <= 256 KB start the 4s recovery timer and clear after >= 4000ms
+  ch.bufferedAmount = 256 * 1024;
+  now += 1000;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(congestionEvents.length, 1);
+  now += 3999;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.equal(congestionEvents.length, 1);
+  now += 1;
+  assert.equal(publisher.sendChunks(deltaChunks, false), true);
+  assert.deepEqual(congestionEvents, [
+    { congested: true, at: 1000 },
+    { congested: false, at: 9600 },
+  ]);
 
   ch.emitMessage("UNSUPPORTED");
   assert.equal(unsupportedCount, 1);
@@ -505,7 +541,7 @@ test("H264PeerChannel viewer handles RESET by clearing reassembler, resetting de
   viewer.close();
 });
 
-test("H264PublishCoordinator requests capture keyframe immediately on congestionDropped with 500ms throttle", async () => {
+test("H264PublishCoordinator requests capture keyframe immediately on congestionDropped with 1500ms cooldown", async () => {
   let now = 5_000;
   let keyframeRequests = 0;
   const activeViewers = new Set(["v1"]);
@@ -551,15 +587,15 @@ test("H264PublishCoordinator requests capture keyframe immediately on congestion
     return buf;
   };
 
-  ch.bufferedAmount = 2 * 1024 * 1024 + 1024;
+  ch.bufferedAmount = 512 * 1024 + 1024;
   coord.broadcastEncodedFrame(makeDelta(16_666));
   assert.equal(keyframeRequests, 2);
 
-  now += 200;
+  now += 1000;
   coord.broadcastEncodedFrame(makeDelta(33_333));
   assert.equal(keyframeRequests, 2);
 
-  now += 400;
+  now += 600;
   coord.broadcastEncodedFrame(makeDelta(50_000));
   assert.equal(keyframeRequests, 3);
 

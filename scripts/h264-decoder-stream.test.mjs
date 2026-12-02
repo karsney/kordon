@@ -49,6 +49,8 @@ class FakeVideoDecoder {
   constructor(init) {
     this._init = init;
     this.state = "unconfigured";
+    this.decodeQueueSize = 0;
+    decoderState.lastDecoder = this;
   }
   configure(cfg) {
     this.state = "configured";
@@ -183,6 +185,7 @@ test("H264DecoderStream gates on keyframe, throttles keyframe requests, closes V
     payload: new Uint8Array(20_000),
   });
   assert.equal(decoderState.configs.length, 1);
+  assert.equal(decoderState.configs[0].codec, "avc1.4D4028");
   assert.equal(decoderState.configs[0].hardwareAcceleration, "no-preference");
   assert.equal(decoderState.configs[0].optimizeForLatency, true);
   assert.equal(decoderState.decoded.length, 1);
@@ -323,6 +326,69 @@ test("H264DecoderStream resets VideoDecoder before reconfiguring on resolution c
     "reset",
     "configure:2560x1440",
   ]);
+
+  await stream.close();
+});
+
+test("H264DecoderStream drops stale delta frames when decodeQueueSize > 4 and gates until keyframe", async () => {
+  resetFakeState();
+  let needKeyframeCalls = 0;
+  let now = 2000;
+  const stream = new H264DecoderStream({
+    onNeedKeyframe: () => {
+      needKeyframeCalls += 1;
+    },
+    nowMs: () => now,
+  });
+
+  stream.pushFrame({
+    frameId: 1,
+    width: 1920,
+    height: 1080,
+    timestampUs: 1000,
+    isKeyframe: true,
+    payload: new Uint8Array(10_000),
+  });
+  assert.equal(decoderState.decoded.length, 1);
+
+  // Backpressure: decodeQueueSize > 4 drops delta and gates on keyframe
+  decoderState.lastDecoder.decodeQueueSize = 5;
+  stream.pushFrame({
+    frameId: 2,
+    width: 1920,
+    height: 1080,
+    timestampUs: 17_000,
+    isKeyframe: false,
+    payload: new Uint8Array(2_000),
+  });
+  assert.equal(decoderState.decoded.length, 1);
+  assert.equal(needKeyframeCalls, 1);
+
+  // Even after queue drains, subsequent delta is gated until keyframe (respecting throttle)
+  decoderState.lastDecoder.decodeQueueSize = 0;
+  now += 200;
+  stream.pushFrame({
+    frameId: 3,
+    width: 1920,
+    height: 1080,
+    timestampUs: 33_000,
+    isKeyframe: false,
+    payload: new Uint8Array(2_000),
+  });
+  assert.equal(decoderState.decoded.length, 1);
+  assert.equal(needKeyframeCalls, 1);
+
+  // Keyframe resumes decoding
+  now += 600;
+  stream.pushFrame({
+    frameId: 4,
+    width: 1920,
+    height: 1080,
+    timestampUs: 50_000,
+    isKeyframe: true,
+    payload: new Uint8Array(10_000),
+  });
+  assert.equal(decoderState.decoded.length, 2);
 
   await stream.close();
 });

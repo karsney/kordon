@@ -212,7 +212,7 @@ async function renderLanguage(lang, savedRecordingDir) {
         "-i",
         tempMp4,
         "-filter_complex",
-        "fps=10,scale=960:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=128:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
+        "fps=8,scale=960:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle",
         "-loop",
         "0",
         tempGif,

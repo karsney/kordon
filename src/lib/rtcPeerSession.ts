@@ -53,6 +53,7 @@ export interface PeerSessionDeps {
   onH264Ready?: (peerId: string) => void;
   onH264NeedKeyframe?: (peerId: string) => void;
   onH264Unsupported?: (peerId: string) => void;
+  onH264Congestion?: (peerId: string, congested: boolean) => void;
 }
 
 /** Yanıtsız kalan tekliften sonra toparlanmaya geçmeden önce beklenen süre. */
@@ -93,6 +94,7 @@ export function createPeerSession(
     onPeerReady: () => deps.onH264Ready?.(peerId),
     onPeerNeedKeyframe: () => deps.onH264NeedKeyframe?.(peerId),
     onPeerUnsupported: () => deps.onH264Unsupported?.(peerId),
+    onCongestion: (congested) => deps.onH264Congestion?.(peerId, congested),
   });
 
   const session: PeerSession = {
@@ -353,8 +355,24 @@ export async function attachScreenSenders(
   }
 
   await applyVoiceSenderParamsIfPresent(session.voiceSender);
+  await applyScreenAudioSenderPriority(session.screenAudioSender);
   if (session.screenVideoSender) {
     await applySenderBitrate(session.screenVideoSender, config);
+  }
+}
+
+async function applyScreenAudioSenderPriority(sender: RTCRtpSender | null): Promise<void> {
+  if (!sender) return;
+  try {
+    const params = sender.getParameters();
+    if (!params.encodings || params.encodings.length === 0) params.encodings = [{}];
+    for (const enc of params.encodings) {
+      enc.priority = "high";
+      enc.networkPriority = "high";
+    }
+    await sender.setParameters(params);
+  } catch {
+    // Tarayıcı kısıtlaması: yok sayılır.
   }
 }
 

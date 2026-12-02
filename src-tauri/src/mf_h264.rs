@@ -7,9 +7,9 @@ use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 use windows::Win32::Media::MediaFoundation::{
     ICodecAPI, IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFSample, IMFTransform,
     MFCreateDXGIDeviceManager, MFCreateMemoryBuffer, MFCreateSample,
-    CODECAPI_AVEncCommonMeanBitRate, CODECAPI_AVEncVideoForceKeyFrame, METransformHaveOutput,
-    METransformNeedInput, MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_END_OF_STREAM,
-    MFT_OUTPUT_DATA_BUFFER, MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_INFO,
+    CODECAPI_AVEncVideoForceKeyFrame, METransformHaveOutput, METransformNeedInput,
+    MFT_MESSAGE_COMMAND_FLUSH, MFT_MESSAGE_NOTIFY_END_OF_STREAM, MFT_OUTPUT_DATA_BUFFER,
+    MFT_OUTPUT_STREAM_CAN_PROVIDE_SAMPLES, MFT_OUTPUT_STREAM_INFO,
     MFT_OUTPUT_STREAM_PROVIDES_SAMPLES, MF_EVENT_FLAG_NONE, MF_EVENT_FLAG_NO_WAIT,
     MF_E_NOTACCEPTING, MF_E_NO_EVENTS_AVAILABLE, MF_E_TRANSFORM_NEED_MORE_INPUT,
     MF_E_TRANSFORM_STREAM_CHANGE,
@@ -17,8 +17,9 @@ use windows::Win32::Media::MediaFoundation::{
 use windows_core::Interface;
 
 use crate::mf_h264_config::{
-    activate_hw_h264_mft, build_dxgi_sample, enumerate_hw_h264_activates, extract_packet,
-    read_activate_friendly_name, set_codec_u32, MfRuntimeGuard,
+    activate_hw_h264_mft, apply_codec_api_settings, build_dxgi_sample,
+    enumerate_hw_h264_activates, extract_packet, read_activate_friendly_name, set_codec_u32,
+    update_bitrate as update_codec_bitrate, MfRuntimeGuard,
 };
 use crate::video_encoder::{
     EncodedVideoPacket, VideoEncoderBackend, VideoEncoderConfig, VideoEncoderStats,
@@ -282,6 +283,9 @@ impl MfH264Encoder {
                     self.output_stream_info =
                         unsafe { self.transform.GetOutputStreamInfo(self.out_stream_id) }
                             .map_err(|err| format!("GetOutputStreamInfo after stream change: {err}"))?;
+                    if let Some(codec) = &self.codec_api {
+                        apply_codec_api_settings(codec, self.config.fps, self.config.bitrate_bps);
+                    }
                 }
                 Err(e) => return Err(format!("ProcessOutput failed: {e}")),
             }
@@ -316,8 +320,7 @@ impl VideoEncoderBackend for MfH264Encoder {
             .codec_api
             .as_ref()
             .ok_or_else(|| "Encoder does not expose ICodecAPI".to_string())?;
-        set_codec_u32(codec, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps)
-            .map_err(|e| format!("Failed to update bitrate: {e}"))?;
+        update_codec_bitrate(codec, bitrate_bps)?;
         self.config.bitrate_bps = bitrate_bps;
         Ok(())
     }

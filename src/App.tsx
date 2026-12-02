@@ -9,21 +9,20 @@ import { useChannelDeleteFlow } from "./hooks/useChannelDeleteFlow";
 import { useChannelPinPrompt } from "./hooks/useChannelPinPrompt";
 import { useChannelMutes } from "./hooks/useChannelMutes";
 import { Titlebar } from "./components/Titlebar";
-import { WelcomeScreen } from "./components/WelcomeScreen";
+import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen";
 import { ServerRail } from "./components/ServerRail";
 import { ChannelSidebar } from "./components/ChannelSidebar";
 import { TextChannelView } from "./components/TextChannelView";
 import { VoiceStageView } from "./components/VoiceStageView";
 import { VoiceSideChat } from "./components/VoiceSideChat";
 import { UpdateBanner } from "./components/UpdateBanner";
-import { DeleteChannelDialog } from "./components/DeleteChannelDialog";
-import { LeaveServerDialog, type LeaveServerTarget } from "./components/LeaveServerDialog";
+import { AppConfirmDialogs, type KickConfirmTarget } from "./components/AppConfirmDialogs";
+import { type LeaveServerTarget } from "./components/LeaveServerDialog";
 import { ResizeHandle } from "./components/ResizeHandle";
 import { ScreenShareModal } from "./components/ScreenShareModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { ServerSetupGuideModal } from "./components/ServerSetupGuideModal";
 import { MemberListSidebar } from "./components/MemberListSidebar";
-import { PinPromptDialog, ChannelPinPromptDialog } from "./components/ChannelDialogs";
 import { ServerUnreachableState } from "./components/ServerUnreachableState";
 import { ErrorToastBanner } from "./components/ErrorToastBanner";
 import { KordonToaster } from "./components/KordonToaster";
@@ -39,6 +38,8 @@ export default function App() {
   const [serverGuideOpen, setServerGuideOpen] = useState(false);
   const [quickSwitcherOpen, setQuickSwitcherOpen] = useState(false);
   const [leaveConfirmTarget, setLeaveConfirmTarget] = useState<LeaveServerTarget | null>(null);
+  const [kickConfirmTarget, setKickConfirmTarget] = useState<KickConfirmTarget | null>(null);
+  const [deleteMessageConfirmId, setDeleteMessageConfirmId] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(true);
   const [showVoiceChat, setShowVoiceChat] = useState(false);
   const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
@@ -104,11 +105,18 @@ export default function App() {
     setLeaveConfirmTarget({ roomId, name: activeMatch?.name ?? savedMatch?.name ?? "", isLastMember });
   };
 
+  const requestKickPeer = (targetPeerId: string) => {
+    const peer = session.room?.peers.find((p) => p.clientId === targetPeerId);
+    const member = session.room?.members?.find((m) => m.clientId === targetPeerId);
+    setKickConfirmTarget({ clientId: targetPeerId, nickname: peer?.nickname ?? member?.nickname ?? "" });
+  };
+
   const showWelcome =
     !session.profile || (!session.room && session.savedRooms.length === 0);
   const canOpenQuickSwitcher =
     !showWelcome && !shareModalOpen && !settingsOpen && !serverGuideOpen &&
-    !channelDelete.target && !channelPin.request && !session.pinPrompt && !leaveConfirmTarget;
+    !channelDelete.target && !channelPin.request && !session.pinPrompt &&
+    !leaveConfirmTarget && !kickConfirmTarget && !deleteMessageConfirmId;
   const locale = resolveLocale(session.settings.language ?? "auto");
 
   const titlebarContext = useMemo(() => {
@@ -137,7 +145,9 @@ export default function App() {
           <WelcomeScreen
             profile={session.profile}
             serverUrl={session.settings.serverUrl}
-            connecting={session.status === "connecting" && !session.room}
+            connecting={session.status === "connecting" && !session.room && !session.pendingRejoin}
+            pendingRejoin={session.pendingRejoin}
+            onCancelPendingRejoin={session.cancelPendingRejoin}
             onSaveProfile={session.saveUserProfile}
             onCreateRoom={session.createRoom}
             onJoinByCode={session.joinByCode}
@@ -191,6 +201,8 @@ export default function App() {
                   localStreaming={session.localStreaming}
                   unreadByChannel={session.unreadByChannel}
                   mutedChannelIds={mutedChannelIds}
+                  rejoinRequests={session.rejoinRequests}
+                  onRespondRejoinRequest={session.respondRejoinRequest}
                   onSelectTextChannel={(cid) => session.setActiveView({ kind: "text", channelId: cid })}
                   onSelectVoiceChannel={(cid) => void session.selectVoiceChannel(cid)}
                   onLeaveVoice={() => void session.leaveVoice()}
@@ -219,7 +231,7 @@ export default function App() {
                   onError={(msg) => session.setErrorBanner(msg)}
                   onRotateInvite={() => session.sendSignalMessage({ type: "rotate-invite" })}
                   onLeaveServer={openLeaveConfirm}
-                  onKickPeer={(targetPeerId) => session.sendSignalMessage({ type: "kick-peer", targetPeerId })}
+                  onKickPeer={requestKickPeer}
                   onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
                   onChangePeerVolume={session.updatePeerVolume}
                   onToggleChannelMute={toggleChannelMute}
@@ -262,9 +274,7 @@ export default function App() {
                       onRetryWatch={session.retryWatchPeer}
                       failedPeerIds={session.failedPeerIds}
                       onChangePeerVolume={session.updatePeerVolume}
-                      onKickPeer={(targetPeerId) =>
-                        session.sendSignalMessage({ type: "kick-peer", targetPeerId })
-                      }
+                      onKickPeer={requestKickPeer}
                       onDisconnectVoice={(targetPeerId) =>
                         session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
                       }
@@ -297,9 +307,7 @@ export default function App() {
                           onEditMessage={(messageId, text) =>
                             session.sendSignalMessage({ type: "chat-edit", messageId, text })
                           }
-                          onDeleteMessage={(messageId) =>
-                            session.sendSignalMessage({ type: "chat-delete", messageId })
-                          }
+                          onDeleteMessage={(messageId) => setDeleteMessageConfirmId(messageId)}
                           onReactMessage={(messageId, emoji) =>
                             session.sendSignalMessage({ type: "chat-react", messageId, emoji })
                           }
@@ -307,9 +315,7 @@ export default function App() {
                             session.sendSignalMessage({ type: "typing", channelId })
                           }
                           onChangePeerVolume={session.updatePeerVolume}
-                          onKickPeer={(targetPeerId) =>
-                            session.sendSignalMessage({ type: "kick-peer", targetPeerId })
-                          }
+                          onKickPeer={requestKickPeer}
                           onDisconnectVoice={(targetPeerId) =>
                             session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
                           }
@@ -359,12 +365,7 @@ export default function App() {
                             text,
                           })
                         }
-                        onDeleteMessage={(messageId) =>
-                          session.sendSignalMessage({
-                            type: "chat-delete",
-                            messageId,
-                          })
-                        }
+                        onDeleteMessage={(messageId) => setDeleteMessageConfirmId(messageId)}
                         onReactMessage={(messageId, emoji) =>
                           session.sendSignalMessage({
                             type: "chat-react",
@@ -380,9 +381,7 @@ export default function App() {
                         }
                         onToggleMembers={() => setShowMembers((v) => !v)}
                         onChangePeerVolume={session.updatePeerVolume}
-                        onKickPeer={(targetPeerId) =>
-                          session.sendSignalMessage({ type: "kick-peer", targetPeerId })
-                        }
+                        onKickPeer={requestKickPeer}
                         onDisconnectVoice={(targetPeerId) =>
                           session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
                         }
@@ -404,9 +403,7 @@ export default function App() {
                           you={session.you}
                           peerVolumes={session.peerVolumes}
                           onChangePeerVolume={session.updatePeerVolume}
-                          onKickPeer={(targetPeerId) =>
-                            session.sendSignalMessage({ type: "kick-peer", targetPeerId })
-                          }
+                          onKickPeer={requestKickPeer}
                           onDisconnectVoice={(targetPeerId) =>
                             session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
                           }
@@ -418,6 +415,10 @@ export default function App() {
                   )
                 )}
               </>
+            ) : session.pendingRejoin ? (
+              <div className="flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+                <PendingRejoinCard pendingRejoin={session.pendingRejoin} onCancel={session.cancelPendingRejoin} />
+              </div>
             ) : (
               <div className="flex flex-1 items-center justify-center bg-[#1e1f22] text-sm text-[#80848e]">
                 {session.status === "connecting"
@@ -483,36 +484,39 @@ export default function App() {
         onOpenExternalUrl={handleOpenExternalUrl}
       />
 
-      <DeleteChannelDialog
-        channel={channelDelete.target}
-        error={channelDelete.error}
-        submitting={channelDelete.submitting}
-        onCancel={channelDelete.cancel}
-        onConfirm={channelDelete.confirm}
-      />
-
-      <LeaveServerDialog
-        target={leaveConfirmTarget}
-        onClose={() => setLeaveConfirmTarget(null)}
-        onConfirm={(roomId) => {
+      <AppConfirmDialogs
+        channelDeleteTarget={channelDelete.target}
+        channelDeleteError={channelDelete.error}
+        channelDeleteSubmitting={channelDelete.submitting}
+        onCancelDeleteChannel={channelDelete.cancel}
+        onConfirmDeleteChannel={channelDelete.confirm}
+        leaveTarget={leaveConfirmTarget}
+        onCloseLeave={() => setLeaveConfirmTarget(null)}
+        onConfirmLeave={(roomId) => {
           setLeaveConfirmTarget(null);
           session.leaveServer(roomId);
         }}
-      />
-
-      <ChannelPinPromptDialog
-        channel={channelPin.request?.channel ?? null}
-        errorMsg={channelPin.request ? session.channelPinError : null}
-        onCancel={channelPin.cancel}
-        onSubmit={(_channelId, pin) => channelPin.submit(pin)}
-      />
-
-      <PinPromptDialog
-        open={Boolean(session.pinPrompt)}
-        roomLabel={session.pinPrompt?.roomName}
-        errorMsg={session.pinPrompt ? session.errorBanner : null}
-        onCancel={session.cancelPinPrompt}
-        onSubmit={session.submitPinPrompt}
+        kickTarget={session.room ? kickConfirmTarget : null}
+        onCloseKick={() => setKickConfirmTarget(null)}
+        onConfirmKick={(targetPeerId) => {
+          setKickConfirmTarget(null);
+          session.sendSignalMessage({ type: "kick-peer", targetPeerId });
+        }}
+        deleteMessageId={session.room ? deleteMessageConfirmId : null}
+        onCloseDeleteMessage={() => setDeleteMessageConfirmId(null)}
+        onConfirmDeleteMessage={(messageId) => {
+          setDeleteMessageConfirmId(null);
+          session.sendSignalMessage({ type: "chat-delete", messageId });
+        }}
+        channelPinTarget={channelPin.request?.channel ?? null}
+        channelPinError={channelPin.request ? session.channelPinError : null}
+        onCancelChannelPin={channelPin.cancel}
+        onSubmitChannelPin={channelPin.submit}
+        serverPinOpen={Boolean(session.pinPrompt)}
+        serverPinRoomLabel={session.pinPrompt?.roomName}
+        serverPinError={session.pinPrompt ? session.errorBanner : null}
+        onCancelServerPin={session.cancelPinPrompt}
+        onSubmitServerPin={session.submitPinPrompt}
       />
 
       <QuickSwitcherModal

@@ -17,8 +17,8 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 ## Neden Kordon?
 
 - **Ücretsiz plan dostu.** Küçük gruplar Cloudflare'ın ücretsiz planıyla başlayabilir. Kullanım sınırları ve isteğe bağlı TURN medya aktarımı maliyetleri sunucuyu barındıran kişinin Cloudflare hesabına bağlıdır.
-- **Hafif masaüstü uygulaması ve doğrudan medya.** Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler ve isteğe bağlı sistem sesi aktarır.
-- **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri ve otomatik İngilizce ve Türkçe dil desteği içerir.
+- **Hafif masaüstü uygulaması ve doğrudan medya.** Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler, stereo sistem sesi ve daha akıcı canlı video sunar.
+- **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri, sahipler ve yöneticiler için atılan üyelere yeniden katılma onayı, uygulama genelinde tutarlı işlem onayları ve otomatik İngilizce ve Türkçe dil desteği içerir.
 - **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi hesabında barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
 
 ## Ekran Görüntüleri

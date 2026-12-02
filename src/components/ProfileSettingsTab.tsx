@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
-import { AlertTriangle, Download, Trash2, Upload } from "lucide-react";
+import { Download, Trash2, Upload } from "lucide-react";
 import { useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { validateAvatarFile } from "../lib/avatarCompressor";
@@ -11,14 +11,7 @@ import {
 } from "../lib/profileBackup";
 import { UserAvatar } from "./UserAvatar";
 import { AvatarCropModal } from "./AvatarCropModal";
-import { ConfirmActions } from "./ui/confirm-actions";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 interface ProfileSettingsTabProps {
   nickname: string;
@@ -47,6 +40,7 @@ export function ProfileSettingsTab({
   const [backupStatus, setBackupStatus] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pendingBackup, setPendingBackup] = useState<ProfileBackup | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [confirmRemovePhoto, setConfirmRemovePhoto] = useState(false);
   const fileRef = useRef<HTMLInputElement | null>(null);
   const backupFileRef = useRef<HTMLInputElement | null>(null);
   const nicknameId = useId();
@@ -121,11 +115,7 @@ export function ProfileSettingsTab({
               {photo && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setPhoto(undefined);
-                    setPhotoError(null);
-                    commit(nickname, color, undefined);
-                  }}
+                  onClick={() => setConfirmRemovePhoto(true)}
                   className="flex h-9 items-center gap-1.5 rounded-md bg-[#2b2d31] px-3 text-xs font-semibold text-[#dbdee1] transition-colors hover:bg-kordon-red hover:text-white"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -293,77 +283,61 @@ export function ProfileSettingsTab({
           </p>
         </div>
 
-        {!confirmReset ? (
-          <div>
-            <button
-              type="button"
-              onClick={() => setConfirmReset(true)}
-              className="flex h-9 items-center gap-2 rounded-md bg-kordon-red/15 px-3.5 text-xs font-semibold text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              {t("settings.profile.resetAction")}
-            </button>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-3 rounded-lg border border-kordon-red/40 bg-[#18191c] p-3.5">
-            <p className="flex items-start gap-2 text-xs leading-relaxed text-[#f2f3f5]">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#f0b232]" />
-              <span>{t("settings.profile.resetWarning")}</span>
-            </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => {
-                  setConfirmReset(false);
-                  onResetProfile();
-                }}
-                className="h-8 rounded-md bg-kordon-red px-3.5 text-xs font-semibold text-white transition-colors hover:bg-[#a51919]"
-              >
-                {t("settings.profile.resetConfirmAction")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmReset(false)}
-                className="h-8 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#dbdee1] transition-colors hover:bg-[#313338]"
-              >
-                {t("common.actions.cancel")}
-              </button>
-            </div>
-          </div>
-        )}
+        <div>
+          <button
+            type="button"
+            onClick={() => setConfirmReset(true)}
+            className="flex h-9 items-center gap-2 rounded-md bg-kordon-red/15 px-3.5 text-xs font-semibold text-kordon-red transition-colors hover:bg-kordon-red hover:text-white"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {t("settings.profile.resetAction")}
+          </button>
+        </div>
       </div>
 
-      <Dialog
-        open={pendingBackup !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingBackup(null);
+      <ConfirmDialog
+        open={confirmRemovePhoto}
+        title={t("settings.profile.removePhotoConfirmTitle")}
+        description={t("settings.profile.removePhotoConfirmDesc")}
+        confirmLabel={t("settings.profile.removePhotoConfirmAction")}
+        onClose={() => setConfirmRemovePhoto(false)}
+        onConfirm={() => {
+          setConfirmRemovePhoto(false);
+          setPhoto(undefined);
+          setPhotoError(null);
+          commit(nickname, color, undefined);
         }}
-      >
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <AlertTriangle className="h-4 w-4 shrink-0 text-[#f0b232]" />
-              {t("settings.profile.importConfirmTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-[13px] leading-relaxed">
-              {t("settings.profile.importConfirmDesc", {
-                name: pendingBackup?.profile.nickname ?? "",
-              })}
-            </DialogDescription>
-          </DialogHeader>
-          <ConfirmActions
-            onCancel={() => setPendingBackup(null)}
-            onConfirm={() => {
-              if (!pendingBackup) return;
-              const next = pendingBackup;
-              setPendingBackup(null);
-              onRestoreBackup(next);
-              toast.success(t("settings.profile.importSuccess"));
-            }}
-            confirmLabel={t("settings.profile.importConfirmAction")}
-          />
-        </DialogContent>
-      </Dialog>
+      />
+
+      <ConfirmDialog
+        open={confirmReset}
+        title={t("settings.profile.resetTitle")}
+        description={t("settings.profile.resetDesc")}
+        warningText={t("settings.profile.resetWarning")}
+        confirmLabel={t("settings.profile.resetConfirmAction")}
+        onClose={() => setConfirmReset(false)}
+        onConfirm={() => {
+          setConfirmReset(false);
+          onResetProfile();
+        }}
+      />
+
+      <ConfirmDialog
+        open={pendingBackup !== null}
+        title={t("settings.profile.importConfirmTitle")}
+        description={t("settings.profile.importConfirmDesc", {
+          name: pendingBackup?.profile.nickname ?? "",
+        })}
+        confirmLabel={t("settings.profile.importConfirmAction")}
+        onClose={() => setPendingBackup(null)}
+        onConfirm={() => {
+          if (!pendingBackup) return;
+          const next = pendingBackup;
+          setPendingBackup(null);
+          onRestoreBackup(next);
+          toast.success(t("settings.profile.importSuccess"));
+        }}
+      />
     </div>
   );
 }

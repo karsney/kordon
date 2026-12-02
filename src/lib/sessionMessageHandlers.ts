@@ -1,10 +1,18 @@
 import type { Dispatch, MutableRefObject, SetStateAction } from "react";
-import { isChannelPinErrorCode, resolveServerError, type ReactiveText } from "../i18n";
+import { toast } from "sonner";
+import {
+  isChannelPinErrorCode,
+  resolveServerError,
+  type ReactiveText,
+  type TranslationKey,
+  type TranslationParams,
+} from "../i18n";
 import type { MediaTransport } from "../types/mediaTransport";
 import type {
   AppSettings,
   ClientToServerMessage,
   GameActivity,
+  RejoinRequest,
   RoomSnapshot,
   SavedRoomRef,
   ServerToClientMessage,
@@ -19,7 +27,15 @@ import { resyncVoiceSession } from "./voiceResync";
 
 type RoomHello = Extract<ClientToServerMessage, { type: "hello" }>;
 type RoomSnapshotMsg = Extract<ServerToClientMessage, { type: "room-snapshot" }>;
+type RejoinPendingMsg = Extract<ServerToClientMessage, { type: "rejoin-pending" }>;
+type RejoinRequestsUpdatedMsg = Extract<ServerToClientMessage, { type: "rejoin-requests-updated" }>;
+type RejoinRejectedMsg = Extract<ServerToClientMessage, { type: "rejoin-rejected" }>;
 type ServerErrorMsg = Extract<ServerToClientMessage, { type: "error" }>;
+
+export interface PendingRejoinState {
+  roomId: string;
+  roomName: string;
+}
 
 export interface SessionHelloState {
   hello: RoomHello;
@@ -34,6 +50,7 @@ export interface SessionMessageContext {
   settingsRef: MutableRefObject<AppSettings>;
   lastHelloRef: MutableRefObject<SessionHelloState | null>;
   pendingUnlockRef: MutableRefObject<{ channelId: string; kind: "text" | "voice"; selectView?: boolean } | null>;
+  rejoinRequestsRef: MutableRefObject<RejoinRequest[]>;
   restorePreviousRoomRef: MutableRefObject<boolean>;
   preserveErrorOnceRef: MutableRefObject<boolean>;
   currentServerUrlRef: MutableRefObject<string>;
@@ -52,7 +69,10 @@ export interface SessionMessageContext {
   setStatus: Dispatch<SetStateAction<SignalingStatus>>;
   setPinPrompt: Dispatch<SetStateAction<SessionHelloState | null>>;
   setChannelPinErrorState: Dispatch<SetStateAction<ReactiveText | null>>;
+  setRejoinRequests: Dispatch<SetStateAction<RejoinRequest[]>>;
+  setPendingRejoin: Dispatch<SetStateAction<PendingRejoinState | null>>;
   setErrorBanner: (msg: ReactiveText | null) => void;
+  translateSession: (key: TranslationKey, params?: TranslationParams) => string;
   resetReachability: () => void;
   clearAllTyping: () => void;
   resetLocalVoiceUi: () => void;
@@ -70,6 +90,10 @@ export async function handleRoomSnapshotMessage(
   ctx.resetReachability();
   ctx.setPinPrompt(null);
   ctx.setChannelPinErrorState(null);
+  ctx.setPendingRejoin(null);
+  const initialRequests = msg.snapshot.rejoinRequests ?? [];
+  ctx.rejoinRequestsRef.current = initialRequests;
+  ctx.setRejoinRequests(initialRequests);
   const isSameRoomReconnect = Boolean(
     ctx.roomRef.current && ctx.roomRef.current.roomId === msg.snapshot.roomId
   );
@@ -179,4 +203,51 @@ export async function handleServerErrorMessage(
   } else if (!ctx.signalingRef.current?.isRoomReady) {
     ctx.signalingRef.current?.disconnect();
   }
+}
+
+export function handleRejoinPendingMessage(
+  ctx: SessionMessageContext,
+  msg: RejoinPendingMsg
+): void {
+  ctx.restorePreviousRoomRef.current = false;
+  ctx.resetReachability();
+  ctx.setPinPrompt(null);
+  ctx.setChannelPinErrorState(null);
+  ctx.setErrorBanner(null);
+  if (ctx.roomRef.current) {
+    ctx.clearAllTyping();
+    ctx.resetLocalVoiceUi();
+    void ctx.rtcRef.current?.leaveVoiceChannel();
+    ctx.setRoom(null);
+  }
+  ctx.rejoinRequestsRef.current = [];
+  ctx.setRejoinRequests([]);
+  ctx.setPendingRejoin({ roomId: msg.roomId, roomName: msg.roomName });
+  ctx.setStatus("connected");
+}
+
+export function handleRejoinRequestsUpdated(
+  ctx: SessionMessageContext,
+  msg: RejoinRequestsUpdatedMsg
+): void {
+  const prev = ctx.rejoinRequestsRef.current;
+  ctx.rejoinRequestsRef.current = msg.requests;
+  ctx.setRejoinRequests(msg.requests);
+  if (ctx.roomRef.current && msg.requests.length > prev.length) {
+    const added =
+      msg.requests.find((r) => !prev.some((p) => p.clientId === r.clientId)) ??
+      msg.requests[msg.requests.length - 1];
+    if (added) {
+      toast(ctx.translateSession("modals.rejoin.toastRequested", { nickname: added.nickname }));
+    }
+  }
+}
+
+export function handleRejoinRejected(
+  ctx: SessionMessageContext,
+  msg: RejoinRejectedMsg
+): void {
+  ctx.setPendingRejoin(null);
+  ctx.teardownSession(true);
+  toast.error(ctx.translateSession("modals.rejoin.rejectedToast", { roomName: msg.roomName }));
 }

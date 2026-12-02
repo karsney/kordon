@@ -108,8 +108,19 @@ class FakeRTCPeerConnection {
   getReceivers() {
     return [];
   }
-  addTrack() {
-    return { getParameters: () => ({}), setParameters: async () => {} };
+  addTrack(track) {
+    const sender = {
+      track,
+      lastParams: null,
+      getParameters: () => ({ encodings: [{}] }),
+      setParameters: async (p) => {
+        sender.lastParams = p;
+      },
+      replaceTrack: async (next) => {
+        sender.track = next;
+      },
+    };
+    return sender;
   }
   close() {
     this.signalingState = "closed";
@@ -143,8 +154,8 @@ const { outputFiles } = await build({
   stdin: {
     contents: [
       'export { isScreenAudioTrack } from "./src/lib/rtcTracks.ts";',
-      'export { createPeerSession, closePeerSession } from "./src/lib/rtcPeerSession.ts";',
-      'export { handleSessionSignal } from "./src/lib/rtcNegotiation.ts";',
+      'export { createPeerSession, closePeerSession, attachScreenSenders } from "./src/lib/rtcPeerSession.ts";',
+      'export { handleSessionSignal, preferMediaQualitySdp } from "./src/lib/rtcNegotiation.ts";',
       'export { handlePeerJoined, handlePeerResumed } from "./src/lib/sessionPeerHandlers.ts";',
       'export { DEFAULT_SETTINGS } from "./src/lib/storage.ts";',
     ].join("\n"),
@@ -163,7 +174,9 @@ const {
   isScreenAudioTrack,
   createPeerSession,
   closePeerSession,
+  attachScreenSenders,
   handleSessionSignal,
+  preferMediaQualitySdp,
   handlePeerJoined,
   handlePeerResumed,
   DEFAULT_SETTINGS,
@@ -343,4 +356,85 @@ test("handlePeerJoined resets stale PeerSession for sameMemberInChannel while pe
   assert.equal(calls.reset, 0);
   assert.equal(calls.reconcile, 1);
   assert.equal(calls.sync, 1);
+});
+
+test("preferMediaQualitySdp keeps 1st m=audio mono 64kbps and sets 2nd+ m=audio stereo 128kbps", () => {
+  const singleAudioSdp = [
+    "v=0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "c=IN IP4 0.0.0.0",
+    "a=fmtp:111 minptime=10;useinbandfec=1",
+    "",
+  ].join("\r\n");
+
+  const singleOut = preferMediaQualitySdp(singleAudioSdp, null);
+  assert.ok(singleOut.includes("a=fmtp:111 minptime=10;useinbandfec=1;useinbandfec=1;stereo=0;ptime=20;maxaveragebitrate=64000\r\n"));
+
+  const multiAudioSdp = [
+    "v=0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "c=IN IP4 0.0.0.0",
+    "a=fmtp:111 minptime=10;useinbandfec=1",
+    "m=video 9 UDP/TLS/RTP/SAVPF 96",
+    "c=IN IP4 0.0.0.0",
+    "a=fmtp:96 level-asymmetry-allowed=1;packetization-mode=1",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "c=IN IP4 0.0.0.0",
+    "a=fmtp:111 minptime=10",
+    "",
+  ].join("\r\n");
+
+  const multiOut = preferMediaQualitySdp(multiAudioSdp, 10);
+  const audioSections = multiOut.split(/(?=m=)/).filter((s) => s.startsWith("m=audio"));
+  assert.equal(audioSections.length, 2);
+  assert.ok(audioSections[0].includes("stereo=0;ptime=20;maxaveragebitrate=64000"));
+  assert.ok(audioSections[1].includes("stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1"));
+  assert.equal(preferMediaQualitySdp(multiOut, 10), multiOut);
+});
+
+test("attachScreenSenders sets high priority on screenAudioSender without capping bitrate to 64kbps", async () => {
+  const micTrack = makeTrack("audio", "mic-1");
+  const micStream = new FakeMediaStream([micTrack], "mic-stream");
+  const session = createPeerSession("peer-b", {
+    localClientId: () => "peer-a",
+    iceServers: () => [],
+    screenConfig: () => null,
+    localScreenStreamId: () => null,
+    settings: () => DEFAULT_SETTINGS,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    micTrack: () => micTrack,
+    micStream: () => micStream,
+    sendSignal: () => {},
+    emitRemoteStreams: () => {},
+    onRecover: () => {},
+    onConnectionIssue: () => {},
+  });
+
+  try {
+    const screenAudio = makeTrack("audio", "screen-audio-1");
+    const screenVideo = makeTrack("video", "screen-video-1");
+    const screenStream = new FakeMediaStream([screenVideo, screenAudio], "screen-stream-1");
+
+    await attachScreenSenders(session, screenStream, {
+      sourceId: 0,
+      sourceKind: "monitor",
+      sourceTitle: "Screen 1",
+      sourcePid: null,
+      shareAudio: true,
+      preset: "1080p",
+      width: 1920,
+      height: 1080,
+      fps: 60,
+      bitrateMbps: 10,
+    });
+
+    assert.ok(session.screenAudioSender);
+    assert.ok(session.screenAudioSender.lastParams);
+    assert.equal(session.screenAudioSender.lastParams.encodings[0].priority, "high");
+    assert.equal(session.screenAudioSender.lastParams.encodings[0].networkPriority, "high");
+    assert.equal(session.screenAudioSender.lastParams.encodings[0].maxBitrate, undefined);
+  } finally {
+    closePeerSession(session);
+  }
 });

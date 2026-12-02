@@ -945,8 +945,7 @@ try {
       assert.equal(afterKickTypes.includes("peer-joined"), false, "kick sonrası otomatik katılım olmamalı");
       memberFifth.close();
 
-      // Kick kalıcı ban değildir: bilinçli ve yetkili yeni katılım ürün
-      // politikasına (davet kodu) tabidir ve çalışmaya devam eder.
+      // Atılan üye bilinçli `join` denediğinde doğrudan giremez; onay bekler.
       const memberSixth = await connectClient(graceUrl);
       memberSixth.send({
         type: "hello",
@@ -955,10 +954,16 @@ try {
         action: "join",
         inviteCode: graceSnap.snapshot.inviteCode,
       });
+      const pendingSixth = await memberSixth.nextOfType("rejoin-pending");
+      assert.equal(pendingSixth.roomId, graceSnap.snapshot.roomId);
+      const reqUpdate = await owner.nextOfType("rejoin-requests-updated");
+      assert.equal(reqUpdate.requests.some((r) => r.clientId === "grace-member"), true);
+
+      owner.send({ type: "rejoin-decision", targetClientId: "grace-member", approve: true });
       const rejoinSnap = await memberSixth.nextOfType("room-snapshot");
-      assert.equal(rejoinSnap.snapshot.roomId, graceSnap.snapshot.roomId, "bilinçli yeniden katılım açık olmalı");
+      assert.equal(rejoinSnap.snapshot.roomId, graceSnap.snapshot.roomId, "onaylanan katılım odaya girmeli");
       const rejoined = await owner.nextOfType("peer-joined");
-      assert.equal(rejoined.peer.clientId, "grace-member", "bilinçli yeniden katılım roster'a gelmeli");
+      assert.equal(rejoined.peer.clientId, "grace-member", "onaylanan katılım roster'a gelmeli");
       memberSixth.close();
       owner.close();
     } finally {
@@ -1359,12 +1364,86 @@ try {
         inviteCode: kickInvite,
         pin: "2468",
       });
-      const rejoinSnap = await offlineRejoin.nextOfType("room-snapshot");
-      assert.equal(rejoinSnap.snapshot.roomId, kickRoomId);
+      const offlinePending = await offlineRejoin.nextOfType("rejoin-pending");
+      assert.equal(offlinePending.roomId, kickRoomId);
+      const ownerReqUpdate = await owner.nextOfType("rejoin-requests-updated");
+      assert.equal(ownerReqUpdate.requests.some((r) => r.clientId === "kick-offline"), true);
+      const adminReqUpdate = await admin.nextOfType("rejoin-requests-updated");
+      assert.equal(adminReqUpdate.requests.some((r) => r.clientId === "kick-offline"), true);
+
+      // Regular member does not receive rejoin-requests-updated and cannot decide.
+      await sleep(80);
+      assert.equal(regular.types().includes("rejoin-requests-updated"), false);
+      regular.send({ type: "rejoin-decision", targetClientId: "kick-offline", approve: true });
+      await sleep(80);
+      assert.equal(offlineRejoin.types().includes("room-snapshot"), false);
+
+      // Owner rejects -> rejoin-rejected and user stays kicked.
+      owner.send({ type: "rejoin-decision", targetClientId: "kick-offline", approve: false });
+      const rejectedEvt = await offlineRejoin.nextOfType("rejoin-rejected");
+      assert.equal(rejectedEvt.roomId, kickRoomId);
+      const afterRejectOwnerReqs = await owner.nextOfType("rejoin-requests-updated");
+      assert.equal(afterRejectOwnerReqs.requests.some((r) => r.clientId === "kick-offline"), false);
       offlineRejoin.close();
 
+      // Still kicked on next join attempt -> pending again; owner/admin snapshot includes rejoinRequests, member does not.
+      const offlineRejoin2 = await connectClient(kickUrl);
+      offlineRejoin2.send({
+        type: "hello",
+        clientId: "kick-offline",
+        clientSecret: "offline-secret-2",
+        nickname: "Cevrimdisi",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      await offlineRejoin2.nextOfType("rejoin-pending");
+      await owner.nextOfType("rejoin-requests-updated");
+
+      const regularCheck = await connectClient(kickUrl);
+      regularCheck.send({
+        type: "hello",
+        clientId: "kick-regular-2",
+        nickname: "Uye2",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      const regularCheckSnap = await regularCheck.nextOfType("room-snapshot");
+      assert.equal("rejoinRequests" in regularCheckSnap.snapshot, false);
+      regularCheck.close();
+
+      const adminSnapCheck = await connectClient(kickUrl);
+      adminSnapCheck.send({
+        type: "hello",
+        clientId: "kick-admin",
+        clientSecret: "kick-admin-secret",
+        nickname: "Yonetici",
+        action: "join",
+        inviteCode: kickInvite,
+      });
+      const adminSnapWithReqs = await adminSnapCheck.nextOfType("room-snapshot");
+      assert.equal(
+        adminSnapWithReqs.snapshot.rejoinRequests?.some((r) => r.clientId === "kick-offline"),
+        true
+      );
+      await sleep(50);
+      owner.drain();
+      regular.drain();
+
+      // Admin approves waiting socket -> immediate room-snapshot + peer-joined + members-updated.
+      adminSnapCheck.send({ type: "rejoin-decision", targetClientId: "kick-offline", approve: true });
+      const rejoinSnap = await offlineRejoin2.nextOfType("room-snapshot");
+      assert.equal(rejoinSnap.snapshot.roomId, kickRoomId);
+      assert.equal("rejoinRequests" in rejoinSnap.snapshot, false);
+      const joinedBroadcast = await owner.nextOfType("peer-joined");
+      assert.equal(joinedBroadcast.peer.clientId, "kick-offline");
+      const membersAfterApprove = await regular.nextOfType("members-updated");
+      assert.equal(membersAfterApprove.members.some((m) => m.clientId === "kick-offline"), true);
+      offlineRejoin2.close();
+
       // Owner kicks offline admin -> removed from room.members and adminIds.
-      admin.close();
+      adminSnapCheck.close();
       await owner.nextOfType("peer-left");
       await sleep(100);
       owner.drain();
@@ -1382,9 +1461,27 @@ try {
         inviteCode: kickInvite,
         pin: "2468",
       });
-      const adminRejoinSnap = await adminRejoin.nextOfType("room-snapshot");
-      assert.equal(adminRejoinSnap.you.role, "member");
+      await adminRejoin.nextOfType("rejoin-pending");
+      await owner.nextOfType("rejoin-requests-updated");
+      // Waiting socket disconnects before owner approves -> approval still clears kick status for next join!
       adminRejoin.close();
+      await sleep(80);
+      owner.send({ type: "rejoin-decision", targetClientId: "kick-admin", approve: true });
+      await owner.nextOfType("rejoin-requests-updated");
+
+      const adminRejoinAfterApprove = await connectClient(kickUrl);
+      adminRejoinAfterApprove.send({
+        type: "hello",
+        clientId: "kick-admin",
+        clientSecret: "kick-admin-secret-2",
+        nickname: "Yonetici",
+        action: "join",
+        inviteCode: kickInvite,
+        pin: "2468",
+      });
+      const adminRejoinSnap = await adminRejoinAfterApprove.nextOfType("room-snapshot");
+      assert.equal(adminRejoinSnap.you.role, "member");
+      adminRejoinAfterApprove.close();
 
       regular.close();
       owner.close();

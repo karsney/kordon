@@ -1,12 +1,5 @@
-import { LogOut } from "lucide-react";
 import { useI18n } from "../i18n";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
+import { ConfirmDialog } from "./ConfirmDialog";
 
 export interface LeaveServerTarget {
   roomId: string;
@@ -29,49 +22,22 @@ export function LeaveServerDialog({
   const { t } = useI18n();
 
   return (
-    <Dialog
+    <ConfirmDialog
       open={target !== null}
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      title={t("modals.leaveServer.title")}
+      description={t("modals.leaveServer.description", {
+        name: target?.name ?? "",
+      })}
+      warningText={
+        target?.isLastMember
+          ? t("modals.leaveServer.lastMemberWarning")
+          : undefined
+      }
+      confirmLabel={t("modals.leaveServer.confirm")}
+      onClose={onClose}
+      onConfirm={() => {
+        if (target) onConfirm(target.roomId);
       }}
-    >
-      <DialogContent className="max-w-sm">
-        <DialogHeader>
-          <DialogTitle className="text-[16px]">
-            {t("modals.leaveServer.title")}
-          </DialogTitle>
-          <DialogDescription asChild>
-            <p className="text-[13px] leading-relaxed">
-              {target?.isLastMember
-                ? t("modals.leaveServer.lastMemberWarning")
-                : t("modals.leaveServer.description", {
-                    name: target?.name ?? "",
-                  })}
-            </p>
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex justify-end gap-2 border-t border-white/[0.06] pt-3">
-          <button
-            type="button"
-            onClick={onClose}
-            autoFocus
-            className="h-9 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#35373e]"
-          >
-            {t("common.actions.cancel")}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (target) onConfirm(target.roomId);
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
-          >
-            <LogOut className="h-3.5 w-3.5" />
-            {t("modals.leaveServer.confirm")}
-          </button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    />
   );
 }

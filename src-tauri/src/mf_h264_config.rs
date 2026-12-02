@@ -11,7 +11,8 @@ use windows::Win32::Media::MediaFoundation::{
     IMFDXGIDeviceManager, IMFMediaEventGenerator, IMFMediaType, IMFSample, IMFTransform,
     MFCreateDXGISurfaceBuffer, MFCreateMediaType, MFCreateSample, MFMediaType_Video, MFShutdown,
     MFStartup, MFTEnumEx, MFVideoFormat_H264, MFVideoFormat_NV12, MFVideoInterlace_Progressive,
-    CODECAPI_AVEncCommonLowLatency, CODECAPI_AVEncCommonMeanBitRate,
+    CODECAPI_AVEncCommonBufferSize, CODECAPI_AVEncCommonLowLatency,
+    CODECAPI_AVEncCommonMaxBitRate, CODECAPI_AVEncCommonMeanBitRate,
     CODECAPI_AVEncCommonRateControlMode, CODECAPI_AVEncMPVDefaultBPictureCount,
     CODECAPI_AVEncMPVGOPSize, CODECAPI_AVLowLatencyMode, MFSampleExtension_CleanPoint,
     MFT_CATEGORY_VIDEO_ENCODER, MFT_ENUM_FLAG_ASYNCMFT, MFT_ENUM_FLAG_HARDWARE,
@@ -137,7 +138,21 @@ pub fn read_activate_friendly_name(act: &IMFActivate) -> String {
     }
 }
 
-pub fn configure_codec_api_low_latency(
+/// Computes `(max_bitrate_bps, vbv_buffer_size_bytes)` to cap scene-cut bitrate spikes.
+pub fn compute_vbv_params(bitrate_bps: u32) -> (u32, u32) {
+    if bitrate_bps == 0 {
+        return (0, 0);
+    }
+    let max_bitrate_bps = ((bitrate_bps as f64) * 1.25)
+        .round()
+        .min(u32::MAX as f64) as u32;
+    let max_bitrate_bps = max_bitrate_bps.max(bitrate_bps);
+    // MediaFoundation CODECAPI_AVEncCommonBufferSize is in bytes; 0.5s buffer = bitrate_bps / 8 / 2.
+    let buffer_size_bytes = (bitrate_bps / 16).max(1);
+    (max_bitrate_bps, buffer_size_bytes)
+}
+
+pub fn apply_codec_api_settings(
     codec: &ICodecAPI,
     fps: u32,
     bitrate_bps: u32,
@@ -156,7 +171,10 @@ pub fn configure_codec_api_low_latency(
         );
     }
 
+    let (max_bitrate_bps, buffer_size_bytes) = compute_vbv_params(bitrate_bps);
     let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps);
+    let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonMaxBitRate, max_bitrate_bps);
+    let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonBufferSize, buffer_size_bytes);
     let _ = set_codec_u32(codec, &CODECAPI_AVEncMPVDefaultBPictureCount, 0);
     let _ = set_codec_u32(codec, &CODECAPI_AVEncMPVGOPSize, fps.max(1).saturating_mul(2));
     if set_codec_bool(codec, &CODECAPI_AVLowLatencyMode, true).is_err() {
@@ -165,6 +183,15 @@ pub fn configure_codec_api_low_latency(
     if set_codec_bool(codec, &CODECAPI_AVEncCommonLowLatency, true).is_err() {
         let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonLowLatency, 1);
     }
+}
+
+pub fn update_bitrate(codec: &ICodecAPI, bitrate_bps: u32) -> Result<(), String> {
+    set_codec_u32(codec, &CODECAPI_AVEncCommonMeanBitRate, bitrate_bps)
+        .map_err(|e| format!("Failed to update bitrate: {e}"))?;
+    let (max_bitrate_bps, buffer_size_bytes) = compute_vbv_params(bitrate_bps);
+    let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonMaxBitRate, max_bitrate_bps);
+    let _ = set_codec_u32(codec, &CODECAPI_AVEncCommonBufferSize, buffer_size_bytes);
+    Ok(())
 }
 
 pub fn build_h264_output_type(
@@ -268,7 +295,7 @@ pub fn configure_mft_types_and_streams(
     }
 
     if let Ok(codec) = transform.cast::<ICodecAPI>() {
-        configure_codec_api_low_latency(&codec, config.fps, config.bitrate_bps);
+        apply_codec_api_settings(&codec, config.fps, config.bitrate_bps);
     }
 
     let out_info = unsafe { transform.GetOutputStreamInfo(out_id) }
@@ -412,7 +439,7 @@ pub fn activate_hw_h264_mft(
 
     let codec_api = transform.cast::<ICodecAPI>().ok();
     if let Some(codec) = &codec_api {
-        configure_codec_api_low_latency(codec, config.fps, config.bitrate_bps);
+        apply_codec_api_settings(codec, config.fps, config.bitrate_bps);
     }
 
     let (in_stream_id, out_stream_id, output_stream_info) =
@@ -435,4 +462,18 @@ pub fn activate_hw_h264_mft(
         out_stream_id,
         output_stream_info,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compute_vbv_params;
+
+    #[test]
+    fn compute_vbv_params_caps_max_bitrate_and_half_second_byte_buffer() {
+        assert_eq!(compute_vbv_params(10_000_000), (12_500_000, 625_000));
+        assert_eq!(compute_vbv_params(8_000_000), (10_000_000, 500_000));
+        assert_eq!(compute_vbv_params(0), (0, 0));
+        assert_eq!(compute_vbv_params(1), (1, 1));
+        assert_eq!(compute_vbv_params(u32::MAX), (u32::MAX, u32::MAX / 16));
+    }
 }

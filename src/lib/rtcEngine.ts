@@ -254,16 +254,11 @@ export class RtcEngine implements MediaTransport {
         return;
       }
     } else {
-      const bestRttMs = await this.adaptive.evaluateAll(
-        this.peers, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps)
-      );
+      const bestRttMs = await this.adaptive.evaluateAll(this.peers, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps));
       if (bestRttMs !== null) this.callbacks.onVoicePingChange?.(bestRttMs);
     }
     if (this.callbacks.onStreamStats) {
-      const snap = await this.stats.poll(
-        this.peers, this.activeViewers, this.watchedPeers, Boolean(this.screenConfig),
-        () => this.h264Pub.getStats()
-      );
+      const snap = await this.stats.poll(this.peers, this.activeViewers, this.watchedPeers, Boolean(this.screenConfig), () => this.h264Pub.getStats());
       if (snap) this.callbacks.onStreamStats(snap);
     }
   }
@@ -317,6 +312,7 @@ export class RtcEngine implements MediaTransport {
       onH264Ready: (id) => this.h264Pub.onViewerReady(id),
       onH264NeedKeyframe: (id) => this.h264Pub.onViewerKeyframeRequest(id),
       onH264Unsupported: (id) => this.h264Pub.onViewerUnsupported(id),
+      onH264Congestion: (id, c) => this.adaptive.setDataChannelCongestion(id, c, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps)),
     }, this.recoveryFor(peerId));
     this.peers.set(peerId, session);
     if (this.watchedPeers.has(peerId)) session.h264.setWatching(true);
@@ -481,6 +477,7 @@ export class RtcEngine implements MediaTransport {
 
   async stopScreenShare(): Promise<void> {
     this.h264Pub.reset();
+    this.adaptive.reset();
     this.activeViewers.clear();
     this.localPreviewActive = false;
     this.callbacks.onStreamViewerCountChange(0);
@@ -503,6 +500,7 @@ export class RtcEngine implements MediaTransport {
   handleViewerUnwatchRequest(viewerId: string): void {
     this.activeViewers.delete(viewerId);
     this.h264Pub.removeViewer(viewerId);
+    this.adaptive.setDataChannelCongestion(viewerId, false, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps));
     const session = this.peers.get(viewerId);
     if (session) detachScreenSenders(session);
     this.syncCapturePause();

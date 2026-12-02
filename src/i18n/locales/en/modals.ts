@@ -79,9 +79,12 @@ export const modals = {
     savePin: "Save PIN",
     pinRemoved: "Server PIN removed.",
     removePin: "Remove PIN",
+    removePinConfirmTitle: "Remove Server PIN",
+    removePinConfirmDescription: "Anyone with the invite code will be able to join without entering a PIN.",
     pinInvalid: "Enter 4 digits.",
     inviteCodeTitle: "Invite Code",
     rotateInvite: "Reset Code",
+    rotateConfirmTitle: "Reset Invite Code",
     rotateInviteWarning:
       "Resetting invalidates the old code. Current members stay in the server.",
     inviteRotated: "Invite code reset.",
@@ -184,6 +187,27 @@ export const modals = {
     lastMemberWarning:
       "You are the last member in this server. Leaving will permanently delete the server and its invite link.",
     confirm: "Leave Server",
+  },
+  kickMember: {
+    title: "Kick Member",
+    description:
+      "{nickname} will be removed from the server and will need owner or admin approval to rejoin.",
+    confirm: "Kick",
+  },
+  deleteMessage: {
+    title: "Delete Message",
+    description: "Are you sure you want to delete this message? This cannot be undone.",
+    confirm: "Delete",
+  },
+  rejoin: {
+    requestsLabel: "Join Requests",
+    approve: "Approve",
+    reject: "Reject",
+    toastRequested: "{nickname} requested to join the server.",
+    rejectedToast: "Your join request for {roomName} was declined.",
+    pendingTitle: "Join request sent",
+    pendingDescription: "Waiting for approval from {roomName} moderators.",
+    cancel: "Cancel",
   },
   avatarCrop: {
     title: "Adjust Profile Photo",

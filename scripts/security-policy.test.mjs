@@ -327,6 +327,11 @@ async function run() {
     assert.equal(joinPinReq.code, "PIN_REQUIRED");
     joinNoPin.close();
 
+    // Fresh intentional join with PIN enters rejoin approval queue (NOT immediate room-snapshot).
+    realLegacyOwner.drain();
+    adminUser.drain();
+    member.drain();
+
     const joinFresh = await connectClient(wsUrl);
     joinFresh.send({
       type: "hello",
@@ -337,9 +342,62 @@ async function run() {
       inviteCode: "KRD-SEC1",
       pin: "1357",
     });
-    const freshSnap = await joinFresh.nextOfType("room-snapshot");
-    assert.equal(freshSnap.snapshot.roomId, "legacy-sec-room");
+    const pendingEvt = await joinFresh.nextOfType("rejoin-pending");
+    assert.equal(pendingEvt.roomId, "legacy-sec-room");
+    const ownerReqEvt = await realLegacyOwner.nextOfType("rejoin-requests-updated");
+    assert.equal(ownerReqEvt.requests.some((r) => r.clientId === "offline-target"), true);
+    const adminReqEvt = await adminUser.nextOfType("rejoin-requests-updated");
+    assert.equal(adminReqEvt.requests.some((r) => r.clientId === "offline-target"), true);
+
+    // Regular member does NOT see rejoin-requests-updated and cannot approve.
+    await sleep(100);
+    assert.equal(member.types().includes("rejoin-requests-updated"), false);
+    member.send({ type: "rejoin-decision", targetClientId: "offline-target", approve: true });
+    await sleep(100);
+    assert.equal(joinFresh.types().includes("room-snapshot"), false);
+
+    // Admin rejects -> rejoin-rejected and kick status remains active.
+    adminUser.send({ type: "rejoin-decision", targetClientId: "offline-target", approve: false });
+    const rejectedEvt = await joinFresh.nextOfType("rejoin-rejected");
+    assert.equal(rejectedEvt.roomId, "legacy-sec-room");
+    await realLegacyOwner.nextOfType("rejoin-requests-updated");
     joinFresh.close();
+
+    const reconnectAfterReject = await connectClient(wsUrl);
+    reconnectAfterReject.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-fresh-secret",
+      nickname: "OfflineUser",
+      action: "reconnect",
+      roomId: "legacy-sec-room",
+      inviteCode: "KRD-SEC1",
+    });
+    const stillKickedErr = await reconnectAfterReject.nextOfType("error");
+    assert.equal(stillKickedErr.code, "KICKED");
+    reconnectAfterReject.close();
+
+    // New join request + owner approval admits waiting socket immediately and binds fresh secret.
+    const joinFresh2 = await connectClient(wsUrl);
+    joinFresh2.send({
+      type: "hello",
+      clientId: "offline-target",
+      clientSecret: "offline-fresh-secret",
+      nickname: "OfflineUser",
+      action: "join",
+      inviteCode: "KRD-SEC1",
+      pin: "1357",
+    });
+    await joinFresh2.nextOfType("rejoin-pending");
+    await realLegacyOwner.nextOfType("rejoin-requests-updated");
+
+    realLegacyOwner.send({ type: "rejoin-decision", targetClientId: "offline-target", approve: true });
+    const freshSnap = await joinFresh2.nextOfType("room-snapshot");
+    assert.equal(freshSnap.snapshot.roomId, "legacy-sec-room");
+    assert.equal("rejoinRequests" in freshSnap.snapshot, false);
+    await realLegacyOwner.nextOfType("peer-joined");
+    await realLegacyOwner.nextOfType("members-updated");
+    joinFresh2.close();
 
     adminUser.close();
     member.close();

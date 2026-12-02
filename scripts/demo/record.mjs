@@ -27,10 +27,11 @@ const LOCALE_CONTENT = {
       continueButton: "Devam Et",
       joinWithInviteRegex: /^Davetle Katıl/,
       setupServerRegex: /^Kendi Sunucunu Kur/,
-      deployButton: "Cloudflare'da Kur",
+      getCloudflareTokenButton: "Cloudflare Anahtarı Al",
+      existingServerTab: "Mevcut Sunucu",
       testConnectionButton: "Bağlantıyı Test Et",
       connectionVerifiedText: "Bağlantı doğrulandı.",
-      createServerButton: "Sunucu Oluştur",
+      createServerButton: "Sunucuyu Oluştur ve Başlat",
       serversNav: "Sunucular",
       copyInviteButton: "Daveti Kopyala",
       inviteCopiedText: "Davet kopyalandı",
@@ -49,12 +50,12 @@ const LOCALE_CONTENT = {
         detail: "Bir kullanıcı adı seç. Sunucuyu gruptan bir kişinin kurması yeterli.",
       },
       {
-        title: "Sunucunu kur",
-        detail: "Cloudflare’da Kur’u aç ve hesabından dağıtımı onayla.",
+        title: "Cloudflare anahtarını al",
+        detail: "Cloudflare Anahtarı Al’a tıkla, Workers şablonuyla anahtarını oluştur.",
       },
       {
-        title: "Adresi doğrula",
-        detail: "Cloudflare’ın verdiği adresi gir ve yerel örnekte bağlantıyı test et.",
+        title: "Sunucuyu bağla",
+        detail: "Anahtarla otomatik kur ya da Mevcut Sunucu sekmesinden adresi doğrula.",
       },
       {
         title: "Daveti paylaş",
@@ -87,17 +88,18 @@ const LOCALE_CONTENT = {
       continueButton: "Continue",
       joinWithInviteRegex: /^Join with Invite/,
       setupServerRegex: /^Host Your Own Server/,
-      deployButton: "Deploy to Cloudflare",
+      getCloudflareTokenButton: "Get Cloudflare Token",
+      existingServerTab: "Existing Server",
       testConnectionButton: "Test Connection",
       connectionVerifiedText: "Connection verified.",
-      createServerButton: "Create Server",
+      createServerButton: "Create Server & Start",
       serversNav: "Servers",
       copyInviteButton: "Copy Invite",
       inviteCopiedText: "Invite copied",
       joinButton: "Join",
-      chatPlaceholder: "Message #genel",
+      chatPlaceholder: "Message #general",
       sendAria: "Send",
-      voiceChannelName: "Genel",
+      voiceChannelName: "General",
       voiceConnectedText: "Voice Connected",
       shareScreenAria: "Share Screen",
       screensTab: "Screens",
@@ -109,12 +111,12 @@ const LOCALE_CONTENT = {
         detail: "Pick a username. Only one friend needs to host the server.",
       },
       {
-        title: "Deploy your server",
-        detail: "Open Deploy to Cloudflare and confirm deployment in your account.",
+        title: "Get your Cloudflare token",
+        detail: "Click Get Cloudflare Token and create an Edit Cloudflare Workers token.",
       },
       {
-        title: "Verify the address",
-        detail: "Paste your Worker URL and test the connection on this local preview.",
+        title: "Connect your server",
+        detail: "Deploy automatically with your token or verify an existing Worker URL.",
       },
       {
         title: "Share the invite",
@@ -126,7 +128,7 @@ const LOCALE_CONTENT = {
       },
       {
         title: "Hop into voice",
-        detail: "Click the Genel voice channel to talk with your friends live.",
+        detail: "Click the General voice channel to talk with your friends live.",
       },
       {
         title: "Share your screen",
@@ -344,20 +346,19 @@ export async function recordDemo({
     await completeProfile(copy.hostNickname);
     await pause(600);
 
-    // 2. Host Your Own Server -> Deploy to Cloudflare
+    // 2. Host Your Own Server -> Automatic Setup (Get Cloudflare Token)
     markChapter(1);
     await click(button(sel.setupServerRegex));
-    await click(button(sel.deployButton));
+    await pause(600);
+    await click(button(sel.getCloudflareTokenButton));
     const deployment = new URL(await page.evaluate(() => window.demoDeploymentUrl));
-    assert.equal(deployment.origin, "https://deploy.workers.cloudflare.com");
-    assert.equal(
-      deployment.searchParams.get("url"),
-      "https://github.com/karsney/kordon/tree/main/server-worker",
-    );
-    await pause(1500);
+    assert.equal(deployment.origin, "https://dash.cloudflare.com");
+    assert.equal(deployment.pathname, "/profile/api-tokens");
+    await pause(1400);
 
-    // 3. Verify server address & create room
+    // 3. Switch to Existing Server tab, verify server address & create room
     markChapter(2);
+    await click(page.getByRole("tab", { name: sel.existingServerTab }));
     await type(page.locator("#setup-server-address"), serverAddress);
     await click(button(sel.testConnectionButton));
     await page.getByText(sel.connectionVerifiedText).waitFor();
@@ -376,7 +377,7 @@ export async function recordDemo({
     await inviteButton.waitFor();
     await pause(850);
     await click(inviteButton);
-    await page.getByText(sel.inviteCopiedText, { exact: true }).waitFor();
+    await page.getByText(sel.inviteCopiedText, { exact: true }).first().waitFor();
     const invite = await page.evaluate(() => navigator.clipboard.readText());
     assert.match(invite, /^kordon:\/\/ws:\/\/127\.0\.0\.1:\d+\/KRD-[A-Z0-9]{4}$/);
     await pause(700);

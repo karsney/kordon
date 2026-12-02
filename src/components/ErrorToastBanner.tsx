@@ -1,4 +1,4 @@
-import { AlertTriangle, X } from "lucide-react";
+import { AlertCircle, X } from "lucide-react";
 import { useI18n } from "../i18n";
 
 interface ErrorToastBannerProps {
@@ -18,7 +18,7 @@ export function ErrorToastBanner({
 
   return (
     <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-lg border border-kordon-red bg-[#232428] px-4 py-2.5 text-sm text-[#f2f3f5] shadow-2xl">
-      <AlertTriangle className="h-4 w-4 shrink-0 text-kordon-red" />
+      <AlertCircle className="h-4 w-4 shrink-0 text-kordon-red" />
       <span>{message}</span>
       {message.includes(t("errors.microphonePrefix")) && (
         <button

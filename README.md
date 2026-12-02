@@ -17,8 +17,8 @@ Kordon is a lightweight Windows desktop app for voice chat, text channels, and s
 ## Why Kordon?
 
 - **Free tier friendly.** Small groups can start on Cloudflare's free plan. Usage limits and optional TURN media relay costs depend on the host's Cloudflare account.
-- **Lightweight desktop client and direct media.** The Windows x64 installer is ~4.8 MB. Voice runs over low-latency peer-to-peer WebRTC, and hardware-accelerated screen sharing targets up to 1440p and 60 FPS depending on GPU, network, and viewer count, with optional system audio.
-- **Built for friend groups.** Multi-server support, optional room PINs, `Ctrl + K` quick switching, local profile backup and restore, ownership transfer, and automatic English and Turkish language support.
+- **Lightweight desktop client and direct media.** The Windows x64 installer is ~4.8 MB. Voice runs over low-latency peer-to-peer WebRTC, and hardware-accelerated screen sharing targets up to 1440p and 60 FPS depending on GPU, network, and viewer count, with stereo system audio and smoother live video.
+- **Built for friend groups.** Multi-server support, optional room PINs, `Ctrl + K` quick switching, local profile backup and restore, ownership transfer, kicked-user rejoin approval requests for owners and admins, unified action confirmations across the app, and automatic English and Turkish language support.
 - **Open source.** MIT-licensed client and Worker server code you can inspect, modify, and self-host.
 
 ## Screenshots

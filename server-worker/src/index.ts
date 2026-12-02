@@ -164,6 +164,14 @@ interface RoomMember {
   lastSeenAt: number;
 }
 
+interface RejoinRequest {
+  clientId: string;
+  nickname: string;
+  avatarColor?: string;
+  avatarUrl?: string;
+  requestedAt: number;
+}
+
 interface PersistedRoom {
   roomId: string;
   name: string;
@@ -401,10 +409,24 @@ export class InviteRegistry extends DurableObject<Env> {
   }
 }
 
+interface PendingHelloDetails {
+  clientId: string;
+  nickname: string;
+  avatarColor: string;
+  avatarUrl?: string;
+  presenceStatus: PresenceStatus;
+  activity: GameActivity | null;
+  muted?: boolean;
+  deafened?: boolean;
+  clientSecretHash?: string;
+}
+
 interface SocketAttachment {
   peer: PeerState | null;
   limitKey: string;
   roomIdHint: string;
+  pendingRejoin?: boolean;
+  pendingHello?: PendingHelloDetails | null;
 }
 
 interface PendingLeaveEntry {
@@ -417,6 +439,7 @@ export class RoomHub extends DurableObject<Env> {
   private cachedPendingLeaves: Record<string, PendingLeaveEntry> | null = null;
   private cachedVoiceRestoreBlocked: string[] | null = null;
   private kickedClients: Record<string, number> | null = null;
+  private cachedRejoinRequests: Record<string, RejoinRequest> | null = null;
   private cachedRoom: PersistedRoom | null = null;
   private cachedPinLimits: PinLimitState | null = null;
   private cachedMemberSecrets: Record<string, string> | null = null;
@@ -430,11 +453,15 @@ export class RoomHub extends DurableObject<Env> {
       peer: att?.peer ?? null,
       limitKey: att?.limitKey || "shared",
       roomIdHint: att?.roomIdHint || "",
+      pendingRejoin: Boolean(att?.pendingRejoin),
+      pendingHello: att?.pendingHello ?? null,
     };
   }
 
   private getPeer(ws: WebSocket): PeerState | null {
-    return this.getAttachment(ws).peer;
+    const att = this.getAttachment(ws);
+    if (att.pendingRejoin) return null;
+    return att.peer;
   }
 
   private setPeer(ws: WebSocket, peer: PeerState | null): void {
@@ -443,16 +470,51 @@ export class RoomHub extends DurableObject<Env> {
       peer,
       limitKey: prev.limitKey,
       roomIdHint: prev.roomIdHint,
+      pendingRejoin: false,
+      pendingHello: null,
+    } satisfies SocketAttachment);
+  }
+
+  private setPendingRejoinAttachment(ws: WebSocket, pendingHello: PendingHelloDetails): void {
+    const prev = this.getAttachment(ws);
+    ws.serializeAttachment({
+      peer: null,
+      limitKey: prev.limitKey,
+      roomIdHint: prev.roomIdHint,
+      pendingRejoin: true,
+      pendingHello,
+    } satisfies SocketAttachment);
+  }
+
+  private clearPendingRejoinAttachment(ws: WebSocket): void {
+    const prev = this.getAttachment(ws);
+    ws.serializeAttachment({
+      peer: null,
+      limitKey: prev.limitKey,
+      roomIdHint: prev.roomIdHint,
+      pendingRejoin: false,
+      pendingHello: null,
     } satisfies SocketAttachment);
   }
 
   private getActiveSockets(): Array<[WebSocket, PeerState]> {
     const active: Array<[WebSocket, PeerState]> = [];
     for (const ws of this.ctx.getWebSockets()) {
-      const peer = this.getPeer(ws);
-      if (peer) active.push([ws, peer]);
+      const att = this.getAttachment(ws);
+      if (att.peer && !att.pendingRejoin) active.push([ws, att.peer]);
     }
     return active;
+  }
+
+  private getPendingRejoinSockets(clientId?: string): Array<[WebSocket, PendingHelloDetails]> {
+    const waiting: Array<[WebSocket, PendingHelloDetails]> = [];
+    for (const ws of this.ctx.getWebSockets()) {
+      const att = this.getAttachment(ws);
+      if (!att.pendingRejoin || !att.pendingHello) continue;
+      if (clientId && att.pendingHello.clientId !== clientId) continue;
+      waiting.push([ws, att.pendingHello]);
+    }
+    return waiting;
   }
 
   private async loadPinLimits(): Promise<PinLimitState> {
@@ -600,6 +662,48 @@ export class RoomHub extends DurableObject<Env> {
     return Number.isFinite(at) ? at : undefined;
   }
 
+  private async loadRejoinRequests(): Promise<Record<string, RejoinRequest>> {
+    if (this.cachedRejoinRequests) return this.cachedRejoinRequests;
+    const raw = await this.ctx.storage.get<Record<string, RejoinRequest>>("rejoin-requests");
+    this.cachedRejoinRequests =
+      raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    return this.cachedRejoinRequests;
+  }
+
+  private async saveRejoinRequests(next: Record<string, RejoinRequest>): Promise<void> {
+    this.cachedRejoinRequests = next;
+    await this.ctx.storage.put("rejoin-requests", next);
+  }
+
+  private rejoinRequestsList(map: Record<string, RejoinRequest>): RejoinRequest[] {
+    return Object.values(map).sort((a, b) => b.requestedAt - a.requestedAt);
+  }
+
+  private async upsertRejoinRequest(req: RejoinRequest): Promise<RejoinRequest[]> {
+    const current = await this.loadRejoinRequests();
+    const rest = Object.values(current)
+      .filter((r) => r.clientId !== req.clientId)
+      .sort((a, b) => b.requestedAt - a.requestedAt)
+      .slice(0, 24);
+    const next: Record<string, RejoinRequest> = { [req.clientId]: req };
+    for (const entry of rest) next[entry.clientId] = entry;
+    await this.saveRejoinRequests(next);
+    return this.rejoinRequestsList(next);
+  }
+
+  private async removeRejoinRequest(
+    clientId: string
+  ): Promise<{ removed: boolean; requests: RejoinRequest[] }> {
+    const current = await this.loadRejoinRequests();
+    if (!(clientId in current)) {
+      return { removed: false, requests: this.rejoinRequestsList(current) };
+    }
+    const next = { ...current };
+    delete next[clientId];
+    await this.saveRejoinRequests(next);
+    return { removed: true, requests: this.rejoinRequestsList(next) };
+  }
+
   /**
    * PIN denemelerini DO icinde siraya sokar. Hem IP hem de oda-geneli kilit
    * kurallarini birlikte degerlendirir.
@@ -659,6 +763,19 @@ export class RoomHub extends DurableObject<Env> {
     const raw = JSON.stringify(payload);
     for (const [ws] of this.getActiveSockets()) {
       if (ws === exclude) continue;
+      try {
+        ws.send(raw);
+      } catch {
+        // ignore closed sockets
+      }
+    }
+  }
+
+  private broadcastToModerators(room: PersistedRoom, payload: unknown): void {
+    const raw = JSON.stringify(payload);
+    for (const [ws, p] of this.getActiveSockets()) {
+      const role = roleOf(room, p.clientId);
+      if (role !== "owner" && role !== "admin") continue;
       try {
         ws.send(raw);
       } catch {
@@ -953,7 +1070,16 @@ export class RoomHub extends DurableObject<Env> {
   private async handleSocketDisconnect(ws: WebSocket): Promise<void> {
     if (this.disconnectedSockets.has(ws)) return;
     this.disconnectedSockets.add(ws);
-    const peer = this.getPeer(ws);
+    const att = this.getAttachment(ws);
+    if (att.pendingRejoin) {
+      try {
+        this.clearPendingRejoinAttachment(ws);
+      } catch {
+        // socket may already be torn down
+      }
+      return;
+    }
+    const peer = att.peer;
     if (!peer) return;
     try {
       this.setPeer(ws, null);
@@ -961,6 +1087,121 @@ export class RoomHub extends DurableObject<Env> {
       // socket may already be torn down
     }
     await this.schedulePeerLeave(peer);
+  }
+
+  private async admitPeer(
+    ws: WebSocket,
+    room: PersistedRoom,
+    opts: {
+      clientId: string;
+      nickname: string;
+      avatarColor: string;
+      avatarUrl?: string;
+      presenceStatus: PresenceStatus;
+      activity: GameActivity | null;
+      action: string;
+      voiceChannelId?: unknown;
+      muted?: unknown;
+      deafened?: unknown;
+      broadcastMembersUpdated?: boolean;
+    }
+  ): Promise<void> {
+    const { clientId, nickname, avatarColor, avatarUrl, presenceStatus, activity, action } = opts;
+
+    const existing = this.findSocketByClientId(clientId);
+    const pendingBeforeMap = await this.loadPendingLeaves();
+    const pendingBeforeEntry = pendingBeforeMap[clientId];
+    const pendingBeforePeer =
+      pendingBeforeEntry && pendingBeforeEntry.expiresAt > Date.now()
+        ? pendingBeforeEntry.peer
+        : null;
+    const previousPeer = existing?.[1] ?? pendingBeforePeer ?? null;
+    if (existing) {
+      this.setPeer(existing[0], null);
+      try {
+        existing[0].close(1000, "Replaced by new session");
+      } catch {
+        // ignore
+      }
+    }
+
+    // Ayni uye kisa sure once koptuysa bekleme penceresini kapat.
+    const pendingResume = action === "reconnect" ? await this.clearPendingLeave(clientId) : null;
+    // Yetkili ses baglantisini kestiyse otomatik reconnect eski kanali
+    // geri yuklemez; uye acikca bir kanala katilmalidir.
+    const voiceRestoreBlocked =
+      action === "reconnect" &&
+      (Boolean(previousPeer?.voiceRestoreBlocked) || (await this.isVoiceRestoreBlocked(clientId)));
+    const restoredChannelId =
+      action === "reconnect" &&
+      !voiceRestoreBlocked &&
+      opts.voiceChannelId &&
+      canRestoreVoiceChannel(room, clientId, String(opts.voiceChannelId))
+        ? String(opts.voiceChannelId)
+        : null;
+    const streamPending = shouldMarkStreamPending({
+      action,
+      previousChannelId: previousPeer?.channelId ?? null,
+      previousStreaming: Boolean(previousPeer?.streaming || previousPeer?.streamingPending),
+      restoredChannelId,
+    });
+
+    const role = roleOf(room, clientId);
+    const peer: PeerState = {
+      clientId,
+      nickname,
+      avatarColor,
+      avatarUrl,
+      presenceStatus,
+      activity,
+      channelId: restoredChannelId,
+      muted: typeof opts.muted === "boolean" ? Boolean(opts.muted) : Boolean(pendingResume?.muted),
+      deafened:
+        typeof opts.deafened === "boolean" ? Boolean(opts.deafened) : Boolean(pendingResume?.deafened),
+      streaming: false,
+      streamingPending: streamPending || undefined,
+      voiceRestoreBlocked: voiceRestoreBlocked || undefined,
+      isOwner: room.ownerId === clientId,
+      role,
+    };
+    this.setPeer(ws, peer);
+    upsertRoomMember(room, peer);
+    const timerPeers = await this.peersForTimers();
+    const timersChanged = syncVoiceTimers(room, timerPeers);
+    await this.saveRoom(room);
+
+    const roomTokenKey = await this.getOrCreateRoomTokenKey();
+    const mediaToken = await computeMediaToken(roomTokenKey, clientId);
+    const accessibleIds = new Set(
+      room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id)
+    );
+    const { pin, adminIds: _admins, ...safeRoom } = room;
+    const isModerator = role === "owner" || role === "admin";
+    const rejoinRequests = isModerator
+      ? this.rejoinRequestsList(await this.loadRejoinRequests())
+      : undefined;
+    const snapshot = {
+      ...safeRoom,
+      channels: projectChannelsFor(room, clientId),
+      messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
+      hasPin: Boolean(pin),
+      peers: timerPeers,
+      ...(isModerator ? { rejoinRequests } : {}),
+    };
+    ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken }));
+    if (pendingResume) {
+      // Uyelik hic dusmedi: cikis/giris sesi ve roster sicramasi yok.
+      this.broadcast({ type: "peer-updated", peer }, ws);
+      if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
+        this.broadcast({ type: "peer-resumed", peer }, ws);
+      }
+    } else {
+      this.broadcast({ type: "peer-joined", peer }, ws);
+    }
+    if (opts.broadcastMembersUpdated) {
+      this.broadcast({ type: "members-updated", members: room.members });
+    }
+    if (timersChanged) this.broadcastChannels(room);
   }
 
   private async handleMessage(
@@ -1043,6 +1284,7 @@ export class RoomHub extends DurableObject<Env> {
         return;
       }
 
+      let pendingSecretHash: string | undefined;
       if (!justCreated) {
         const secrets = await this.loadMemberSecrets();
         const existingSecret = secrets[clientId];
@@ -1129,104 +1371,90 @@ export class RoomHub extends DurableObject<Env> {
         if (!existingSecret) {
           const secret = normalizeClientSecret(msg.clientSecret);
           if (secret) {
-            const nextSecrets = { ...secrets, [clientId]: await sha256Hex(secret) };
-            await this.saveMemberSecrets(nextSecrets);
+            pendingSecretHash = await sha256Hex(secret);
           }
         }
       }
 
+      const avatarUrl = sanitizeAvatarUrl(msg.avatarUrl);
+      const presenceStatus = sanitizePresence(msg.presenceStatus);
+      const activity = sanitizeActivity(msg.activity);
+
+      if (action === "join" && !justCreated) {
+        const kickedAt = await this.isKickedClient(clientId);
+        if (kickedAt !== undefined) {
+          for (const [oldWs] of this.getPendingRejoinSockets(clientId)) {
+            if (oldWs !== ws) {
+              this.disconnectedSockets.add(oldWs);
+              this.clearPendingRejoinAttachment(oldWs);
+              try {
+                oldWs.close(1000, "Replaced by new session");
+              } catch {
+                // ignore
+              }
+            }
+          }
+
+          const rejoinRequest: RejoinRequest = {
+            clientId,
+            nickname,
+            avatarColor,
+            avatarUrl,
+            requestedAt: Date.now(),
+          };
+          const requests = await this.upsertRejoinRequest(rejoinRequest);
+
+          this.setPendingRejoinAttachment(ws, {
+            clientId,
+            nickname,
+            avatarColor,
+            avatarUrl,
+            presenceStatus,
+            activity,
+            muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : undefined,
+            deafened: typeof msg.deafened === "boolean" ? Boolean(msg.deafened) : undefined,
+            clientSecretHash: pendingSecretHash,
+          });
+
+          ws.send(
+            JSON.stringify({
+              type: "rejoin-pending",
+              roomId: room.roomId,
+              roomName: room.name,
+            })
+          );
+          this.broadcastToModerators(room, {
+            type: "rejoin-requests-updated",
+            requests,
+          });
+          return;
+        }
+      }
+
+      if (pendingSecretHash) {
+        const secrets = await this.loadMemberSecrets();
+        if (!secrets[clientId]) {
+          await this.saveMemberSecrets({ ...secrets, [clientId]: pendingSecretHash });
+        }
+      }
+
       if (action === "join" || action === "create") {
-        // Yetkilendirilmis bilincli katilim: kick kaydi oturum devamini engellemez.
-        await this.clearKickedClient(clientId);
         // Bilincli yeni katilim, onceki yetkili ses kesme kaydini temizler.
         await this.unblockVoiceRestore(clientId);
       }
 
-      const existing = this.findSocketByClientId(clientId);
-      const pendingBeforeMap = await this.loadPendingLeaves();
-      const pendingBeforeEntry = pendingBeforeMap[clientId];
-      const pendingBeforePeer =
-        pendingBeforeEntry && pendingBeforeEntry.expiresAt > Date.now()
-          ? pendingBeforeEntry.peer
-          : null;
-      const previousPeer = existing?.[1] ?? pendingBeforePeer ?? null;
-      if (existing) {
-        this.setPeer(existing[0], null);
-        try {
-          existing[0].close(1000, "Replaced by new session");
-        } catch {
-          // ignore
-        }
-      }
-
-      // Ayni uye kisa sure once koptuysa bekleme penceresini kapat.
-      const pendingResume = action === "reconnect" ? await this.clearPendingLeave(clientId) : null;
-      // Yetkili ses baglantisini kestiyse otomatik reconnect eski kanali
-      // geri yuklemez; uye acikca bir kanala katilmalidir.
-      const voiceRestoreBlocked =
-        action === "reconnect" &&
-        (Boolean(previousPeer?.voiceRestoreBlocked) || (await this.isVoiceRestoreBlocked(clientId)));
-      const restoredChannelId =
-        action === "reconnect" &&
-        !voiceRestoreBlocked &&
-        msg.voiceChannelId &&
-        canRestoreVoiceChannel(room, clientId, String(msg.voiceChannelId))
-          ? String(msg.voiceChannelId)
-          : null;
-      const streamPending = shouldMarkStreamPending({
-        action,
-        previousChannelId: previousPeer?.channelId ?? null,
-        previousStreaming: Boolean(previousPeer?.streaming || previousPeer?.streamingPending),
-        restoredChannelId,
-      });
-
-      const peer: PeerState = {
+      await this.admitPeer(ws, room, {
         clientId,
         nickname,
         avatarColor,
-        avatarUrl: sanitizeAvatarUrl(msg.avatarUrl),
-        presenceStatus: sanitizePresence(msg.presenceStatus),
-        activity: sanitizeActivity(msg.activity),
-        channelId: restoredChannelId,
-        muted: typeof msg.muted === "boolean" ? Boolean(msg.muted) : Boolean(pendingResume?.muted),
-        deafened:
-          typeof msg.deafened === "boolean" ? Boolean(msg.deafened) : Boolean(pendingResume?.deafened),
-        streaming: false,
-        streamingPending: streamPending || undefined,
-        voiceRestoreBlocked: voiceRestoreBlocked || undefined,
-        isOwner: room.ownerId === clientId,
-        role: roleOf(room, clientId),
-      };
-      this.setPeer(ws, peer);
-      upsertRoomMember(room, peer);
-      const timerPeers = await this.peersForTimers();
-      const timersChanged = syncVoiceTimers(room, timerPeers);
-      await this.saveRoom(room);
-
-      const roomTokenKey = await this.getOrCreateRoomTokenKey();
-      const mediaToken = await computeMediaToken(roomTokenKey, clientId);
-      const accessibleIds = new Set(
-        room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id)
-      );
-      const { pin, adminIds: _admins, ...safeRoom } = room;
-      const snapshot = {
-        ...safeRoom,
-        channels: projectChannelsFor(room, clientId),
-        messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
-        hasPin: Boolean(pin),
-        peers: timerPeers,
-      };
-      ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken }));
-      if (pendingResume) {
-        // Üyelik hiç düşmedi: çıkış/giriş sesi ve roster sıçraması yok.
-        this.broadcast({ type: "peer-updated", peer }, ws);
-        if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
-          this.broadcast({ type: "peer-resumed", peer }, ws);
-        }
-      } else {
-        this.broadcast({ type: "peer-joined", peer }, ws);
-      }
-      if (timersChanged) this.broadcastChannels(room);
+        avatarUrl,
+        presenceStatus,
+        activity,
+        action,
+        voiceChannelId: msg.voiceChannelId,
+        muted: msg.muted,
+        deafened: msg.deafened,
+      });
       return;
     }
 
@@ -1811,6 +2039,21 @@ export class RoomHub extends DurableObject<Env> {
         await this.saveRoom(room);
         this.broadcast({ type: "members-updated", members: room.members });
         this.broadcastChannels(room);
+        if (onlineTarget) {
+          const requests = this.rejoinRequestsList(await this.loadRejoinRequests());
+          if (requests.length > 0) {
+            try {
+              onlineTarget[0].send(
+                JSON.stringify({
+                  type: "rejoin-requests-updated",
+                  requests: nextRole === "admin" ? requests : [],
+                })
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
         break;
       }
 
@@ -1885,6 +2128,18 @@ export class RoomHub extends DurableObject<Env> {
         });
         this.broadcast({ type: "members-updated", members: room.members });
         this.broadcastChannels(room);
+        if (onlineTarget) {
+          const requests = this.rejoinRequestsList(await this.loadRejoinRequests());
+          if (requests.length > 0) {
+            try {
+              onlineTarget[0].send(
+                JSON.stringify({ type: "rejoin-requests-updated", requests })
+              );
+            } catch {
+              // ignore
+            }
+          }
+        }
         break;
       }
 
@@ -1927,6 +2182,78 @@ export class RoomHub extends DurableObject<Env> {
         if (timersChanged) await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer: target[1] });
         if (timersChanged) this.broadcastChannels(room);
+        break;
+      }
+
+      case "rejoin-decision": {
+        const callerRole = roleOf(room, peer.clientId);
+        if (callerRole !== "owner" && callerRole !== "admin") return;
+        const targetClientId = String(msg.targetClientId || "").trim();
+        if (!targetClientId || typeof msg.approve !== "boolean") return;
+
+        const { removed, requests } = await this.removeRejoinRequest(targetClientId);
+        if (removed) {
+          this.broadcastToModerators(room, {
+            type: "rejoin-requests-updated",
+            requests,
+          });
+        }
+
+        const waitingSockets = this.getPendingRejoinSockets(targetClientId);
+        if (msg.approve) {
+          await this.clearKickedClient(targetClientId);
+          await this.unblockVoiceRestore(targetClientId);
+          if (waitingSockets.length > 0) {
+            const [targetWs, pendingHello] = waitingSockets[waitingSockets.length - 1];
+            for (const [dupWs] of waitingSockets.slice(0, -1)) {
+              this.disconnectedSockets.add(dupWs);
+              this.clearPendingRejoinAttachment(dupWs);
+              try {
+                dupWs.close(1000, "Replaced by new session");
+              } catch {
+                // ignore
+              }
+            }
+            if (pendingHello.clientSecretHash) {
+              const secrets = await this.loadMemberSecrets();
+              if (!secrets[targetClientId]) {
+                await this.saveMemberSecrets({
+                  ...secrets,
+                  [targetClientId]: pendingHello.clientSecretHash,
+                });
+              }
+            }
+            await this.admitPeer(targetWs, room, {
+              clientId: pendingHello.clientId,
+              nickname: pendingHello.nickname,
+              avatarColor: pendingHello.avatarColor,
+              avatarUrl: pendingHello.avatarUrl,
+              presenceStatus: pendingHello.presenceStatus,
+              activity: pendingHello.activity,
+              action: "join",
+              muted: pendingHello.muted,
+              deafened: pendingHello.deafened,
+              broadcastMembersUpdated: true,
+            });
+          }
+        } else {
+          for (const [targetWs] of waitingSockets) {
+            this.disconnectedSockets.add(targetWs);
+            this.clearPendingRejoinAttachment(targetWs);
+            try {
+              targetWs.send(
+                JSON.stringify({
+                  type: "rejoin-rejected",
+                  roomId: room.roomId,
+                  roomName: room.name,
+                })
+              );
+              targetWs.close(1000, "Rejoin rejected");
+            } catch {
+              // ignore
+            }
+          }
+        }
         break;
       }
 
@@ -2010,6 +2337,15 @@ export class RoomHub extends DurableObject<Env> {
 
         const remainingMembers = (room.members || []).filter((m) => m.clientId !== leavingId);
         if (remainingMembers.length === 0) {
+          for (const [waitingWs] of this.getPendingRejoinSockets()) {
+            this.disconnectedSockets.add(waitingWs);
+            this.clearPendingRejoinAttachment(waitingWs);
+            try {
+              waitingWs.close(1000, "Room closed");
+            } catch {
+              // ignore
+            }
+          }
           const reg = this.env.INVITE_REGISTRY.get(
             this.env.INVITE_REGISTRY.idFromName("global-registry")
           );
@@ -2024,6 +2360,7 @@ export class RoomHub extends DurableObject<Env> {
           this.cachedPinLimits = null;
           this.cachedUploadLimits = null;
           this.kickedClients = null;
+          this.cachedRejoinRequests = null;
           break;
         }
 

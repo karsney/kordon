@@ -7,8 +7,12 @@ export const DATA_CHANNEL_OPTIONS: RTCDataChannelInit = {
   ordered: true,
   maxRetransmits: 2,
 };
-const MAX_CHANNEL_BUFFERED_BYTES = 2 * 1024 * 1024;
-const CONGESTION_KEYFRAME_THROTTLE_MS = 500;
+const MAX_CHANNEL_BUFFERED_BYTES = 512 * 1024;
+const CRITICAL_KEYFRAME_BUFFER_BYTES = 768 * 1024;
+const CONGESTION_CLEAR_BUFFER_BYTES = 256 * 1024;
+const CONGESTION_KEYFRAME_COOLDOWN_MS = 1500;
+const CONGESTION_NOTIFY_THROTTLE_MS = 1500;
+const CONGESTION_RECOVERY_MS = 4000;
 const LEGACY_FALLBACK_TIMEOUT_MS = 1500;
 
 export interface H264PeerChannelCallbacks {
@@ -17,6 +21,7 @@ export interface H264PeerChannelCallbacks {
   onPeerReady: () => void;
   onPeerNeedKeyframe: () => void;
   onPeerUnsupported: () => void;
+  onCongestion?: (congested: boolean) => void;
   nowMs?: () => number;
 }
 
@@ -28,6 +33,9 @@ export class H264PeerChannel {
   private watching = false;
   private congestionDropped = false;
   private lastCongestionKeyframeAt = -Infinity;
+  private isCongested = false;
+  private lastCongestionNotifyAt = -Infinity;
+  private cleanSinceAt: number | null = null;
   private readonly reassembler = new H264FrameReassembler();
   private decoder: H264DecoderStream | null = null;
   private readonly callbacks: H264PeerChannelCallbacks;
@@ -40,11 +48,47 @@ export class H264PeerChannel {
 
   private triggerCongestionKeyframe(): void {
     const now = this.nowMs();
-    if (now - this.lastCongestionKeyframeAt < CONGESTION_KEYFRAME_THROTTLE_MS) {
+    if (now - this.lastCongestionKeyframeAt < CONGESTION_KEYFRAME_COOLDOWN_MS) {
       return;
     }
     this.lastCongestionKeyframeAt = now;
     this.callbacks.onPeerNeedKeyframe();
+  }
+
+  private notifyCongestionStart(now: number): void {
+    this.cleanSinceAt = null;
+    if (!this.isCongested && now - this.lastCongestionNotifyAt >= CONGESTION_NOTIFY_THROTTLE_MS) {
+      this.isCongested = true;
+      this.lastCongestionNotifyAt = now;
+      this.callbacks.onCongestion?.(true);
+    }
+  }
+
+  private noteCleanSend(now: number, bufferedAmount: number): void {
+    if (!this.isCongested) return;
+    if (bufferedAmount <= CONGESTION_CLEAR_BUFFER_BYTES) {
+      if (this.cleanSinceAt === null) {
+        this.cleanSinceAt = now;
+      } else if (now - this.cleanSinceAt >= CONGESTION_RECOVERY_MS) {
+        this.isCongested = false;
+        this.cleanSinceAt = null;
+        this.callbacks.onCongestion?.(false);
+      }
+    } else {
+      this.cleanSinceAt = null;
+    }
+  }
+
+  private resetCongestionState(): void {
+    const wasCongested = this.isCongested;
+    this.congestionDropped = false;
+    this.lastCongestionKeyframeAt = -Infinity;
+    this.isCongested = false;
+    this.lastCongestionNotifyAt = -Infinity;
+    this.cleanSinceAt = null;
+    if (wasCongested) {
+      this.callbacks.onCongestion?.(false);
+    }
   }
 
   private sendControl(msg: "READY" | "KEYFRAME" | "UNSUPPORTED" | "RESET"): void {
@@ -88,8 +132,7 @@ export class H264PeerChannel {
     this.channel = ch;
     this.peerReady = false;
     this.peerUnsupported = false;
-    this.congestionDropped = false;
-    this.lastCongestionKeyframeAt = -Infinity;
+    this.resetCongestionState();
     ch.binaryType = "arraybuffer";
 
     ch.onopen = () => {
@@ -117,8 +160,7 @@ export class H264PeerChannel {
           this.peerUnsupported = true;
           this.callbacks.onPeerUnsupported();
         } else if (event.data === "RESET") {
-          this.congestionDropped = false;
-          this.lastCongestionKeyframeAt = -Infinity;
+          this.resetCongestionState();
           this.reassembler.reset();
           if (this.watching) {
             this.decoder?.resetForStreamChange();
@@ -186,8 +228,16 @@ export class H264PeerChannel {
     if (!this.channel || this.channel.readyState !== "open" || !this.peerReady) {
       return false;
     }
-    if (!isKeyframe && (this.congestionDropped || this.channel.bufferedAmount > MAX_CHANNEL_BUFFERED_BYTES)) {
+    const now = this.nowMs();
+    const bufferedAmount = this.channel.bufferedAmount;
+    if (isKeyframe && bufferedAmount > CRITICAL_KEYFRAME_BUFFER_BYTES) {
       this.congestionDropped = true;
+      this.notifyCongestionStart(now);
+      return true;
+    }
+    if (!isKeyframe && (this.congestionDropped || bufferedAmount > MAX_CHANNEL_BUFFERED_BYTES)) {
+      this.congestionDropped = true;
+      this.notifyCongestionStart(now);
       this.triggerCongestionKeyframe();
       return true;
     }
@@ -198,6 +248,7 @@ export class H264PeerChannel {
       for (const chunk of chunks) {
         this.channel.send(chunk as Uint8Array<ArrayBuffer>);
       }
+      this.noteCleanSend(now, this.channel.bufferedAmount);
       return true;
     } catch {
       return false;
@@ -224,8 +275,7 @@ export class H264PeerChannel {
     this.watching = false;
     this.peerReady = false;
     this.peerUnsupported = false;
-    this.congestionDropped = false;
-    this.lastCongestionKeyframeAt = -Infinity;
+    this.resetCongestionState();
     this.reassembler.reset();
     const dec = this.decoder;
     this.decoder = null;

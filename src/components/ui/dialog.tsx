@@ -88,3 +88,18 @@ export const DialogDescription = React.forwardRef<
   />
 ));
 DialogDescription.displayName = "DialogDescription";
+
+export function DialogFooter({
+  className,
+  ...props
+}: React.HTMLAttributes<HTMLDivElement>) {
+  return (
+    <div
+      className={cn(
+        "flex justify-end gap-2 border-t border-white/[0.06] pt-3",
+        className
+      )}
+      {...props}
+    />
+  );
+}

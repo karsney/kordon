@@ -1,17 +1,52 @@
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Cloud, LoaderCircle, LogIn, Plus, Upload } from "lucide-react";
+import { Cloud, LoaderCircle, LogIn, Plus, Upload, UserCheck } from "lucide-react";
 import { SUPPORTED_LOCALES, useI18n } from "../i18n";
 import { AVATAR_COLORS } from "../lib/storage";
 import { parseInviteInput } from "../lib/inviteCode";
 import { parseProfileBackup, type ProfileBackup } from "../lib/profileBackup";
+import type { PendingRejoinState } from "../lib/sessionMessageHandlers";
 import type { UserProfile } from "../types/protocol";
 import { KordonLogo } from "./KordonLogo";
+
+interface PendingRejoinCardProps {
+  pendingRejoin: PendingRejoinState;
+  onCancel?: () => void;
+}
+
+/** Clean waiting card shown while awaiting owner or admin approval to rejoin a server. */
+export function PendingRejoinCard({ pendingRejoin, onCancel }: PendingRejoinCardProps) {
+  const { t } = useI18n();
+  return (
+    <div className="flex w-full max-w-sm flex-col items-center gap-3 rounded-xl border border-[#2c2e33] bg-[#232428] p-7 text-center shadow-2xl">
+      <div className="flex h-11 w-11 items-center justify-center rounded-full bg-kordon-red/15 text-kordon-red">
+        <UserCheck aria-hidden="true" className="h-5 w-5" />
+      </div>
+      <h2 className="text-base font-bold text-[#f2f3f5]">
+        {t("modals.rejoin.pendingTitle")}
+      </h2>
+      <p className="text-xs leading-relaxed text-[#a1a4af]">
+        {t("modals.rejoin.pendingDescription", { roomName: pendingRejoin.roomName })}
+      </p>
+      {onCancel && (
+        <button
+          type="button"
+          onClick={onCancel}
+          className="mt-1 h-9 rounded-md bg-[#2b2d31] px-4 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#35373e]"
+        >
+          {t("modals.rejoin.cancel")}
+        </button>
+      )}
+    </div>
+  );
+}
 
 interface WelcomeScreenProps {
   profile: UserProfile | null;
   serverUrl: string;
   connecting?: boolean;
+  pendingRejoin?: PendingRejoinState | null;
+  onCancelPendingRejoin?: () => void;
   onSaveProfile: (nickname: string, avatarColor: string) => void;
   onCreateRoom: (roomName: string) => void;
   onJoinByCode: (inviteCode: string, pin?: string) => void;
@@ -23,6 +58,8 @@ export function WelcomeScreen({
   profile,
   serverUrl,
   connecting = false,
+  pendingRejoin = null,
+  onCancelPendingRejoin,
   onSaveProfile,
   onCreateRoom,
   onJoinByCode,
@@ -189,6 +226,15 @@ export function WelcomeScreen({
 
           {restoreBackupSection}
         </form>
+      </div>
+    );
+  }
+
+  if (pendingRejoin) {
+    return (
+      <div className="relative flex flex-1 items-center justify-center bg-[#1e1f22] p-6">
+        {languageToggle}
+        <PendingRejoinCard pendingRejoin={pendingRejoin} onCancel={onCancelPendingRejoin} />
       </div>
     );
   }

@@ -6,13 +6,16 @@ import {
 } from "../i18n";
 import type {
   AppSettings, ClientToServerMessage, GameActivity, PeerState, PresenceStatus,
-  SavedRoomRef, ServerToClientMessage, StreamConfig, UserProfile,
+  RejoinRequest, SavedRoomRef, ServerToClientMessage, StreamConfig, UserProfile,
 } from "../types/protocol";
 import * as store from "../lib/storage";
 import { applyProfileBackup, type ProfileBackup } from "../lib/profileBackup";
 import { parseInviteInput } from "../lib/inviteCode";
 import { applyOptimisticChatEdit, applyOwnershipTransfer, buildHelloForServer, helloIdentity, mergeChannelMessages, patchRoomAndSaved, streamInfoOf } from "../lib/sessionHelpers";
-import { handleRoomSnapshotMessage, handleServerErrorMessage, type SessionMessageContext } from "../lib/sessionMessageHandlers";
+import {
+  handleRejoinPendingMessage, handleRejoinRejected, handleRejoinRequestsUpdated,
+  handleRoomSnapshotMessage, handleServerErrorMessage, type PendingRejoinState, type SessionMessageContext,
+} from "../lib/sessionMessageHandlers";
 import { handlePeerJoined, handlePeerLeft, handlePeerResumed, handlePeerUpdated, type PeerMessageContext } from "../lib/sessionPeerHandlers";
 import { soundEngine } from "../lib/soundEngine";
 import { connectRoomSignaling, SignalingClient, type SignalingStatus } from "../lib/signalingClient";
@@ -59,6 +62,9 @@ export function useKordonSession() {
   const [errorBannerState, setErrorBannerState] = useState<ReactiveText | null>(null);
   const [pinPrompt, setPinPrompt] = useState<PinPromptState | null>(null);
   const [channelPinErrorState, setChannelPinErrorState] = useState<ReactiveText | null>(null);
+  const [rejoinRequests, setRejoinRequests] = useState<RejoinRequest[]>([]);
+  const [pendingRejoin, setPendingRejoin] = useState<PendingRejoinState | null>(null);
+  const rejoinRequestsRef = useRef<RejoinRequest[]>([]);
   const lastHelloRef = useRef<PinPromptState | null>(null);
   const [speakingIds, setSpeakingIds] = useState<Record<string, boolean>>({});
   const [remoteStreams, setRemoteStreams] = useState<RemoteStreamEntry[]>([]);
@@ -97,6 +103,11 @@ export function useKordonSession() {
   const setErrorBanner = useCallback((msg: ReactiveText | null) => {
     setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
   }, []);
+  const translateSession = useCallback(
+    (key: TranslationKey, params?: TranslationParams) =>
+      translate(resolveLocale(settingsRef.current.language ?? "auto"), key, params),
+    []
+  );
   const activeViewRef = useRef(activeView); activeViewRef.current = activeView;
   const windowHiddenRef = useRef(windowHidden); windowHiddenRef.current = windowHidden;
   const localStreamingRef = useRef(localStreaming); localStreamingRef.current = localStreaming;
@@ -153,6 +164,7 @@ export function useKordonSession() {
     clearAllTyping(); resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel();
     signalingRef.current?.disconnect(); setStatus("disconnected"); setRoom(null);
     setPinPrompt(null); setChannelPinErrorState(null);
+    rejoinRequestsRef.current = []; setRejoinRequests([]); setPendingRejoin(null);
     if (clearLastHello) {
       lastHelloRef.current = null; pendingUnlockRef.current = null;
       restorePreviousRoomRef.current = false; resetReachability();
@@ -214,11 +226,11 @@ export function useKordonSession() {
       clearPeerTyping,
     };
     const sessionCtx: SessionMessageContext = {
-      roomRef, profileRef, savedRoomsRef, settingsRef, lastHelloRef, pendingUnlockRef,
+      roomRef, profileRef, savedRoomsRef, settingsRef, lastHelloRef, pendingUnlockRef, rejoinRequestsRef,
       restorePreviousRoomRef, preserveErrorOnceRef, currentServerUrlRef, localStreamingRef,
       streamConfigRef, watchedRef, activityRef, signalingRef, rtcRef, connectToRoomRef,
       setRoom, setProfile, setSavedRooms, setActiveRoomId, setActiveView, setStatus,
-      setPinPrompt, setChannelPinErrorState, setErrorBanner, resetReachability,
+      setPinPrompt, setChannelPinErrorState, setRejoinRequests, setPendingRejoin, setErrorBanner, translateSession, resetReachability,
       clearAllTyping, resetLocalVoiceUi, pruneWatches, teardownSession, applyKickedSession,
     };
     switch (msg.type) {
@@ -258,6 +270,15 @@ export function useKordonSession() {
       }
       case "members-updated":
         setRoom((prev) => (prev ? { ...prev, members: msg.members } : prev));
+        break;
+      case "rejoin-pending":
+        handleRejoinPendingMessage(sessionCtx, msg);
+        break;
+      case "rejoin-requests-updated":
+        handleRejoinRequestsUpdated(sessionCtx, msg);
+        break;
+      case "rejoin-rejected":
+        handleRejoinRejected(sessionCtx, msg);
         break;
       case "ownership-transferred":
         setRoom((prev) => applyOwnershipTransfer(prev, msg.ownerId, msg.previousOwnerId));
@@ -326,6 +347,7 @@ export function useKordonSession() {
       resetReachability();
       lastHelloRef.current = { hello, serverUrl: srv, roomName: roomNameHint };
       pendingUnlockRef.current = null;
+      rejoinRequestsRef.current = []; setRejoinRequests([]); setPendingRejoin(null);
       setPingMs(null);
       // Sunucu değişiminde eski sokete açık çıkışı bildir.
       if (youRef.current?.channelId) {
@@ -376,17 +398,17 @@ export function useKordonSession() {
       resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel(); signalingRef.current?.disconnect();
     }
     setRoom(null); setActiveRoomId(null); store.saveActiveRoomId(null);
+    rejoinRequestsRef.current = []; setRejoinRequests([]); setPendingRejoin(null);
   };
   const unreachableRoomId = lastHelloRef.current?.hello.roomId ?? room?.roomId ?? activeRoomId ?? null;
   const unreachableServerName = lastHelloRef.current?.roomName ?? savedRooms.find((r) => r.roomId === unreachableRoomId)?.name ?? room?.name;
 
-  const sessionLocale = resolveLocale(settings.language ?? "auto");
-  const translateSession = (key: TranslationKey, params?: TranslationParams) => translate(sessionLocale, key, params);
-
   return {
     profile, savedRooms, activeRoomId, settings, streamConfig, peerVolumes,
     pendingRoomId: status === "connecting" && !serverUnreachable ? lastHelloRef.current?.hello.roomId : undefined,
-    room, you, activeView, setActiveView, status, pingMs, voicePingMs,
+    room, you, activeView, setActiveView, status, pingMs, voicePingMs, rejoinRequests, pendingRejoin,
+    respondRejoinRequest: (targetClientId: string, approve: boolean) => signalingRef.current?.send({ type: "rejoin-decision", targetClientId, approve }),
+    cancelPendingRejoin: () => { teardownSession(true); setActiveRoomId(null); store.saveActiveRoomId(null); },
     serverUnreachable, unreachableServerName,
     activeServerUrl: currentServerUrlRef.current || settings.serverUrl,
     getTypingNames: (channelId: string) => getTypingNames(channelId, (clientId) =>
@@ -439,7 +461,11 @@ export function useKordonSession() {
     createRoom: (roomName: string, overrideServerUrl?: string) => {
       if (!profile) return;
       restorePreviousRoomRef.current = Boolean(roomRef.current);
-      connectWithProfile(profile, { action: "create", roomName, locale: sessionLocale }, overrideServerUrl);
+      connectWithProfile(
+        profile,
+        { action: "create", roomName, locale: resolveLocale(settingsRef.current.language ?? "auto") },
+        overrideServerUrl
+      );
     },
     joinByCode: (rawInput: string, pin?: string) => {
       const parsed = parseInviteInput(rawInput);

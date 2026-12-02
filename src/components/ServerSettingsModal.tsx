@@ -1,15 +1,15 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Crown, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
+import { Copy, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatShareableInvite } from "../lib/inviteCode";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
 import { useI18n, type TranslationKey } from "../i18n";
 import type { PeerState, RoleId, RoomSnapshot } from "../types/protocol";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { RoleBadgeIcon } from "./RoleBadgeIcon";
 import { UserAvatar } from "./UserAvatar";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
-import { ConfirmActions } from "./ui/confirm-actions";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "./ui/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 
 interface ServerSettingsModalProps {
@@ -38,7 +38,8 @@ export function ServerSettingsModal({
   const { locale, t } = useI18n();
   const [nameInput, setNameInput] = useState(room.name);
   const [pinInput, setPinInput] = useState("");
-  const [rotateStep, setRotateStep] = useState<0 | 1>(0);
+  const [confirmRotateOpen, setConfirmRotateOpen] = useState(false);
+  const [confirmRemovePinOpen, setConfirmRemovePinOpen] = useState(false);
   const [savedNoteKey, setSavedNoteKey] = useState<TranslationKey | null>(null);
   const [transferTarget, setTransferTarget] = useState<{ clientId: string; nickname: string } | null>(null);
 
@@ -46,7 +47,8 @@ export function ServerSettingsModal({
     if (open) {
       setNameInput(room.name);
       setPinInput("");
-      setRotateStep(0);
+      setConfirmRotateOpen(false);
+      setConfirmRemovePinOpen(false);
       setSavedNoteKey(null);
       setTransferTarget(null);
     }
@@ -77,6 +79,7 @@ export function ServerSettingsModal({
   ].sort((a, b) => a.nickname.localeCompare(b.nickname, locale));
 
   return (
+    <>
     <Dialog open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
       <DialogContent className="flex h-[min(88vh,560px)] w-[min(92vw,540px)] max-w-[540px] flex-col overflow-hidden">
         <DialogHeader className="mb-3 shrink-0 pr-8">
@@ -195,11 +198,7 @@ export function ServerSettingsModal({
                 {room.hasPin && (
                   <button
                     type="button"
-                    onClick={() => {
-                      onUpdatePin(null);
-                      setSavedNoteKey("modals.serverSettings.pinRemoved");
-                      toast.success(t("modals.serverSettings.pinRemoved"));
-                    }}
+                    onClick={() => setConfirmRemovePinOpen(true)}
                     className="h-9 shrink-0 rounded-md bg-[#23242e] px-3 text-xs font-medium text-kordon-red hover:bg-kordon-red/15"
                   >
                     {t("modals.serverSettings.removePin")}
@@ -219,45 +218,25 @@ export function ServerSettingsModal({
                   </div>
                   <div className="truncate text-xs text-[#828694]">{room.inviteCode}</div>
                 </div>
-                {rotateStep === 0 && (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void copyInvite()}
-                      className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
-                    >
-                      <Copy className="h-3.5 w-3.5" />
-                      {t("common.actions.copy")}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRotateStep(1)}
-                      className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5" />
-                      {t("modals.serverSettings.rotateInvite")}
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {rotateStep === 1 && (
-                <div className="shrink-0 rounded-lg border border-kordon-red/60 bg-kordon-red/10 p-3 text-left text-xs text-[#f4f4f6]">
-                  <p className="leading-relaxed">{t("modals.serverSettings.rotateInviteWarning")}</p>
-                  <ConfirmActions
-                    className="mt-3"
-                    cancelLabel={t("common.actions.cancel")}
-                    confirmLabel={t("modals.serverSettings.rotateInvite")}
-                    onCancel={() => setRotateStep(0)}
-                    onConfirm={() => {
-                      onRotateInvite();
-                      setRotateStep(0);
-                      setSavedNoteKey("modals.serverSettings.inviteRotated");
-                      toast.success(t("modals.serverSettings.inviteRotated"));
-                    }}
-                  />
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void copyInvite()}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    {t("common.actions.copy")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRotateOpen(true)}
+                    className="flex shrink-0 items-center gap-1.5 rounded-md bg-[#23242e] px-3 py-2 text-xs font-semibold text-[#f4f4f6] hover:bg-[#2f313e]"
+                  >
+                    <RefreshCw className="h-3.5 w-3.5" />
+                    {t("modals.serverSettings.rotateInvite")}
+                  </button>
                 </div>
-              )}
+              </div>
             </div>
           </TabsContent>
 
@@ -314,45 +293,54 @@ export function ServerSettingsModal({
           {savedNoteKey ? t(savedNoteKey) : ""}
         </div>
       </DialogContent>
-
-      <Dialog open={transferTarget !== null} onOpenChange={(v) => { if (!v) setTransferTarget(null); }}>
-        <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-[16px]">
-              <Crown className="h-[18px] w-[18px] shrink-0 text-[#f0b232]" />
-              {t("modals.serverSettings.transferConfirmTitle")}
-            </DialogTitle>
-            <DialogDescription className="text-[13px] leading-relaxed">
-              {transferTarget
-                ? t("modals.serverSettings.transferConfirmDescription", { nickname: transferTarget.nickname })
-                : ""}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="flex justify-end gap-2 border-t border-white/[0.06] pt-3">
-            <button
-              type="button"
-              onClick={() => setTransferTarget(null)}
-              autoFocus
-              className="h-9 rounded-md bg-[#2b2d31] px-3.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#35373e]"
-            >
-              {t("common.actions.cancel")}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (!transferTarget) return;
-                onTransferOwnership(transferTarget.clientId);
-                toast.success(t("modals.serverSettings.ownershipTransferred"));
-                setTransferTarget(null);
-                onClose();
-              }}
-              className="inline-flex h-9 items-center gap-1.5 rounded-md bg-kordon-red px-4 text-xs font-semibold text-white hover:ring-1 hover:ring-inset hover:ring-white/25"
-            >
-              {t("modals.serverSettings.transferConfirmAction")}
-            </button>
-          </div>
-        </DialogContent>
-      </Dialog>
     </Dialog>
+
+    <ConfirmDialog
+      open={confirmRemovePinOpen}
+      title={t("modals.serverSettings.removePinConfirmTitle")}
+      description={t("modals.serverSettings.removePinConfirmDescription")}
+      confirmLabel={t("modals.serverSettings.removePin")}
+      onClose={() => setConfirmRemovePinOpen(false)}
+      onConfirm={() => {
+        onUpdatePin(null);
+        setConfirmRemovePinOpen(false);
+        setSavedNoteKey("modals.serverSettings.pinRemoved");
+        toast.success(t("modals.serverSettings.pinRemoved"));
+      }}
+    />
+
+    <ConfirmDialog
+      open={confirmRotateOpen}
+      title={t("modals.serverSettings.rotateConfirmTitle")}
+      description={t("modals.serverSettings.rotateInviteWarning")}
+      confirmLabel={t("modals.serverSettings.rotateInvite")}
+      onClose={() => setConfirmRotateOpen(false)}
+      onConfirm={() => {
+        onRotateInvite();
+        setConfirmRotateOpen(false);
+        setSavedNoteKey("modals.serverSettings.inviteRotated");
+        toast.success(t("modals.serverSettings.inviteRotated"));
+      }}
+    />
+
+    <ConfirmDialog
+      open={transferTarget !== null}
+      title={t("modals.serverSettings.transferConfirmTitle")}
+      description={
+        transferTarget
+          ? t("modals.serverSettings.transferConfirmDescription", { nickname: transferTarget.nickname })
+          : ""
+      }
+      confirmLabel={t("modals.serverSettings.transferConfirmAction")}
+      onClose={() => setTransferTarget(null)}
+      onConfirm={() => {
+        if (!transferTarget) return;
+        onTransferOwnership(transferTarget.clientId);
+        toast.success(t("modals.serverSettings.ownershipTransferred"));
+        setTransferTarget(null);
+        onClose();
+      }}
+    />
+    </>
   );
 }

@@ -37,13 +37,19 @@ export function preferMediaQualitySdp(
       : null;
 
   const sections = sdp.split(/(?=m=)/);
+  let audioSectionIndex = 0;
   return sections
     .map((sec) => {
       if (sec.startsWith("m=audio")) {
+        const isFirstAudio = audioSectionIndex === 0;
+        audioSectionIndex += 1;
+        const audioParams = isFirstAudio
+          ? `useinbandfec=1;stereo=0;ptime=20;maxaveragebitrate=${APP_CONFIG.audio.opusMaxBitrateBps}`
+          : "stereo=1;sprop-stereo=1;maxaveragebitrate=128000;useinbandfec=1";
         return sec.replace(/a=fmtp:111 (.+)\r\n/g, (_m, rest) => {
           const text = String(rest);
           if (text.includes("maxaveragebitrate")) return `a=fmtp:111 ${text}\r\n`;
-          return `a=fmtp:111 ${text};useinbandfec=1;stereo=0;ptime=20;maxaveragebitrate=${APP_CONFIG.audio.opusMaxBitrateBps}\r\n`;
+          return `a=fmtp:111 ${text};${audioParams}\r\n`;
         });
       }
       if (sec.startsWith("m=video") && videoFmtpParams && maxKbps !== null) {

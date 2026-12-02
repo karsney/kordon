@@ -52,21 +52,66 @@ function tierSeverity(tier: CongestionTier): number {
   return tier === "poor" ? 2 : tier === "degraded" ? 1 : 0;
 }
 
+function effectiveVideoBitrateBps(
+  screenConfig: StreamConfig,
+  worstTier: CongestionTier,
+  dcScale: number
+): number {
+  const tierBps = Math.round(scaledStreamConfig(screenConfig, worstTier).bitrateMbps * 1_000_000);
+  if (dcScale >= 1) return tierBps;
+  const minBps = APP_CONFIG.stream.minBitrateMbps * 1_000_000;
+  const dcBps = Math.max(minBps, Math.round(screenConfig.bitrateMbps * dcScale * 1_000_000));
+  return Math.min(tierBps, dcBps);
+}
+
 /**
  * Automatically throttles stream bitrate/FPS and lowers Opus voice bitrate when a peer's
  * RTT or packet loss spikes, and smoothly restores full quality once 3 clean checks pass.
  */
 export class AdaptiveCongestionController {
   private states = new Map<string, HysteresisEntry>();
+  private dcCongestedPeers = new Set<string>();
+  private worstTier: CongestionTier = "good";
+  private dcScale = 1.0;
   private lastNotifiedBitrateBps: number | null = null;
 
   removePeer(peerId: string): void {
     this.states.delete(peerId);
+    this.dcCongestedPeers.delete(peerId);
+    if (this.dcCongestedPeers.size === 0 && this.dcScale < 0.85) {
+      this.dcScale = 0.85;
+    }
   }
 
   reset(): void {
     this.states.clear();
+    this.dcCongestedPeers.clear();
+    this.worstTier = "good";
+    this.dcScale = 1.0;
     this.lastNotifiedBitrateBps = null;
+  }
+
+  setDataChannelCongestion(
+    peerId: string,
+    congested: boolean,
+    screenConfig: StreamConfig | null,
+    onVideoBitrateBps?: (bps: number) => void
+  ): void {
+    if (congested) {
+      this.dcCongestedPeers.add(peerId);
+      this.dcScale = 0.7;
+    } else {
+      if (!this.dcCongestedPeers.delete(peerId)) return;
+      if (this.dcCongestedPeers.size === 0) {
+        this.dcScale = 0.85;
+      }
+    }
+    if (!onVideoBitrateBps || !screenConfig) return;
+    const bps = effectiveVideoBitrateBps(screenConfig, this.worstTier, this.dcScale);
+    if (bps !== this.lastNotifiedBitrateBps) {
+      this.lastNotifiedBitrateBps = bps;
+      onVideoBitrateBps(bps);
+    }
   }
 
   private async inspectPeer(pc: RTCPeerConnection): Promise<{
@@ -149,8 +194,13 @@ export class AdaptiveCongestionController {
       }
     }
 
+    this.worstTier = worstTier;
+    if (this.dcCongestedPeers.size === 0 && this.dcScale < 1.0) {
+      this.dcScale = 1.0;
+    }
+
     if (onVideoBitrateBps && screenConfig && peers.size > 0) {
-      const bps = Math.round(scaledStreamConfig(screenConfig, worstTier).bitrateMbps * 1_000_000);
+      const bps = effectiveVideoBitrateBps(screenConfig, worstTier, this.dcScale);
       if (bps !== this.lastNotifiedBitrateBps) {
         this.lastNotifiedBitrateBps = bps;
         onVideoBitrateBps(bps);

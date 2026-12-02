@@ -81,9 +81,12 @@ export const modals: TranslationDict["modals"] = {
     savePin: "PIN'i Kaydet",
     pinRemoved: "Sunucu PIN'i kaldırıldı.",
     removePin: "PIN'i Kaldır",
+    removePinConfirmTitle: "Sunucu PIN'ini Kaldır",
+    removePinConfirmDescription: "Davet koduna sahip herkes PIN girmeden sunucuya katılabilecek.",
     pinInvalid: "4 rakam gir.",
     inviteCodeTitle: "Davet Kodu",
     rotateInvite: "Kodu Yenile",
+    rotateConfirmTitle: "Davet Kodunu Yenile",
     rotateInviteWarning:
       "Yenilersen eski kod çalışmaz. Üyeler sunucuda kalır.",
     inviteRotated: "Davet kodu yenilendi.",
@@ -188,6 +191,27 @@ export const modals: TranslationDict["modals"] = {
     lastMemberWarning:
       "Bu sunucudaki son üyesiniz. Ayrıldığınızda sunucu ve davet bağlantısı kalıcı olarak silinir.",
     confirm: "Sunucudan Ayrıl",
+  },
+  kickMember: {
+    title: "Üyeyi Sunucudan At",
+    description:
+      "{nickname} sunucudan çıkarılacak. Yeniden katılmak istediğinde sahip veya yönetici onayı gerekecek.",
+    confirm: "Sunucudan At",
+  },
+  deleteMessage: {
+    title: "Mesajı Sil",
+    description: "Bu mesajı silmek istediğinden emin misin? Bu işlem geri alınamaz.",
+    confirm: "Sil",
+  },
+  rejoin: {
+    requestsLabel: "Katılma İstekleri",
+    approve: "Onayla",
+    reject: "Reddet",
+    toastRequested: "{nickname} sunucuya katılmak istiyor.",
+    rejectedToast: "{roomName} katılma isteğin reddedildi.",
+    pendingTitle: "Katılma isteği gönderildi",
+    pendingDescription: "{roomName} yöneticisinin onayı bekleniyor.",
+    cancel: "İptal",
   },
   avatarCrop: {
     title: "Profil Fotoğrafını Ayarla",

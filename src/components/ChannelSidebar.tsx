@@ -9,12 +9,13 @@ import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import { formatShareableInvite } from "../lib/inviteCode";
 import type {
-  AppSettings, ChannelAccessLevel, ChannelInfo, PeerState, PresenceStatus, RoomSnapshot, UserProfile,
+  AppSettings, ChannelAccessLevel, ChannelInfo, PeerState, PresenceStatus, RejoinRequest, RoomSnapshot, UserProfile,
 } from "../types/protocol";
 import type { SignalingStatus } from "../lib/signalingClient";
 import type { UnreadCount } from "../hooks/useUnreadTracker";
 import { ChannelMemberItem, VOICE_MEMBER_DRAG_TYPE } from "./ChannelMemberItem";
 import { PRESENCE_META, UserAvatar } from "./UserAvatar";
+import { RejoinRequestsPopover } from "./RejoinRequestsPopover";
 import { StatusPickerPopover } from "./StatusPickerPopover";
 import { CreateChannelDialog, RenameChannelDialog } from "./ChannelDialogs";
 import { ServerIconModal } from "./ServerIconModal";
@@ -45,6 +46,8 @@ interface ChannelSidebarProps {
   localStreaming: boolean;
   unreadByChannel: Record<string, UnreadCount>;
   mutedChannelIds: Set<string>;
+  rejoinRequests: RejoinRequest[];
+  onRespondRejoinRequest: (targetClientId: string, approve: boolean) => void;
   onSelectTextChannel: (channelId: string) => void;
   onSelectVoiceChannel: (channelId: string) => void;
   onLeaveVoice: () => void;
@@ -76,7 +79,7 @@ interface ChannelSidebarProps {
 
 export function ChannelSidebar({
   room, activeServerUrl, width, you, profile, status, pingMs, voicePingMs, activeView, speakingIds,
-  settings, peerVolumes, localStreaming, unreadByChannel, mutedChannelIds, onSelectTextChannel,
+  settings, peerVolumes, localStreaming, unreadByChannel, mutedChannelIds, rejoinRequests, onRespondRejoinRequest, onSelectTextChannel,
   onSelectVoiceChannel, onLeaveVoice, onToggleMute, onToggleDeafen,
   onToggleNoiseSuppression, onOpenShareModal, onStopStream, onOpenSettings,
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
@@ -191,6 +194,12 @@ export function ChannelSidebar({
           </button>
         </PopoverContent>
       </Popover>
+
+      <RejoinRequestsPopover
+        requests={rejoinRequests}
+        canManage={canManage}
+        onRespond={onRespondRejoinRequest}
+      />
 
       <div className="flex-1 overflow-y-auto px-2 py-3">
         <TextChannelList

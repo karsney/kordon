@@ -2,11 +2,11 @@
 
 > Kordon is a self-hosted Windows desktop app for voice chat, text channels, and smooth HD screen sharing targeting up to 1440p and 60 FPS depending on hardware, running over WebRTC and Cloudflare Workers. It is built for small friend groups who want private rooms without user accounts or recurring hosting fees.
 
-## Architecture summary for v1.1.x
+## Architecture summary for v1.3.x
 
-- **Desktop client in `src/` and `src-tauri/`:** Tauri v2, React 19, TypeScript, Tailwind CSS v4, Radix UI, Sonner toasts, direct in-app Cloudflare Worker deployment, and WebRTC voice. Native Windows screen and system audio capture uses Windows Graphics Capture, D3D11 GPU NV12 conversion and scaling, MediaFoundation hardware H.264 encoding, and WebCodecs decoding over an ordered `kordon-h264` DataChannel.
-- **Signaling and state in `server-worker/`:** Cloudflare Workers with hibernatable `RoomHub` and `InviteRegistry` Durable Objects, per-device and per-server session verification, plus static `ASSETS` binding and optional `CF_TURN_TOKEN_ID` for Cloudflare Calls TURN fallback. Rooms store up to 150 messages and 20 uploaded attachments with a 1,500,000-byte limit per attachment. Shared protocol modules live in `server-worker/shared/`.
-- **Key client features:** Multi-server connections, invite codes and `kordon://` invite links, optional room PINs, `Ctrl + K` Quick Switcher, local profile backup and restore, room ownership transfer, and automatic English and Turkish detection.
+- **Desktop client in `src/` and `src-tauri/`:** Tauri v2, React 19, TypeScript, Tailwind CSS v4, Radix UI, Sonner toasts, unified action confirmations, direct in-app Cloudflare Worker deployment, and WebRTC voice. Native Windows screen and stereo system audio capture uses Windows Graphics Capture, D3D11 GPU NV12 processing, MediaFoundation hardware H.264 encoding, and smoother live WebCodecs decoding over an ordered `kordon-h264` DataChannel.
+- **Signaling and state in `server-worker/`:** Cloudflare Workers with hibernatable `RoomHub` and `InviteRegistry` Durable Objects, per-device and per-server session verification, kicked-user rejoin approval requests for owners and admins, plus static `ASSETS` binding and optional `CF_TURN_TOKEN_ID` for Cloudflare Calls TURN fallback. Rooms store up to 150 messages and 20 uploaded attachments with a 1,500,000-byte limit per attachment. Shared protocol modules live in `server-worker/shared/`.
+- **Key client features:** Multi-server connections, invite codes and `kordon://` invite links, optional room PINs, `Ctrl + K` Quick Switcher, local profile backup and restore, room ownership transfer, rejoin request moderation, and automatic English and Turkish detection.
 - **Modular localization in `src/i18n/`:** `src/i18n/registry.ts` exports `SUPPORTED_LOCALES` as the single source of truth. Each locale under `src/i18n/locales/` splits strings across `chat.ts`, `common.ts`, `errors.ts`, `modals.ts`, `settings.ts`, `voice.ts`, and `index.ts`.
 
 ## Documentation and configuration
