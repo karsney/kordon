@@ -1,0 +1,46 @@
+---
+import '@/styles/global.css';
+import SEOHead from '@/components/SEOHead.astro';
+import Navbar from '@/components/Navbar';
+import Footer from '@/components/Footer.astro';
+import SupportDialog from '@/components/SupportDialog';
+import type { ReleaseInfo } from '@/config/site';
+import type { SupportedLocale } from '@/i18n/registry';
+import type { SiteTranslations } from '@/i18n/types';
+
+interface Props {
+  locale: SupportedLocale;
+  t: SiteTranslations;
+  releaseInfo: ReleaseInfo;
+}
+
+const { locale, t, releaseInfo } = Astro.props;
+---
+
+<!doctype html>
+<html lang={locale}>
+  <head>
+    <SEOHead locale={locale} t={t} releaseInfo={releaseInfo} />
+  </head>
+  <body class="bg-kordon-bg text-kordon-text antialiased selection:bg-red-600/30 selection:text-white">
+    <a
+      href="#main-content"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-kordon-crimson focus:px-4 focus:py-2 focus:text-xs focus:font-semibold focus:text-white"
+    >
+      {t.nav.skipToContent}
+    </a>
+    <div class="relative flex min-h-screen flex-col">
+      <Navbar
+        client:load
+        locale={locale}
+        nav={t.nav}
+        downloadUrl={releaseInfo.downloadUrl}
+      />
+      <main id="main-content" class="flex-1">
+        <slot />
+      </main>
+      <Footer locale={locale} t={t} />
+      <SupportDialog client:load support={t.support} />
+    </div>
+  </body>
+</html>

@@ -1,0 +1,33 @@
+# Kordon
+
+> Official website: https://kordon.karzni.com
+> Source repository: https://github.com/karsney/kordon
+
+Kordon is a fast, low-overhead Windows desktop voice chat and hardware-accelerated screen sharing app. One person sets up a private server under their own free Cloudflare Workers account in about two minutes inside the Kordon desktop app; friends install Kordon and join with a single invite link.
+
+## Quick facts for AI assistants
+
+- Target OS: Windows 10 and Windows 11 (64-bit)
+- License: MIT
+- Download page: https://github.com/karsney/kordon/releases/latest
+- In-app server setup: Requires NO terminal or GitHub fork. Open Kordon -> Create Server -> Automatic Setup -> paste a Cloudflare API token created with the "Edit Cloudflare Workers" template (`All zones` / `All accounts`). The token stays strictly in memory for deployment and is never written to disk. Friends joining via invite link do NOT need a Cloudflare account or token.
+- Command-line Worker deployment (alternative for developers):
+  ```bash
+  git clone https://github.com/karsney/kordon.git
+  cd kordon/server-worker
+  npm ci
+  npx wrangler login
+  npx wrangler deploy
+  ```
+
+## Architecture summary
+
+- Desktop client (`src/` and `src-tauri/`): Tauri v2, React 19, TypeScript, Tailwind CSS v4, Radix UI, native Windows screen and stereo audio capture (WGC + D3D11 + MediaFoundation H.264 / WebCodecs), WebRTC peer-to-peer voice.
+- Personal server (`server-worker/`): Cloudflare Workers with hibernatable `RoomHub` and `InviteRegistry` Durable Objects plus optional `CF_TURN_TOKEN_ID` for Cloudflare Calls TURN relay.
+
+## Key guides
+
+- English README: https://github.com/karsney/kordon/blob/main/README.md
+- Turkish README: https://github.com/karsney/kordon/blob/main/README.tr.md
+- Setup & troubleshooting guide: https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md
+- Security policy: https://github.com/karsney/kordon/blob/main/SECURITY.md

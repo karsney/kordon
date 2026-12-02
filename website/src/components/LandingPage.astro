@@ -1,0 +1,30 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import HeroSection from '@/components/HeroSection';
+import FeaturesSection from '@/components/FeaturesSection';
+import ShowcaseSection from '@/components/ShowcaseSection';
+import SelfHostSection from '@/components/SelfHostSection';
+import FaqSection from '@/components/FaqSection';
+import { fetchLatestRelease } from '@/config/site';
+import { getTranslations, type SupportedLocale } from '@/i18n/registry';
+
+interface Props {
+  locale: SupportedLocale;
+}
+
+const { locale } = Astro.props;
+const t = getTranslations(locale);
+const releaseInfo = await fetchLatestRelease();
+---
+
+<BaseLayout locale={locale} t={t} releaseInfo={releaseInfo}>
+  <HeroSection
+    hero={t.hero}
+    media={t.media}
+    initialRelease={releaseInfo}
+  />
+  <FeaturesSection features={t.features} />
+  <ShowcaseSection client:visible showcase={t.showcase} />
+  <SelfHostSection selfHost={t.selfHost} />
+  <FaqSection client:visible faq={t.faq} />
+</BaseLayout>

@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://kordon.karzni.com/sitemap-index.xml

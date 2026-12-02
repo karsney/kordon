@@ -1,0 +1,138 @@
+---
+import { SITE_CONFIG } from '@/config/site';
+import { getActiveSupportChannels } from '@/config/support';
+import {
+  LOCALE_META,
+  SUPPORTED_LOCALES,
+  getLocalePath,
+  type SupportedLocale,
+} from '@/i18n/registry';
+import type { SiteTranslations } from '@/i18n/types';
+
+interface Props {
+  locale: SupportedLocale;
+  t: SiteTranslations;
+}
+
+const { locale, t } = Astro.props;
+const hasSupportChannels = getActiveSupportChannels().length > 0;
+---
+
+<footer class="border-t border-kordon-border bg-[#0c0c10] py-12">
+  <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+    <div class="grid gap-10 md:grid-cols-3">
+      <div>
+        <a
+          href={getLocalePath(locale)}
+          class="inline-flex items-center gap-2.5 text-base font-semibold text-white"
+        >
+          <img
+            src="/media/kordon-logo.svg"
+            alt="Kordon"
+            width={28}
+            height={28}
+            class="h-7 w-7 rounded-lg"
+          />
+          <span>{SITE_CONFIG.brandName}</span>
+        </a>
+        <p class="mt-3 max-w-xs text-sm leading-relaxed text-kordon-muted">
+          {t.footer.tagline}
+        </p>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-semibold tracking-wider text-white uppercase">
+          {t.footer.linksTitle}
+        </h3>
+        <ul class="mt-4 space-y-2.5 text-sm text-kordon-muted">
+          <li>
+            <a
+              href={SITE_CONFIG.githubUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.githubLink}
+            </a>
+          </li>
+          <li>
+            <a
+              href={SITE_CONFIG.releasesUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.releasesLink}
+            </a>
+          </li>
+          <li>
+            <a
+              href={SITE_CONFIG.securityPolicyUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.securityLink}
+            </a>
+          </li>
+          <li>
+            <a
+              href={SITE_CONFIG.licenseUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.licenseLink}
+            </a>
+          </li>
+          {hasSupportChannels && (
+            <li>
+              <button
+                type="button"
+                data-open-support
+                class="cursor-pointer text-left text-sm text-kordon-muted transition-colors hover:text-white"
+              >
+                {t.footer.supportLink}
+              </button>
+            </li>
+          )}
+        </ul>
+      </div>
+
+      <div>
+        <h3 class="text-xs font-semibold tracking-wider text-white uppercase">
+          {t.footer.languageLabel}
+        </h3>
+        <div class="mt-4 flex flex-wrap gap-2">
+          {SUPPORTED_LOCALES.map((code) => {
+            const active = code === locale;
+            return (
+              <a
+                href={getLocalePath(code)}
+                class={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  active
+                    ? 'border-[#32323d] bg-[#22222a] text-white'
+                    : 'border-kordon-border bg-kordon-surface text-kordon-muted hover:text-white'
+                }`}
+                aria-current={active ? 'page' : undefined}
+              >
+                {LOCALE_META[code].nativeLabel}
+              </a>
+            );
+          })}
+        </div>
+        <p class="mt-4 text-xs leading-relaxed text-kordon-muted">
+          {t.footer.licenseNote}
+        </p>
+      </div>
+    </div>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('[data-open-support]').forEach((el) => {
+    el.addEventListener('click', () => {
+      window.dispatchEvent(new CustomEvent('kordon:open-support'));
+    });
+  });
+</script>

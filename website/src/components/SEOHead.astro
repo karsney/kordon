@@ -1,0 +1,98 @@
+---
+import { SITE_CONFIG, type ReleaseInfo } from '@/config/site';
+import {
+  LOCALE_META,
+  SUPPORTED_LOCALES,
+  getLocalePath,
+  type SupportedLocale,
+} from '@/i18n/registry';
+import type { SiteTranslations } from '@/i18n/types';
+
+interface Props {
+  locale: SupportedLocale;
+  t: SiteTranslations;
+  releaseInfo: ReleaseInfo;
+}
+
+const { locale, t, releaseInfo } = Astro.props;
+const currentMeta = LOCALE_META[locale];
+const canonicalUrl = new URL(getLocalePath(locale), SITE_CONFIG.siteUrl).toString();
+const ogImageUrl = new URL(t.media.ogImage, SITE_CONFIG.siteUrl).toString();
+const alternateLocales = SUPPORTED_LOCALES.filter((code) => code !== locale);
+
+const softwareSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: SITE_CONFIG.brandName,
+  operatingSystem: 'Windows 10, Windows 11',
+  applicationCategory: 'CommunicationApplication',
+  softwareVersion: releaseInfo.version,
+  downloadUrl: releaseInfo.downloadUrl,
+  url: SITE_CONFIG.siteUrl,
+  license: 'https://opensource.org/licenses/MIT',
+  inLanguage: currentMeta.hreflang,
+  description: t.seo.description,
+  image: ogImageUrl,
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+
+const faqSchema = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: t.faq.items.map((item) => ({
+    '@type': 'Question',
+    name: item.question,
+    acceptedAnswer: {
+      '@type': 'Answer',
+      text: item.answer,
+    },
+  })),
+};
+---
+
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{t.seo.title}</title>
+<meta name="description" content={t.seo.description} />
+<meta name="keywords" content={t.seo.keywords} />
+<meta name="robots" content="index, follow, max-image-preview:large" />
+<meta name="theme-color" content="#101014" />
+
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+<link rel="canonical" href={canonicalUrl} />
+
+{SUPPORTED_LOCALES.map((code) => (
+  <link
+    rel="alternate"
+    hreflang={LOCALE_META[code].hreflang}
+    href={new URL(getLocalePath(code), SITE_CONFIG.siteUrl).toString()}
+  />
+))}
+<link
+  rel="alternate"
+  hreflang="x-default"
+  href={new URL(getLocalePath('en'), SITE_CONFIG.siteUrl).toString()}
+/>
+
+<meta property="og:type" content="website" />
+<meta property="og:site_name" content={SITE_CONFIG.brandName} />
+<meta property="og:title" content={t.seo.title} />
+<meta property="og:description" content={t.seo.description} />
+<meta property="og:url" content={canonicalUrl} />
+<meta property="og:image" content={ogImageUrl} />
+<meta property="og:locale" content={currentMeta.ogLocale} />
+{alternateLocales.map((code) => (
+  <meta property="og:locale:alternate" content={LOCALE_META[code].ogLocale} />
+))}
+
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content={t.seo.title} />
+<meta name="twitter:description" content={t.seo.description} />
+<meta name="twitter:image" content={ogImageUrl} />
+
+<script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
+<script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />

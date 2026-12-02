@@ -1,5 +1,8 @@
 node_modules/
 dist/
+website/node_modules/
+website/dist/
+website/.astro/
 .agents/
 server-worker/dist/
 server-worker/.wrangler/
