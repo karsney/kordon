@@ -103,6 +103,7 @@ export interface SiteTranslations {
   footer: {
     tagline: string;
     licenseNote: string;
+    analyticsNote: string;
     linksTitle: string;
     releasesLink: string;
     githubLink: string;

@@ -110,7 +110,6 @@ function checkBuiltOutput() {
 
   for (const htmlRel of ['index.html', path.join('tr', 'index.html')]) {
     const html = fs.readFileSync(path.join(distDir, htmlRel), 'utf8');
-    assert(html.includes('<title>Kordon</title>'), `${htmlRel}: expected <title>Kordon</title>`);
     assert(html.includes('<link rel="canonical"'), `${htmlRel}: missing canonical tag`);
     assert(html.includes('hreflang="en"'), `${htmlRel}: missing hreflang="en"`);
     assert(html.includes('hreflang="tr"'), `${htmlRel}: missing hreflang="tr"`);
@@ -122,11 +121,19 @@ function checkBuiltOutput() {
 
   const trHtml = fs.readFileSync(path.join(distDir, 'tr', 'index.html'), 'utf8');
   assert(
+    trHtml.includes('<title>Kordon | Windows için sesli sohbet ve ekran paylaşımı</title>'),
+    'tr/index.html missing localized Turkish <title>'
+  );
+  assert(
     trHtml.includes('Arkadaşlarınla konuş, oyununu paylaş.'),
     'tr/index.html missing pre-rendered Turkish heading'
   );
 
   const enHtml = fs.readFileSync(path.join(distDir, 'index.html'), 'utf8');
+  assert(
+    enHtml.includes('<title>Kordon | Voice chat and screen sharing for Windows</title>'),
+    'index.html missing localized English <title>'
+  );
   assert(
     enHtml.includes('Talk with friends, share your screen.'),
     'index.html missing pre-rendered English heading'

@@ -2,7 +2,7 @@ import type { SiteTranslations } from './types';
 
 export const en: SiteTranslations = {
   seo: {
-    title: 'Kordon',
+    title: 'Kordon | Voice chat and screen sharing for Windows',
     description:
       'Fast, low-overhead Windows voice chat and screen sharing app. One person sets up the server inside the app; everyone else installs Kordon and joins with an invite link.',
     keywords:
@@ -193,6 +193,8 @@ export const en: SiteTranslations = {
   footer: {
     tagline: 'Fast, simple voice chat and screen sharing for your group.',
     licenseNote: 'MIT License.',
+    analyticsNote:
+      'This website uses anonymous visit analytics. The Kordon desktop app includes no tracking.',
     linksTitle: 'Links',
     releasesLink: 'Releases',
     githubLink: 'GitHub',

@@ -2,7 +2,7 @@ import type { SiteTranslations } from './types';
 
 export const tr: SiteTranslations = {
   seo: {
-    title: 'Kordon',
+    title: 'Kordon | Windows için sesli sohbet ve ekran paylaşımı',
     description:
       'Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet ve ekran paylaşımı uygulaması. Gruptan bir kişi sunucuyu uygulama içinden kurar; arkadaşları davet bağlantısıyla katılır.',
     keywords:
@@ -193,6 +193,8 @@ export const tr: SiteTranslations = {
   footer: {
     tagline: 'Arkadaşların için hızlı ve sade sesli sohbet.',
     licenseNote: 'MIT Lisansı.',
+    analyticsNote:
+      'Bu web sitesinde anonim ziyaret ölçümü bulunur. Kordon masaüstü uygulamasında takip yoktur.',
     linksTitle: 'Bağlantılar',
     releasesLink: 'Sürümler',
     githubLink: 'GitHub',
