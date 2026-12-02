@@ -42,14 +42,21 @@ export default function ShowcaseSection({ showcase }: ShowcaseSectionProps) {
           </div>
 
           {showcase.tabs.map((tab) => (
-            <Tabs.Content key={tab.id} value={tab.id} className="mt-6 outline-none">
+            <Tabs.Content
+              key={tab.id}
+              value={tab.id}
+              forceMount
+              className="mt-6 outline-none data-[state=inactive]:hidden"
+            >
               <div className="overflow-hidden rounded-xl border border-white/10 shadow-2xl shadow-black/50">
                 <div className="aspect-[16/9] w-full bg-[#0b0b0f]">
                   <img
                     src={tab.imagePath}
                     alt={tab.imageAlt}
-                    loading="lazy"
-                    decoding="async"
+                    width={1280}
+                    height={720}
+                    loading="eager"
+                    decoding="sync"
                     className="h-full w-full object-contain"
                   />
                 </div>
