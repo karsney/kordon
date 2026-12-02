@@ -26,7 +26,7 @@ const softwareSchema = {
   name: SITE_CONFIG.brandName,
   operatingSystem: 'Windows 10, Windows 11',
   applicationCategory: 'CommunicationApplication',
-  softwareVersion: releaseInfo.version,
+  ...(releaseInfo.version ? { softwareVersion: releaseInfo.version } : {}),
   downloadUrl: releaseInfo.downloadUrl,
   url: SITE_CONFIG.siteUrl,
   license: 'https://opensource.org/licenses/MIT',

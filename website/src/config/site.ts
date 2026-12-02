@@ -10,12 +10,11 @@ export interface SiteConfig {
   latestReleaseApiUrl: string;
   repoApiUrl: string;
   latestDownloadFallbackUrl: string;
-  fallbackVersion: string;
   installerAssetSuffix: string;
 }
 
 export interface ReleaseInfo {
-  version: string;
+  version: string | null;
   downloadUrl: string;
   releasePageUrl: string;
   starsCount: number | null;
@@ -37,14 +36,13 @@ export const SITE_CONFIG: SiteConfig = {
   latestReleaseApiUrl: `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`,
   repoApiUrl: `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}`,
   latestDownloadFallbackUrl: `${GITHUB_BASE}/releases/latest`,
-  fallbackVersion: '1.3.1',
   installerAssetSuffix: '_x64-setup.exe',
 };
 
-function sanitizeVersion(tagName: unknown, fallback: string): string {
-  if (typeof tagName !== 'string') return fallback;
+function sanitizeVersion(tagName: unknown): string | null {
+  if (typeof tagName !== 'string') return null;
   const cleaned = tagName.trim().replace(/^v/i, '');
-  return /^\d+\.\d+\.\d+$/.test(cleaned) ? cleaned : fallback;
+  return /^\d+\.\d+\.\d+$/.test(cleaned) ? cleaned : null;
 }
 
 interface GitHubAsset {
@@ -59,9 +57,8 @@ interface GitHubReleasePayload {
 }
 
 export function getFallbackReleaseInfo(): ReleaseInfo {
-  const version = SITE_CONFIG.fallbackVersion;
   return {
-    version,
+    version: null,
     downloadUrl: SITE_CONFIG.latestDownloadFallbackUrl,
     releasePageUrl: SITE_CONFIG.latestDownloadFallbackUrl,
     starsCount: null,
@@ -83,14 +80,14 @@ export async function fetchLatestRelease(timeoutMs = 3500): Promise<ReleaseInfo>
       fetch(SITE_CONFIG.repoApiUrl, { headers, signal: controller.signal }),
     ]);
 
-    let version = fallback.version;
+    let version: string | null = null;
     let downloadUrl = fallback.downloadUrl;
     let releasePageUrl = fallback.releasePageUrl;
     let starsCount: number | null = null;
 
     if (releaseRes.status === 'fulfilled' && releaseRes.value.ok) {
       const data = (await releaseRes.value.json()) as GitHubReleasePayload;
-      version = sanitizeVersion(data.tag_name, fallback.version);
+      version = sanitizeVersion(data.tag_name);
       if (typeof data.html_url === 'string' && data.html_url.startsWith('https://')) {
         releasePageUrl = data.html_url;
       }

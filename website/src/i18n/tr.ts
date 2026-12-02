@@ -4,7 +4,7 @@ export const tr: SiteTranslations = {
   seo: {
     title: 'Kordon',
     description:
-      'Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet ve ekran paylaşımı uygulaması. Gruptan bir kişi iki dakikada sunucuyu kurar; arkadaşları davet bağlantısıyla katılır.',
+      'Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet ve ekran paylaşımı uygulaması. Gruptan bir kişi sunucuyu uygulama içinden kurar; arkadaşları davet bağlantısıyla katılır.',
     keywords:
       'kordon, sesli sohbet uygulaması, ekran paylaşımı windows, düşük ram sesli sohbet, kendi sunucunu kur, açık kaynak sesli sohbet',
   },
@@ -26,7 +26,7 @@ export const tr: SiteTranslations = {
     versionPrefix: 'v',
     title: 'Arkadaşlarınla konuş, oyununu paylaş.',
     subtitle:
-      'Kordon, Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet uygulaması. Gruptan bir kişi iki dakikada kendi sunucusunu kurar; diğerleri uygulamayı indirip davet bağlantısıyla katılır.',
+      'Kordon, Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet uygulaması. Gruptan bir kişi sunucuyu uygulama içinden kurar; diğerleri uygulamayı indirip davet bağlantısıyla katılır.',
     downloadCta: 'Windows için indir',
     githubCta: 'GitHub',
     metaLine: 'Windows 10/11 64-bit · MIT Lisansı',
@@ -40,7 +40,7 @@ export const tr: SiteTranslations = {
         icon: 'cpu',
         title: 'Düşük bellek tüketimi ve hızlı açılış',
         description:
-          'Yerli masaüstü mimarisi sayesinde hızlı açılır ve oyun sırasında bellekte az yer kaplar.',
+          'Windows için doğrudan tasarlandığı için hızlı açılır ve oyun sırasında bellekte az yer kaplar.',
       },
       {
         id: 'screen-share',
@@ -99,7 +99,7 @@ export const tr: SiteTranslations = {
     ],
   },
   selfHost: {
-    title: 'İki dakikada kendi sunucunu kur',
+    title: 'Uygulama içinden kendi sunucunu kur',
     subtitle: 'Kod yazmadan veya komut satırına girmeden doğrudan Kordon içinden kurulum yapabilirsin.',
     note: 'Anahtarı bu siteye değil, Kordon masaüstü uygulamasına yapıştır. Davetle gelen arkadaşlarının anahtara ihtiyacı yoktur; kurulum bittikten sonra Cloudflare panelinden anahtarı iptal edebilirsin.',
     steps: [
@@ -130,7 +130,7 @@ export const tr: SiteTranslations = {
         id: 'need-coding',
         question: 'Sunucu kurmak için teknik bilgi gerekiyor mu?',
         answer:
-          'Hayır. Yalnızca sunucuyu açacak kişi Kordon masaüstü uygulaması içindeki iki dakikalık adımları izler. Arkadaşların uygulamayı indirip gönderdiğin bağlantıyla doğrudan katılır.',
+          'Hayır. Yalnızca sunucuyu açacak kişi Kordon masaüstü uygulaması içindeki rehber adımlarını izler. Arkadaşların uygulamayı indirip gönderdiğin bağlantıyla doğrudan katılır.',
       },
       {
         id: 'how-join',
@@ -142,7 +142,7 @@ export const tr: SiteTranslations = {
         id: 'where-data',
         question: 'Konuşmalarım ve dosyalarım nerede tutulur?',
         answer:
-          'Ses ve ekran yayınları mümkün olan her durumda doğrudan katılımcılar arasında şifreli olarak aktarılır. Oda bilgileri, mesajlar ve paylaşılan ekler ise senin kendi Cloudflare hesabında saklanır.',
+          'Ses ve ekran paylaşımı mümkün olduğunda doğrudan katılımcılar arasında şifreli olarak iletilir. Oda bilgileri, yazılı mesajlar ve dosya ekleri sunucuyu kuran kişinin Cloudflare hesabında saklanır. Yazılı sohbet, sunucu sahibine karşı uçtan uca şifreli değildir.',
       },
       {
         id: 'platforms',

@@ -4,7 +4,7 @@ export const en: SiteTranslations = {
   seo: {
     title: 'Kordon',
     description:
-      'Fast, low-overhead Windows voice chat and screen sharing app. One person sets up the server in two minutes; everyone else installs Kordon and joins with an invite link.',
+      'Fast, low-overhead Windows voice chat and screen sharing app. One person sets up the server inside the app; everyone else installs Kordon and joins with an invite link.',
     keywords:
       'kordon, voice chat app, screen sharing windows, low ram voice chat, self-hosted voice chat, open source voice app, cloudflare workers voice',
   },
@@ -26,7 +26,7 @@ export const en: SiteTranslations = {
     versionPrefix: 'v',
     title: 'Talk with friends, share your screen.',
     subtitle:
-      'Kordon is a fast, low-overhead Windows voice and screen sharing app. One person sets up the server in two minutes; everyone else installs Kordon and joins with an invite link.',
+      'Kordon is a fast, low-overhead Windows voice and screen sharing app. One person sets up the server inside the app; everyone else installs Kordon and joins with an invite link.',
     downloadCta: 'Download for Windows',
     githubCta: 'GitHub',
     metaLine: 'Windows 10/11 64-bit · MIT License',
@@ -40,7 +40,7 @@ export const en: SiteTranslations = {
         icon: 'cpu',
         title: 'Low memory footprint and fast launch',
         description:
-          'Built on a native desktop core so the app opens quickly and keeps background memory usage low during gaming.',
+          'Built directly for Windows so the app opens quickly and keeps background memory usage low during gaming.',
       },
       {
         id: 'screen-share',
@@ -99,7 +99,7 @@ export const en: SiteTranslations = {
     ],
   },
   selfHost: {
-    title: 'Two-minute server setup',
+    title: 'Set up your own server in-app',
     subtitle: 'No terminal commands, no code editing, and no manual server hosting.',
     note: 'Paste your token into the Kordon desktop app, never into this website. Friends joining via invite link do not need a token, and you can revoke it from Cloudflare anytime.',
     steps: [
@@ -130,7 +130,7 @@ export const en: SiteTranslations = {
         id: 'need-coding',
         question: 'Do I need coding skills to run a server?',
         answer:
-          'No. Only the person creating the server follows the two-minute steps inside the Kordon desktop app. Everyone else installs the app and joins with your invite link.',
+          'No. Only the person creating the server follows the guided setup inside the Kordon desktop app. Everyone else installs the app and joins with your invite link.',
       },
       {
         id: 'how-join',
@@ -142,7 +142,7 @@ export const en: SiteTranslations = {
         id: 'where-data',
         question: 'Where are my messages and calls kept?',
         answer:
-          'Voice and screen streams connect directly between participants via WebRTC whenever possible. Room metadata, text messages, and attachments stay in your own Cloudflare account.',
+          'Voice and screen streams travel directly between participants via WebRTC whenever possible. Room metadata, text messages, and file attachments are stored in the server host account on Cloudflare. Text chat is not end-to-end encrypted against the server host.',
       },
       {
         id: 'platforms',

@@ -28,8 +28,8 @@ export default function HeroSection({ hero, media, initialRelease }: HeroSection
             >
               <Download className="h-4 w-4" />
               <span>
-                {hero.downloadCta} {hero.versionPrefix}
-                {initialRelease.version}
+                {hero.downloadCta}
+                {initialRelease.version ? ` ${hero.versionPrefix}${initialRelease.version}` : ''}
               </span>
             </a>
 
