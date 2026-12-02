@@ -10,7 +10,7 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
 [![Lisans](https://img.shields.io/badge/lisans-MIT-23A55A?style=flat-square)](LICENSE)
 
-[**Windows için İndir**](https://github.com/karsney/kordon/releases/latest) · [**Kendi sunucunu kur**](#kendi-sunucunu-kur) · [English](README.md) / [Türkçe](README.tr.md) · [Katkı Rehberi](CONTRIBUTING.md)
+[**Web Sitesi**](https://kordon.karzni.com/tr/) · [**Windows için İndir**](https://github.com/karsney/kordon/releases/latest) · [**Kendi sunucunu kur**](#kendi-sunucunu-kur) · [English](README.md) / [Türkçe](README.tr.md) · [Katkı Rehberi](CONTRIBUTING.md)
 
 </div>
 
