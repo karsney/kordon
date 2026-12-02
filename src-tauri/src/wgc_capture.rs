@@ -154,7 +154,7 @@ struct WgcHandlerFlags {
     max_height: u32,
     fps: u32,
     frame_interval: Duration,
-    hdr_enabled: bool,
+    hdr_white_scale: Option<f32>,
     prefer_h264: bool,
     mailbox: Arc<FrameMailbox>,
     gpu_mailbox: Arc<GpuFrameMailbox>,
@@ -181,13 +181,16 @@ impl WgcHandler {
         };
         if needs_recreate {
             self.gpu_converter = None;
-            let conv = D3D11Nv12Converter::new(
+            let mut conv = D3D11Nv12Converter::new(
                 frame.device().clone(),
                 src_w,
                 src_h,
                 dst_w,
                 dst_h,
             )?;
+            if let Some(scale) = self.flags.hdr_white_scale {
+                conv.set_hdr_white_scale(scale);
+            }
             self.gpu_converter = Some(SendConverter(conv));
         }
 
@@ -411,7 +414,7 @@ fn start_with_settings<T>(
 where
     T: TryInto<GraphicsCaptureItemType> + Clone + Send + 'static,
 {
-    let color_format = if flags.hdr_enabled {
+    let color_format = if flags.hdr_white_scale.is_some() {
         ColorFormat::Rgba16F
     } else {
         ColorFormat::Rgba8
@@ -489,7 +492,7 @@ pub fn run_wgc_until_paused_or_stopped(
         max_height: flags.max_height,
         fps: flags.fps,
         frame_interval: flags.frame_interval,
-        hdr_enabled: flags.hdr_white_scale.is_some(),
+        hdr_white_scale: flags.hdr_white_scale,
         prefer_h264: flags.prefer_h264,
         mailbox: mailbox.clone(),
         gpu_mailbox: gpu_mailbox.clone(),

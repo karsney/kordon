@@ -9,6 +9,9 @@ mod cs2_gsi;
 mod d3d11_ring;
 #[cfg(windows)]
 #[allow(dead_code)]
+mod d3d11_hdr_tonemap;
+#[cfg(windows)]
+#[allow(dead_code)]
 mod d3d11_video;
 mod frame_transport;
 mod game_activity;
