@@ -70,6 +70,16 @@ export const tr: SiteTranslations = {
     subtitle: 'Ses odaları, ekran paylaşımı ve metin kanalları tek bir pencerede toplanır.',
     tabs: [
       {
+        id: 'promoVideo',
+        label: 'Tanıtım Videosu',
+        title: '26 saniyede Kordon',
+        description:
+          'Düşük bellek tüketimi, tek linkle sunucuya katılım ve 2K 60 FPS ekran paylaşımının hızlı özeti.',
+        imagePath: '/media/sesli-sohbet.png',
+        imageAlt: 'Kordon 2K tanıtım videosu',
+        videoPath: '/media/kordon-promo-tr.mp4',
+      },
+      {
         id: 'screenShare',
         label: 'Ekran Paylaşımı',
         title: 'Ekran Paylaşımı',

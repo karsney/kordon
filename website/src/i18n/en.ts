@@ -70,6 +70,16 @@ export const en: SiteTranslations = {
     subtitle: 'Voice rooms, screen sharing, and channel chat in one clean window.',
     tabs: [
       {
+        id: 'promoVideo',
+        label: 'Video Demo',
+        title: 'Kordon in 26 seconds',
+        description:
+          'Quick 2K walkthrough covering low memory usage, one-link server joining, and 1440p 60 FPS screen sharing.',
+        imagePath: '/media/voice-en.png',
+        imageAlt: 'Kordon 2K promo video walkthrough',
+        videoPath: '/media/kordon-promo-en.mp4',
+      },
+      {
         id: 'screenShare',
         label: 'Screen Sharing',
         title: 'Focused stage view',

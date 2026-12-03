@@ -7,9 +7,9 @@ interface ShowcaseSectionProps {
 
 export default function ShowcaseSection({ showcase }: ShowcaseSectionProps) {
   const defaultTab =
-    showcase.tabs.find((tab) => tab.id === 'voiceChat')?.id ??
+    showcase.tabs.find((tab) => tab.id === 'promoVideo')?.id ??
     showcase.tabs[0]?.id ??
-    'screenShare';
+    'voiceChat';
 
   return (
     <section id="showcase" className="scroll-mt-20 py-20 sm:py-24">
@@ -50,15 +50,27 @@ export default function ShowcaseSection({ showcase }: ShowcaseSectionProps) {
             >
               <div className="overflow-hidden rounded-xl border border-white/10 shadow-2xl shadow-black/50">
                 <div className="aspect-[16/9] w-full bg-[#0b0b0f]">
-                  <img
-                    src={tab.imagePath}
-                    alt={tab.imageAlt}
-                    width={1280}
-                    height={720}
-                    loading="eager"
-                    decoding="sync"
-                    className="h-full w-full object-contain"
-                  />
+                  {tab.videoPath ? (
+                    <video
+                      src={tab.videoPath}
+                      poster={tab.imagePath}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      aria-label={tab.imageAlt}
+                      className="h-full w-full object-contain"
+                    />
+                  ) : (
+                    <img
+                      src={tab.imagePath}
+                      alt={tab.imageAlt}
+                      width={1280}
+                      height={720}
+                      loading="eager"
+                      decoding="sync"
+                      className="h-full w-full object-contain"
+                    />
+                  )}
                 </div>
               </div>
               <p className="mt-4 text-center text-sm text-kordon-muted">

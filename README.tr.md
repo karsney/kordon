@@ -10,7 +10,7 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
 [![Lisans](https://img.shields.io/badge/lisans-MIT-23A55A?style=flat-square)](LICENSE)
 
-[**Web Sitesi**](https://kordon.karzni.com/tr/) · [**Windows için İndir**](https://github.com/karsney/kordon/releases/latest) · [**Kendi sunucunu kur**](#kendi-sunucunu-kur) · [English](README.md) / [Türkçe](README.tr.md) · [Katkı Rehberi](CONTRIBUTING.md)
+[**Web Sitesi**](https://kordon.karzni.com/tr/) · [**Tanıtım Videosu**](https://kordon.karzni.com/tr/#showcase) · [**Windows için İndir**](https://github.com/karsney/kordon/releases/latest) · [**Kendi sunucunu kur**](#kendi-sunucunu-kur) · [English](README.md) / [Türkçe](README.tr.md) · [Katkı Rehberi](CONTRIBUTING.md)
 
 </div>
 
@@ -22,6 +22,8 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 - **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi hesabında barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
 
 ## Ekran Görüntüleri
+
+> **[26 saniyelik 2K tanıtım videosunu izle (kordon.karzni.com/tr)](https://kordon.karzni.com/tr/#showcase)**
 
 <div align="center">
   <img src="docs/media/sesli-sohbet.png" alt="Kordon ses kanalı" width="860" />

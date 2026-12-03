@@ -8,12 +8,13 @@ export interface FeatureItem {
 }
 
 export interface ShowcaseTabItem {
-  id: 'screenShare' | 'voiceChat' | 'teamChat';
+  id: 'promoVideo' | 'screenShare' | 'voiceChat' | 'teamChat';
   label: string;
   title: string;
   description: string;
   imagePath: string;
   imageAlt: string;
+  videoPath?: string;
 }
 
 export interface SelfHostStep {

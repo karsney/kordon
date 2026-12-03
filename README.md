@@ -10,7 +10,7 @@ Kordon is a lightweight Windows desktop app for voice chat, text channels, and s
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
 [![License](https://img.shields.io/badge/license-MIT-23A55A?style=flat-square)](LICENSE)
 
-[**Website**](https://kordon.karzni.com) · [**Download for Windows**](https://github.com/karsney/kordon/releases/latest) · [**Host your own server**](#host-your-own-server) · [English](README.md) / [Türkçe](README.tr.md) · [Contributing](CONTRIBUTING.md)
+[**Website**](https://kordon.karzni.com) · [**Watch Demo**](https://kordon.karzni.com/#showcase) · [**Download for Windows**](https://github.com/karsney/kordon/releases/latest) · [**Host your own server**](#host-your-own-server) · [English](README.md) / [Türkçe](README.tr.md) · [Contributing](CONTRIBUTING.md)
 
 </div>
 
@@ -22,6 +22,8 @@ Kordon is a lightweight Windows desktop app for voice chat, text channels, and s
 - **Open source.** MIT-licensed client and Worker server code you can inspect, modify, and self-host.
 
 ## Screenshots
+
+> **[Watch the 26-second 2K promo video on kordon.karzni.com](https://kordon.karzni.com/#showcase)**
 
 <div align="center">
   <img src="docs/media/voice-en.png" alt="Kordon voice channel" width="860" />
