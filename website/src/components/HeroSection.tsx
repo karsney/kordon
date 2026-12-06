@@ -1,5 +1,6 @@
+import { useEffect, useState } from 'react';
 import { Download, Github, Star } from 'lucide-react';
-import { SITE_CONFIG, type ReleaseInfo } from '@/config/site';
+import { fetchLatestRelease, SITE_CONFIG, type ReleaseInfo } from '@/config/site';
 import type { SiteTranslations } from '@/i18n/types';
 
 interface HeroSectionProps {
@@ -9,6 +10,26 @@ interface HeroSectionProps {
 }
 
 export default function HeroSection({ hero, media, initialRelease }: HeroSectionProps) {
+  const [release, setRelease] = useState<ReleaseInfo>(initialRelease);
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLatestRelease().then((latest) => {
+      if (cancelled) return;
+      if (latest.version || latest.starsCount !== null) {
+        setRelease((prev) => ({
+          version: latest.version ?? prev.version,
+          downloadUrl: latest.version ? latest.downloadUrl : prev.downloadUrl,
+          releasePageUrl: latest.version ? latest.releasePageUrl : prev.releasePageUrl,
+          starsCount: latest.starsCount ?? prev.starsCount,
+        }));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   return (
     <section className="pb-16 pt-16 sm:pb-24 sm:pt-24">
       <div className="mx-auto max-w-5xl px-4 sm:px-6 lg:px-8">
@@ -23,13 +44,13 @@ export default function HeroSection({ hero, media, initialRelease }: HeroSection
 
           <div className="mt-8 flex flex-col items-center justify-center gap-3 sm:flex-row">
             <a
-              href={initialRelease.downloadUrl}
+              href={release.downloadUrl}
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-kordon-crimson px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-kordon-crimson-hover sm:w-auto"
             >
               <Download className="h-4 w-4" />
               <span>
                 {hero.downloadCta}
-                {initialRelease.version ? ` ${hero.versionPrefix}${initialRelease.version}` : ''}
+                {release.version ? ` ${hero.versionPrefix}${release.version}` : ''}
               </span>
             </a>
 
@@ -41,10 +62,10 @@ export default function HeroSection({ hero, media, initialRelease }: HeroSection
             >
               <Github className="h-4 w-4 text-zinc-400" />
               <span>{hero.githubCta}</span>
-              {initialRelease.starsCount !== null && (
+              {release.starsCount !== null && (
                 <span className="inline-flex items-center gap-1 rounded bg-white/5 px-1.5 py-0.5 text-xs text-kordon-muted">
                   <Star className="h-3 w-3 text-zinc-400" />
-                  <span>{initialRelease.starsCount}</span>
+                  <span>{release.starsCount}</span>
                 </span>
               )}
             </a>

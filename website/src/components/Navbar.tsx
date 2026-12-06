@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Download, Github, Heart, Menu, X } from 'lucide-react';
-import { SITE_CONFIG } from '@/config/site';
+import { fetchLatestRelease, SITE_CONFIG } from '@/config/site';
 import { getActiveSupportChannels } from '@/config/support';
 import {
   LOCALE_META,
@@ -18,7 +18,20 @@ interface NavbarProps {
 
 export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [liveDownloadUrl, setLiveDownloadUrl] = useState(downloadUrl);
   const hasSupportChannels = getActiveSupportChannels().length > 0;
+
+  useEffect(() => {
+    let cancelled = false;
+    void fetchLatestRelease().then((latest) => {
+      if (!cancelled && latest.version && latest.downloadUrl) {
+        setLiveDownloadUrl(latest.downloadUrl);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const openSupportDialog = () => {
     setMobileOpen(false);
@@ -109,7 +122,7 @@ export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
           </a>
 
           <a
-            href={downloadUrl}
+            href={liveDownloadUrl}
             className="inline-flex h-9 min-w-[106px] items-center justify-center gap-1.5 rounded-lg bg-kordon-crimson px-3.5 text-xs font-semibold text-white transition-colors hover:bg-kordon-crimson-hover"
           >
             <Download className="h-3.5 w-3.5 shrink-0" />
@@ -187,7 +200,7 @@ export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
                 <span>{nav.github}</span>
               </a>
               <a
-                href={downloadUrl}
+                href={liveDownloadUrl}
                 className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-kordon-crimson px-3 text-xs font-semibold text-white"
               >
                 <Download className="h-4 w-4" />
