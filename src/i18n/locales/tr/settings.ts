@@ -68,6 +68,9 @@ export const settings: TranslationDict["settings"] = {
     startCameraTest: "Kamerayı Test Et",
     stopCameraTest: "Önizlemeyi Durdur",
     cameraNoDevices: "Kamera bulunamadı",
+    cameraMirror: "Kendi kamera önizlememi aynala",
+    cameraShareAudio: "Kamera cihazı sesini paylaş",
+    cameraAudioLabel: "Kamera Ses Kaynağı",
   },
   notifications: {
     visualSection: "Görsel uyarılar",

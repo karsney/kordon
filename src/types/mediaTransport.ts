@@ -35,7 +35,10 @@ export interface MediaTransport {
   stopScreenShare(): Promise<void>;
   getLocalStream(): MediaStream | null;
   setLocalPreviewActive(active: boolean): void;
-  startCamera(deviceId?: string): Promise<MediaStream | null>;
+  startCamera(
+    deviceId?: string,
+    options?: { shareAudio?: boolean; audioDeviceId?: string }
+  ): Promise<MediaStream | null>;
   stopCamera(): void;
   getLocalCameraStream(): MediaStream | null;
   retryMicrophone(): Promise<boolean>;

@@ -200,6 +200,7 @@ export default function App() {
                   peerVolumes={session.peerVolumes}
                   localStreaming={session.localStreaming}
                   localCameraOn={session.localCameraOn}
+                  activeCameraPeerIds={session.remoteCameraStreams.map((c) => c.peerId)}
                   unreadByChannel={session.unreadByChannel}
                   mutedChannelIds={mutedChannelIds}
                   rejoinRequests={session.rejoinRequests}
@@ -254,6 +255,7 @@ export default function App() {
                       localViewerCount={session.localViewerCount}
                       localCameraOn={session.localCameraOn}
                       localCameraStream={session.localCameraStream}
+                      cameraMirror={session.settings.cameraMirror !== false}
                       remoteCameraStreams={session.remoteCameraStreams}
                       remoteStreams={session.remoteStreams}
                       streamStats={session.streamStats}

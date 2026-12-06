@@ -1,4 +1,4 @@
-import { HeadphoneOff, MicOff } from "lucide-react";
+import { HeadphoneOff, MicOff, Video } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
 import { RoleBadgeIcon } from "./RoleBadgeIcon";
@@ -12,6 +12,7 @@ interface ChannelMemberItemProps {
   isSelf: boolean;
   isOwner: boolean;
   canDrag?: boolean;
+  cameraOn?: boolean;
   voiceChannelName: string;
   speaking: boolean;
   volumePct: number;
@@ -28,6 +29,7 @@ export function ChannelMemberItem({
   isSelf,
   isOwner,
   canDrag = false,
+  cameraOn = false,
   voiceChannelName,
   speaking,
   volumePct,
@@ -84,6 +86,7 @@ export function ChannelMemberItem({
         </div>
 
         <div className="flex shrink-0 items-center gap-1 text-[#828694]">
+          {cameraOn && <Video className="h-3.5 w-3.5 shrink-0 text-kordon-green" />}
           {member.streaming && (
             <span className="rounded bg-kordon-red px-1.5 py-0.5 text-[9px] font-bold tracking-wider text-white">
               {t("voice.stage.liveBadge")}

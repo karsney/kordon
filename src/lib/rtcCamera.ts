@@ -1,14 +1,20 @@
 import { APP_CONFIG } from "../config/appConfig";
 import type { RemoteStreamEntry } from "../types/mediaTransport";
 
+export interface CameraStartOptions {
+  shareAudio?: boolean;
+  audioDeviceId?: string;
+}
+
 export interface CameraPeerTarget {
   pc: RTCPeerConnection;
   cameraVideoSender: RTCRtpSender | null;
+  cameraAudioSender: RTCRtpSender | null;
   remoteCameraStream: MediaStream | null;
   expectedCameraStreamId: string | null;
 }
 
-/** Acquires and manages the local webcam MediaStream without audio tracks. */
+/** Acquires and manages the local webcam/capture-card MediaStream with optional stereo audio. */
 export class LocalCameraPipeline {
   private stream: MediaStream | null = null;
   private onEnded: (() => void) | null = null;
@@ -17,7 +23,11 @@ export class LocalCameraPipeline {
     return this.stream;
   }
 
-  async start(deviceId?: string, onEnded?: () => void): Promise<MediaStream> {
+  async start(
+    deviceId?: string,
+    onEnded?: () => void,
+    options?: CameraStartOptions
+  ): Promise<MediaStream> {
     this.stop();
     this.onEnded = onEnded ?? null;
 
@@ -43,6 +53,10 @@ export class LocalCameraPipeline {
       } else {
         throw err;
       }
+    }
+
+    if (options?.shareAudio) {
+      await attachOptionalCameraAudio(stream, options.audioDeviceId);
     }
 
     const track = stream.getVideoTracks()[0];
@@ -75,6 +89,38 @@ export class LocalCameraPipeline {
   }
 }
 
+async function attachOptionalCameraAudio(stream: MediaStream, audioDeviceId?: string): Promise<void> {
+  const rawAudio: MediaTrackConstraints = {
+    echoCancellation: false,
+    noiseSuppression: false,
+    autoGainControl: false,
+    channelCount: 2,
+  };
+  const trimmed = audioDeviceId?.trim();
+  const withDevice =
+    trimmed && trimmed !== "default"
+      ? { ...rawAudio, deviceId: { exact: trimmed } }
+      : rawAudio;
+  try {
+    let audioStream: MediaStream;
+    try {
+      audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: withDevice });
+    } catch (err) {
+      const name = err instanceof DOMException ? err.name : "";
+      if (trimmed && trimmed !== "default" && (name === "OverconstrainedError" || name === "NotFoundError")) {
+        audioStream = await navigator.mediaDevices.getUserMedia({ video: false, audio: rawAudio });
+      } else {
+        throw err;
+      }
+    }
+    for (const audioTrack of audioStream.getAudioTracks()) {
+      stream.addTrack(audioTrack);
+    }
+  } catch {
+    // Keep video active if optional camera audio device cannot open
+  }
+}
+
 function capCameraBitrate(sender: RTCRtpSender): void {
   try {
     const params = sender.getParameters();
@@ -88,29 +134,57 @@ function capCameraBitrate(sender: RTCRtpSender): void {
 }
 
 export function attachCameraSender(
-  session: { pc: RTCPeerConnection; cameraVideoSender: RTCRtpSender | null },
+  session: {
+    pc: RTCPeerConnection;
+    cameraVideoSender: RTCRtpSender | null;
+    cameraAudioSender: RTCRtpSender | null;
+  },
   stream: MediaStream
 ): void {
   const track = stream.getVideoTracks()[0];
-  if (!track) return;
-  if (session.cameraVideoSender) {
-    void session.cameraVideoSender.replaceTrack(track).catch(() => {});
-  } else {
-    session.cameraVideoSender = session.pc.addTrack(track, stream);
+  if (track) {
+    if (session.cameraVideoSender) {
+      void session.cameraVideoSender.replaceTrack(track).catch(() => {});
+    } else {
+      session.cameraVideoSender = session.pc.addTrack(track, stream);
+    }
+    capCameraBitrate(session.cameraVideoSender);
   }
-  capCameraBitrate(session.cameraVideoSender);
+
+  const audioTrack = stream.getAudioTracks()[0] ?? null;
+  if (audioTrack) {
+    if (session.cameraAudioSender) {
+      void session.cameraAudioSender.replaceTrack(audioTrack).catch(() => {});
+    } else {
+      session.cameraAudioSender = session.pc.addTrack(audioTrack, stream);
+    }
+  } else if (session.cameraAudioSender) {
+    try {
+      session.pc.removeTrack(session.cameraAudioSender);
+    } catch {
+      // PeerConnection may already be closed
+    }
+    session.cameraAudioSender = null;
+  }
 }
 
 export function detachCameraSender(
-  session: { pc: RTCPeerConnection; cameraVideoSender: RTCRtpSender | null }
+  session: {
+    pc: RTCPeerConnection;
+    cameraVideoSender: RTCRtpSender | null;
+    cameraAudioSender: RTCRtpSender | null;
+  }
 ): void {
-  if (!session.cameraVideoSender) return;
-  try {
-    session.pc.removeTrack(session.cameraVideoSender);
-  } catch {
-    // PeerConnection may already be closed
+  for (const sender of [session.cameraVideoSender, session.cameraAudioSender]) {
+    if (!sender) continue;
+    try {
+      session.pc.removeTrack(sender);
+    } catch {
+      // PeerConnection may already be closed
+    }
   }
   session.cameraVideoSender = null;
+  session.cameraAudioSender = null;
 }
 
 export function collectRemoteCameraEntries(

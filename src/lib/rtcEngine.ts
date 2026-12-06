@@ -502,10 +502,13 @@ export class RtcEngine implements MediaTransport {
     this.emitRemoteStreams();
   }
 
-  async startCamera(deviceId?: string): Promise<MediaStream | null> {
+  async startCamera(
+    deviceId?: string,
+    options?: { shareAudio?: boolean; audioDeviceId?: string }
+  ): Promise<MediaStream | null> {
     const stream = await this.camera.start(deviceId ?? this.settings.cameraDeviceId, () => {
       this.stopCamera(); this.callbacks.onLocalCameraStopped?.();
-    });
+    }, options);
     for (const session of this.peers.values()) attachCameraSender(session, stream);
     return stream;
   }

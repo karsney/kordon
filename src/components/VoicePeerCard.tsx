@@ -20,6 +20,9 @@ interface VoicePeerCardProps {
   localPreviewVisible: boolean;
   localViewerCount: number;
   cameraStream: MediaStream | null;
+  mirrorSelf?: boolean;
+  deafened?: boolean;
+  cameraFocused?: boolean;
   onFocusCamera?: () => void;
   onWatchPeer: (peerId: string) => void;
   onUnwatchPeer: (peerId: string) => void;
@@ -45,6 +48,9 @@ export function VoicePeerCard({
   localPreviewVisible,
   localViewerCount,
   cameraStream,
+  mirrorSelf = true,
+  deafened = false,
+  cameraFocused = false,
   onFocusCamera,
   onWatchPeer,
   onUnwatchPeer,
@@ -91,8 +97,8 @@ export function VoicePeerCard({
           ref={videoRef}
           autoPlay
           playsInline
-          muted
-          className={`h-full w-full object-cover ${isSelf ? "scale-x-[-1]" : ""}`}
+          muted={isSelf || deafened || cameraFocused}
+          className={`h-full w-full object-cover ${isSelf && mirrorSelf ? "scale-x-[-1]" : ""}`}
         />
         {peer.streaming && (
           <span className="absolute top-2.5 right-2.5 rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">

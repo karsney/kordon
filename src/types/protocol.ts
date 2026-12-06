@@ -43,6 +43,9 @@ export interface AppSettings {
   micDeviceId: string;
   outputDeviceId: string;
   cameraDeviceId?: string;
+  cameraMirror?: boolean;
+  cameraShareAudio?: boolean;
+  cameraAudioDeviceId?: string;
   pttHotkey: HotkeyBinding | null;
   muteHotkey: HotkeyBinding | null;
   deafenHotkey: HotkeyBinding | null;

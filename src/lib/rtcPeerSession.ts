@@ -20,6 +20,7 @@ export interface PeerSession extends NegotiableSession {
   pendingNegotiation: boolean;
   voiceSender: RTCRtpSender | null;
   cameraVideoSender: RTCRtpSender | null;
+  cameraAudioSender: RTCRtpSender | null;
   screenVideoSender: RTCRtpSender | null;
   screenAudioSender: RTCRtpSender | null;
   screenAudioTrack: MediaStreamTrack | null;
@@ -104,7 +105,7 @@ export function createPeerSession(
   const session: PeerSession = {
     peerId, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
     expectedScreenStreamId: null, expectedCameraStreamId: null, voiceStreamId: null,
-    voiceSender: null, cameraVideoSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
+    voiceSender: null, cameraVideoSender: null, cameraAudioSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
     audioNodes: null, remoteVideoStream: null, remoteCameraStream: null, h264,
     recovery, recoveryTimer: null, iceRecoveryTimer: null, offerTimer: null,
   };
@@ -280,6 +281,22 @@ export function createPeerSession(
     }
 
     if (track.kind !== "audio") return;
+    if (session.expectedCameraStreamId !== null && stream.id === session.expectedCameraStreamId) {
+      const attachCamAudio = () => {
+        const next = attachInboundVideoTracks(session.remoteCameraStream, [track]);
+        session.remoteCameraStream = next.stream;
+        deps.emitRemoteCameraStreams();
+      };
+      attachCamAudio();
+      track.onunmute = attachCamAudio;
+      track.onmute = () => deps.emitRemoteCameraStreams();
+      track.onended = () => {
+        if (!session.remoteCameraStream) return;
+        session.remoteCameraStream.removeTrack(track);
+        deps.emitRemoteCameraStreams();
+      };
+      return;
+    }
     if (isScreenAudioTrack(track, stream, session.expectedScreenStreamId)) {
       session.screenAudioTrack = track;
       const attach = () => {
@@ -446,6 +463,7 @@ export function closePeerSession(session: PeerSession): void {
   session.pc.ontrack = null;
   session.h264.close();
   session.cameraVideoSender = null;
+  session.cameraAudioSender = null;
   session.screenAudioTrack = null;
   session.pendingNegotiation = false;
   session.runNegotiation = undefined;

@@ -26,6 +26,7 @@ interface VoiceStageViewProps {
   localViewerCount: number;
   localCameraOn: boolean;
   localCameraStream: MediaStream | null;
+  cameraMirror?: boolean;
   remoteCameraStreams: RemoteStreamEntry[];
   remoteStreams: RemoteStreamEntry[];
   streamStats?: StreamStatsSnapshot;
@@ -64,6 +65,7 @@ export function VoiceStageView({
   localViewerCount,
   localCameraOn,
   localCameraStream,
+  cameraMirror = true,
   remoteCameraStreams,
   remoteStreams,
   streamStats,
@@ -137,7 +139,7 @@ export function VoiceStageView({
     ...(localCameraOn && localCameraStream && you
       ? [{
           id: `cam-${you.clientId}`, peerName: you.nickname, label: t("voice.stage.cameraLabel"),
-          stream: localCameraStream, isLocal: true, mirrored: true, onHide: () => setFocusedTileId(null),
+          stream: localCameraStream, isLocal: true, mirrored: cameraMirror, onHide: () => setFocusedTileId(null),
         }]
       : []),
     ...remoteCameraStreams.map((entry) => {
@@ -298,6 +300,9 @@ export function VoiceStageView({
                 localPreviewVisible={localPreviewVisible}
                 localViewerCount={localViewerCount}
                 cameraStream={camStream}
+                mirrorSelf={cameraMirror}
+                deafened={you?.deafened}
+                cameraFocused={focusedTile?.id === camTileId}
                 onFocusCamera={camStream ? () => setFocusedTileId((cur) => (cur === camTileId ? null : camTileId)) : undefined}
                 onWatchPeer={onWatchPeer}
                 onUnwatchPeer={onUnwatchPeer}

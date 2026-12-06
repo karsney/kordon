@@ -85,7 +85,10 @@ export function useKordonSession() {
   const setErrorBanner = useCallback((msg: ReactiveText | null) => {
     setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
   }, []);
-  const cam = useCameraControls({ rtcRef, cameraDeviceId: settings.cameraDeviceId, setErrorBanner });
+  const cam = useCameraControls({
+    rtcRef, cameraDeviceId: settings.cameraDeviceId,
+    cameraShareAudio: settings.cameraShareAudio, cameraAudioDeviceId: settings.cameraAudioDeviceId, setErrorBanner,
+  });
   const {
     watchedPeerIds, watchedRef, requestWatch, watchPeer, unwatchPeer,
     retryWatchPeer, dropWatch, pruneWatches, clearWatches,

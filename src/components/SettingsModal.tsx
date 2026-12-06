@@ -418,8 +418,15 @@ export function SettingsModal({
 
               <CameraSettingsCard
                 cameras={cameras}
+                audioInputs={mics}
                 cameraDeviceId={settings.cameraDeviceId}
+                cameraMirror={settings.cameraMirror !== false}
+                cameraShareAudio={Boolean(settings.cameraShareAudio)}
+                cameraAudioDeviceId={settings.cameraAudioDeviceId}
                 onChangeDevice={(cameraDeviceId) => patchSettings({ cameraDeviceId })}
+                onChangeMirror={(cameraMirror) => patchSettings({ cameraMirror })}
+                onChangeShareAudio={(cameraShareAudio) => patchSettings({ cameraShareAudio })}
+                onChangeAudioDevice={(cameraAudioDeviceId) => patchSettings({ cameraAudioDeviceId })}
               />
             </div>
           )}

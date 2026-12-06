@@ -45,6 +45,7 @@ interface ChannelSidebarProps {
   peerVolumes: Record<string, number>;
   localStreaming: boolean;
   localCameraOn: boolean;
+  activeCameraPeerIds: string[];
   unreadByChannel: Record<string, UnreadCount>;
   mutedChannelIds: Set<string>;
   rejoinRequests: RejoinRequest[];
@@ -81,7 +82,7 @@ interface ChannelSidebarProps {
 
 export function ChannelSidebar({
   room, activeServerUrl, width, you, profile, status, pingMs, voicePingMs, activeView, speakingIds,
-  settings, peerVolumes, localStreaming, localCameraOn, unreadByChannel, mutedChannelIds, rejoinRequests, onRespondRejoinRequest, onSelectTextChannel,
+  settings, peerVolumes, localStreaming, localCameraOn, activeCameraPeerIds, unreadByChannel, mutedChannelIds, rejoinRequests, onRespondRejoinRequest, onSelectTextChannel,
   onSelectVoiceChannel, onLeaveVoice, onToggleMute, onToggleDeafen,
   onToggleNoiseSuppression, onToggleCamera, onOpenShareModal, onStopStream, onOpenSettings,
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
@@ -306,6 +307,7 @@ export function ChannelSidebar({
                           isSelf={member.clientId === profile.clientId}
                           isOwner={canManage && (isOwner || (!member.isOwner && member.role !== "admin"))}
                           canDrag={canMove(member) && voiceChannels.length > 1}
+                          cameraOn={member.clientId === profile.clientId ? localCameraOn : activeCameraPeerIds.includes(member.clientId)}
                           voiceChannelName={ch.name}
                           speaking={Boolean(speakingIds[member.clientId])}
                           volumePct={peerVolumes[member.clientId] ?? APP_CONFIG.audio.defaultPeerVolumePct}

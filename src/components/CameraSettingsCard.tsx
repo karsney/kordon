@@ -3,17 +3,32 @@ import { Video, VideoOff } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
+import { Switch } from "./ui/switch";
 
 interface CameraSettingsCardProps {
   cameras: MediaDeviceInfo[];
+  audioInputs: MediaDeviceInfo[];
   cameraDeviceId?: string;
+  cameraMirror: boolean;
+  cameraShareAudio: boolean;
+  cameraAudioDeviceId?: string;
   onChangeDevice: (deviceId: string) => void;
+  onChangeMirror: (mirror: boolean) => void;
+  onChangeShareAudio: (shareAudio: boolean) => void;
+  onChangeAudioDevice: (deviceId: string) => void;
 }
 
 export function CameraSettingsCard({
   cameras,
+  audioInputs,
   cameraDeviceId,
+  cameraMirror,
+  cameraShareAudio,
+  cameraAudioDeviceId,
   onChangeDevice,
+  onChangeMirror,
+  onChangeShareAudio,
+  onChangeAudioDevice,
 }: CameraSettingsCardProps) {
   const { t } = useI18n();
   const [previewing, setPreviewing] = useState(false);
@@ -66,6 +81,8 @@ export function CameraSettingsCard({
   }, [previewing]);
 
   const selectedValue = cameraDeviceId && cameraDeviceId !== "default" ? cameraDeviceId : "default";
+  const selectedAudioValue =
+    cameraAudioDeviceId && cameraAudioDeviceId !== "default" ? cameraAudioDeviceId : "default";
 
   return (
     <div className="flex flex-col gap-3 rounded-xl border border-[#2c2e33] bg-[#232428] p-4">
@@ -116,12 +133,52 @@ export function CameraSettingsCard({
             autoPlay
             playsInline
             muted
-            className="aspect-video w-full scale-x-[-1] object-cover"
+            className={`aspect-video w-full object-cover ${cameraMirror ? "scale-x-[-1]" : ""}`}
           />
         </div>
       )}
 
       {previewError && <div className="text-xs text-kordon-red">{previewError}</div>}
+
+      <div className="flex flex-col gap-3 border-t border-[#2c2e33] pt-3">
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium text-[#f2f3f5]">
+            {t("settings.voice.cameraMirror")}
+          </span>
+          <Switch checked={cameraMirror} onCheckedChange={onChangeMirror} />
+        </div>
+
+        <div className="flex items-center justify-between">
+          <span className="text-sm font-medium text-[#f2f3f5]">
+            {t("settings.voice.cameraShareAudio")}
+          </span>
+          <Switch checked={cameraShareAudio} onCheckedChange={onChangeShareAudio} />
+        </div>
+
+        {cameraShareAudio && (
+          <div className="min-w-0">
+            <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-[#b5bac1]">
+              {t("settings.voice.cameraAudioLabel")}
+            </label>
+            <Select
+              value={selectedAudioValue}
+              onValueChange={(v) => onChangeAudioDevice(v === "default" ? "" : v)}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="default">{t("settings.voice.systemDefault")}</SelectItem>
+                {audioInputs.map((dev) => (
+                  <SelectItem key={dev.deviceId} value={dev.deviceId}>
+                    {dev.label || dev.deviceId.slice(0, 12)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

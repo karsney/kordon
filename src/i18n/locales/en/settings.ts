@@ -66,6 +66,9 @@ export const settings = {
     startCameraTest: "Test Camera",
     stopCameraTest: "Stop Preview",
     cameraNoDevices: "No camera detected",
+    cameraMirror: "Mirror self preview",
+    cameraShareAudio: "Share camera audio",
+    cameraAudioLabel: "Camera Audio Source",
   },
   notifications: {
     visualSection: "Visual Alerts",
