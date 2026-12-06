@@ -104,6 +104,8 @@ impl MfH264Encoder {
             let name = read_activate_friendly_name(act);
             match activate_hw_h264_mft(act, &dxgi_mgr, config) {
                 Ok(mft) => {
+                    let seq = extract_sequence_header(&mft.transform, mft.out_stream_id);
+                    let param_cache = AnnexBSpsPpsCache::from_annex_b(seq.as_deref());
                     return Ok(Self {
                         config,
                         backend_name: name,
@@ -118,9 +120,7 @@ impl MfH264Encoder {
                         pending_need_input: 0,
                         in_flight_frames: 0,
                         pending_keyframe: false,
-                        param_cache: AnnexBSpsPpsCache::from_annex_b(
-                            extract_sequence_header(&mft.transform, mft.out_stream_id).as_deref(),
-                        ),
+                        param_cache,
                         _mf_guard: mf_guard,
                     });
                 }
