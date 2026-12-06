@@ -30,6 +30,7 @@ import { useAutoAfk } from "./useAutoAfk";
 import { useWatchIntent } from "./useWatchIntent";
 import { useRoomSnapshot } from "./useRoomSnapshot";
 import { useServerReachability } from "./useServerReachability";
+import { useCameraControls } from "./useCameraControls";
 
 type RoomHello = Extract<ClientToServerMessage, { type: "hello" }>;
 export interface PinPromptState { hello: RoomHello; serverUrl: string; roomName?: string }
@@ -80,14 +81,21 @@ export function useKordonSession() {
   const rtcRef = useRef<MediaTransport | null>(null);
   const sendRef = useRef<((msg: ClientToServerMessage) => void) | null>(null);
   sendRef.current = (msg) => signalingRef.current?.send(msg);
+  const settingsRef = useRef(settings); settingsRef.current = settings;
+  const setErrorBanner = useCallback((msg: ReactiveText | null) => {
+    setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
+  }, []);
+  const cam = useCameraControls({ rtcRef, cameraDeviceId: settings.cameraDeviceId, setErrorBanner });
   const {
     watchedPeerIds, watchedRef, requestWatch, watchPeer, unwatchPeer,
     retryWatchPeer, dropWatch, pruneWatches, clearWatches,
   } = useWatchIntent({ rtcRef, sendRef, remoteStreams });
   if (!rtcRef.current) {
     rtcRef.current = createSessionRtcEngine({
-      signalingRef, rtcRef, settings, setSpeakingIds, setVoicePingMs, setRemoteStreams, setStreamStats,
-      setLocalViewerCount, setLocalStreaming, setLocalStream, setErrorBanner: (msg) => setErrorBanner(msg), setFailedPeerIds,
+      signalingRef, rtcRef, settings, setSpeakingIds, setVoicePingMs, setRemoteStreams,
+      setRemoteCameraStreams: cam.setRemoteCameraStreams, onLocalCameraStopped: cam.onLocalCameraStopped,
+      setStreamStats, setLocalViewerCount, setLocalStreaming, setLocalStream,
+      setErrorBanner: (msg) => setErrorBanner(msg), setFailedPeerIds,
     });
   }
 
@@ -99,10 +107,6 @@ export function useKordonSession() {
   const youRef = useRef<PeerState | null>(null); youRef.current = you;
   const profileRef = useRef(profile); profileRef.current = profile;
   const savedRoomsRef = useRef(savedRooms); savedRoomsRef.current = savedRooms;
-  const settingsRef = useRef(settings); settingsRef.current = settings;
-  const setErrorBanner = useCallback((msg: ReactiveText | null) => {
-    setErrorBannerState(msg === null ? null : normalizeReactiveError(msg, resolveLocale(settingsRef.current.language ?? "auto")));
-  }, []);
   const translateSession = useCallback(
     (key: TranslationKey, params?: TranslationParams) =>
       translate(resolveLocale(settingsRef.current.language ?? "auto"), key, params),
@@ -156,9 +160,9 @@ export function useKordonSession() {
 
   const resetLocalVoiceUi = useCallback(() => {
     setLocalStreaming(false); setLocalStream(null); clearWatches(); setVoicePingMs(null); setStreamStats({ local: null, remote: {} });
-    setFailedPeerIds([]);
+    setFailedPeerIds([]); cam.resetCameraState();
     rtcRef.current?.setLocalPreviewActive(false);
-  }, [clearWatches]);
+  }, [clearWatches, cam.resetCameraState]);
 
   const teardownSession = useCallback((clearLastHello = true) => {
     clearAllTyping(); resetLocalVoiceUi(); void rtcRef.current?.leaveVoiceChannel();
@@ -411,20 +415,16 @@ export function useKordonSession() {
     cancelPendingRejoin: () => { teardownSession(true); setActiveRoomId(null); store.saveActiveRoomId(null); },
     serverUnreachable, unreachableServerName,
     activeServerUrl: currentServerUrlRef.current || settings.serverUrl,
-    getTypingNames: (channelId: string) => getTypingNames(channelId, (clientId) =>
-      room?.peers.find((peer) => peer.clientId === clientId)?.nickname
-    ),
+    getTypingNames: (channelId: string) => getTypingNames(channelId, (clientId) => room?.peers.find((peer) => peer.clientId === clientId)?.nickname),
     unreadByChannel, serverMentionCounts, markChannelRead,
     errorBanner: resolveReactiveText(errorBannerState, translateSession), setErrorBanner, pinPrompt, speakingIds, remoteStreams, streamStats,
     channelPinError: resolveReactiveText(channelPinErrorState, translateSession),
     clearChannelPinError: () => { pendingUnlockRef.current = null; setChannelPinErrorState(null); },
-    submitPinPrompt: (pin: string) => {
-      if (!pinPrompt) return;
-      setErrorBanner(null); void connectToRoom({ ...pinPrompt.hello, pin: pin.trim() }, pinPrompt.serverUrl, pinPrompt.roomName);
-    },
+    submitPinPrompt: (pin: string) => { if (pinPrompt) { setErrorBanner(null); void connectToRoom({ ...pinPrompt.hello, pin: pin.trim() }, pinPrompt.serverUrl, pinPrompt.roomName); } },
     cancelPinPrompt: () => { setPinPrompt(null); setErrorBanner(null); },
     watchedPeerIds, localStreaming, localStream, localPreviewVisible, localViewerCount,
-    failedPeerIds,
+    localCameraOn: cam.localCameraOn, localCameraStream: cam.localCameraStream, remoteCameraStreams: cam.remoteCameraStreams,
+    failedPeerIds, toggleCamera: cam.toggleCamera,
     sendSignalMessage: (msg: ClientToServerMessage) => {
       if (msg.type === "chat-edit" || msg.type === "chat-delete") setRoom((p) => applyOptimisticChatEdit(p, msg));
       signalingRef.current?.send(msg);

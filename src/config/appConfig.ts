@@ -78,6 +78,12 @@ export const APP_CONFIG = {
     maxPeerVolumePct: 200,
     defaultPeerVolumePct: 100,
   },
+  camera: {
+    width: 1280,
+    height: 720,
+    fps: 30,
+    maxBitrateBps: 1_500_000,
+  },
   stream: {
     presets: {
       "720p": { label: "720p", width: 1280, height: 720 },
@@ -128,6 +134,7 @@ export const APP_CONFIG = {
     autoGainControl: false,
     micDeviceId: "default",
     outputDeviceId: "default",
+    cameraDeviceId: "",
     pttHotkey: null,
     muteHotkey: null,
     deafenHotkey: null,

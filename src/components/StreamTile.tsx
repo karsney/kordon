@@ -12,6 +12,7 @@ export interface StageTileItem {
   label?: string;
   stream: MediaStream;
   isLocal: boolean;
+  mirrored?: boolean;
   viewerCount?: number;
   liveStats?: LiveStreamStats;
   onHide: () => void;
@@ -31,6 +32,7 @@ export function StreamTile({
   label,
   stream,
   isLocal,
+  mirrored = false,
   viewerCount,
   liveStats,
   focused,
@@ -260,7 +262,7 @@ export function StreamTile({
         autoPlay
         playsInline
         muted={isLocal}
-        className="pointer-events-none min-h-0 h-full w-full flex-1 object-contain"
+        className={`pointer-events-none min-h-0 h-full w-full flex-1 object-contain ${mirrored ? "scale-x-[-1]" : ""}`}
       />
       {drawFullscreenCursor && (
         <svg

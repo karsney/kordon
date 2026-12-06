@@ -9,6 +9,7 @@ import type { UpdateCheckStatus } from "../hooks/useAppUpdate";
 import { ProfileSettingsTab } from "./ProfileSettingsTab";
 import { NotificationSettingsTab } from "./NotificationSettingsTab";
 import { SettingsAppTab } from "./SettingsAppTab";
+import { CameraSettingsCard } from "./CameraSettingsCard";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { Slider } from "./ui/slider";
 import { Switch } from "./ui/switch";
@@ -43,6 +44,7 @@ export function SettingsModal({
   const [category, setCategory] = useState<Category>("profile");
   const [mics, setMics] = useState<MediaDeviceInfo[]>([]);
   const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
+  const [cameras, setCameras] = useState<MediaDeviceInfo[]>([]);
   const [capturingField, setCapturingField] = useState<
     "ptt" | "mute" | "deafen" | null
   >(null);
@@ -101,6 +103,7 @@ export function SettingsModal({
               d.deviceId !== "communications"
           )
         );
+        setCameras(list.filter((d) => d.kind === "videoinput" && Boolean(d.deviceId)));
       } catch {
         // ignore
       }
@@ -412,6 +415,12 @@ export function SettingsModal({
                   />
                 </div>
               </div>
+
+              <CameraSettingsCard
+                cameras={cameras}
+                cameraDeviceId={settings.cameraDeviceId}
+                onChangeDevice={(cameraDeviceId) => patchSettings({ cameraDeviceId })}
+              />
             </div>
           )}
 

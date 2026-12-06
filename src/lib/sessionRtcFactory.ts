@@ -13,10 +13,12 @@ interface SessionRtcFactoryParams {
   setSpeakingIds: (ids: Record<string, boolean>) => void;
   setVoicePingMs: (ms: number | null) => void;
   setRemoteStreams: (streams: RemoteStreamEntry[]) => void;
+  setRemoteCameraStreams: (streams: RemoteStreamEntry[]) => void;
   setStreamStats: (stats: StreamStatsSnapshot) => void;
   setLocalViewerCount: (count: number) => void;
   setLocalStreaming: (streaming: boolean) => void;
   setLocalStream: (stream: MediaStream | null) => void;
+  onLocalCameraStopped?: () => void;
   setErrorBanner: (msg: ReactiveText | null) => void;
   setFailedPeerIds: (updater: (prev: string[]) => string[]) => void;
 }
@@ -30,8 +32,10 @@ export function createSessionRtcEngine(params: SessionRtcFactoryParams): RtcEngi
       onSpeakingChange: params.setSpeakingIds,
       onVoicePingChange: params.setVoicePingMs,
       onRemoteStreamsChange: params.setRemoteStreams,
+      onRemoteCameraStreamsChange: params.setRemoteCameraStreams,
       onStreamStats: params.setStreamStats,
       onStreamViewerCountChange: params.setLocalViewerCount,
+      onLocalCameraStopped: params.onLocalCameraStopped,
       onLocalStreamStopped: () => {
         params.setLocalStreaming(false);
         params.setLocalStream(null);

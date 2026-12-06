@@ -42,6 +42,7 @@ export interface AppSettings {
   autoGainControl: boolean;
   micDeviceId: string;
   outputDeviceId: string;
+  cameraDeviceId?: string;
   pttHotkey: HotkeyBinding | null;
   muteHotkey: HotkeyBinding | null;
   deafenHotkey: HotkeyBinding | null;
@@ -217,6 +218,7 @@ export interface RtcSignalPayload {
   sdp?: RTCSessionDescriptionInit;
   candidate?: RTCIceCandidateInit;
   screenStreamId?: string | null;
+  cameraStreamId?: string | null;
 }
 
 export type ClientToServerMessage =

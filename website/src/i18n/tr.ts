@@ -45,9 +45,9 @@ export const tr: SiteTranslations = {
       {
         id: 'screen-share',
         icon: 'monitor',
-        title: 'Donanım hızlandırmalı ekran paylaşımı',
+        title: 'Ekran paylaşımı ve canlı kamera',
         description:
-          'Oyunları ve videoları donanım kodlamasıyla düşük gecikmede, eşzamanlı yayın sesiyle aktarır.',
+          'Oyunları donanım kodlamasıyla ve yayın sesiyle düşük gecikmede paylaş, istersen kamera görüntünü doğrudan ses odasına aç.',
       },
       {
         id: 'direct-access',
@@ -91,9 +91,9 @@ export const tr: SiteTranslations = {
       {
         id: 'voiceChat',
         label: 'Ses Odaları',
-        title: 'Ses Odaları',
+        title: 'Ses odaları ve canlı kamera',
         description:
-          'Odalar arasında hızlıca geçiş yap, konuşmacıların sesini ayrı ayarla ve üye yetkilerini yönet.',
+          'Odalar arasında geçiş yap, üye kartlarında kameranı açıp kapat ve üye yetkilerini yönet.',
         imagePath: '/media/sesli-sohbet.png',
         imageAlt: 'Kordon ses odaları ve üye listesi arayüzü',
       },

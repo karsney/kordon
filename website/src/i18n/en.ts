@@ -45,9 +45,9 @@ export const en: SiteTranslations = {
       {
         id: 'screen-share',
         icon: 'monitor',
-        title: 'Hardware-accelerated screen sharing',
+        title: 'Screen sharing and live camera',
         description:
-          'Streams gameplay and video cleanly with hardware encoding and synchronized stereo stream audio.',
+          'Stream gameplay cleanly with hardware encoding and stereo audio, or share your camera directly inside voice cards.',
       },
       {
         id: 'direct-access',
@@ -91,9 +91,9 @@ export const en: SiteTranslations = {
       {
         id: 'voiceChat',
         label: 'Voice Rooms',
-        title: 'Voice channels and roles',
+        title: 'Voice channels, camera, and roles',
         description:
-          'Move across voice rooms, adjust individual speakers, and manage Owner or Admin permissions.',
+          'Move across voice rooms, toggle live camera video on member cards, and manage Owner or Admin permissions.',
         imagePath: '/media/voice-en.png',
         imageAlt: 'Kordon voice rooms and member list interface',
       },

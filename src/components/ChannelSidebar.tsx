@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import {
   AudioWaveform, Check, ChevronDown, Copy, HeadphoneOff, Headphones,
   Lock, LogOut, Mic, MicOff, MonitorOff, MonitorUp, Pencil, PhoneOff, Plus,
-  Settings, Shield, Signal, SlidersHorizontal, Trash2, Volume2,
+  Settings, Shield, Signal, SlidersHorizontal, Trash2, Video, VideoOff, Volume2,
 } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
@@ -44,6 +44,7 @@ interface ChannelSidebarProps {
   settings: AppSettings;
   peerVolumes: Record<string, number>;
   localStreaming: boolean;
+  localCameraOn: boolean;
   unreadByChannel: Record<string, UnreadCount>;
   mutedChannelIds: Set<string>;
   rejoinRequests: RejoinRequest[];
@@ -54,6 +55,7 @@ interface ChannelSidebarProps {
   onToggleMute: () => void;
   onToggleDeafen: () => void;
   onToggleNoiseSuppression: () => void;
+  onToggleCamera: () => void;
   onOpenShareModal: () => void;
   onStopStream: () => void;
   onOpenSettings: () => void;
@@ -79,9 +81,9 @@ interface ChannelSidebarProps {
 
 export function ChannelSidebar({
   room, activeServerUrl, width, you, profile, status, pingMs, voicePingMs, activeView, speakingIds,
-  settings, peerVolumes, localStreaming, unreadByChannel, mutedChannelIds, rejoinRequests, onRespondRejoinRequest, onSelectTextChannel,
+  settings, peerVolumes, localStreaming, localCameraOn, unreadByChannel, mutedChannelIds, rejoinRequests, onRespondRejoinRequest, onSelectTextChannel,
   onSelectVoiceChannel, onLeaveVoice, onToggleMute, onToggleDeafen,
-  onToggleNoiseSuppression, onOpenShareModal, onStopStream, onOpenSettings,
+  onToggleNoiseSuppression, onToggleCamera, onOpenShareModal, onStopStream, onOpenSettings,
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
   onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onTransferOwnership, onRequestChannelUnlock, onMovePeer,
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
@@ -394,36 +396,35 @@ export function ChannelSidebar({
             </div>
           </div>
 
-          {localStreaming ? (
-            <div className="flex flex-col gap-1.5">
-              <button
-                type="button"
-                onClick={onOpenShareModal}
-                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
-              >
-                <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
-                {t("voice.sidebar.streamSettings")}
-              </button>
-              <button
-                type="button"
-                onClick={onStopStream}
-                title={t("voice.stage.stopStream")}
-                className="flex h-9 w-full items-center justify-center gap-1.5 rounded-md bg-kordon-red/25 px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
-              >
-                <MonitorOff className="h-3.5 w-3.5 shrink-0" />
-                {t("voice.stage.stopStream")}
-              </button>
-            </div>
-          ) : (
-            <button
-              type="button"
-              onClick={onOpenShareModal}
-              className="flex h-8 w-full items-center justify-center gap-2 rounded-md bg-[#2b2d31] text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]"
-            >
-              <MonitorUp className="h-3.5 w-3.5" />
-              {t("voice.stage.shareScreen")}
-            </button>
-          )}
+          <div className="flex flex-col gap-1.5">
+            {localStreaming ? (
+              <>
+                <button type="button" onClick={onOpenShareModal} className="flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red">
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+                  {t("voice.sidebar.streamSettings")}
+                </button>
+                <div className="flex gap-1.5">
+                  <button type="button" onClick={onStopStream} title={t("voice.stage.stopStream")} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-kordon-red/25 px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red">
+                    <MonitorOff className="h-3.5 w-3.5 shrink-0" />
+                    {t("voice.stage.stopStream")}
+                  </button>
+                  <button type="button" onClick={onToggleCamera} title={localCameraOn ? t("voice.sidebar.cameraOff") : t("voice.sidebar.camera")} className={`flex h-8 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${localCameraOn ? "bg-kordon-green text-[#111214]" : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#313338]"}`} aria-label={t("voice.stage.cameraAria")}>
+                    {localCameraOn ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <div className="flex gap-1.5">
+                <button type="button" onClick={onOpenShareModal} className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-2 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-[#313338]">
+                  <MonitorUp className="h-3.5 w-3.5 shrink-0" />
+                  {t("voice.stage.shareScreen")}
+                </button>
+                <button type="button" onClick={onToggleCamera} title={localCameraOn ? t("voice.sidebar.cameraOff") : t("voice.sidebar.camera")} className={`flex h-8 w-9 shrink-0 items-center justify-center rounded-md transition-colors ${localCameraOn ? "bg-kordon-green text-[#111214]" : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#313338]"}`} aria-label={t("voice.stage.cameraAria")}>
+                  {localCameraOn ? <Video className="h-3.5 w-3.5" /> : <VideoOff className="h-3.5 w-3.5" />}
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

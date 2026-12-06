@@ -2,6 +2,8 @@ import type { H264LoopbackPacket, ReassembledH264Frame } from "./h264Wire";
 import type { LiveStreamStats } from "./rtcStats";
 
 const CANDIDATE_H264_CODECS = [
+  "avc1.4D4033",
+  "avc1.640033",
   "avc1.4D4028",
   "avc1.42E028",
   "avc1.640028",
@@ -10,6 +12,8 @@ const CANDIDATE_H264_CODECS = [
 
 const DEFAULT_KEYFRAME_THROTTLE_MS = 700;
 const MAX_DECODE_QUEUE_SIZE = 4;
+const SOFTWARE_FALLBACK_ERROR_THRESHOLD = 3;
+const FATAL_ERROR_THRESHOLD = 6;
 
 type TrackGenInstance = MediaStreamTrack & {
   writable: WritableStream<unknown>;
@@ -19,6 +23,7 @@ type TrackGenCtor = new (opts: { kind: "video" | "audio" }) => TrackGenInstance;
 
 export interface H264DecoderStreamOptions {
   onNeedKeyframe?: () => void;
+  onFatalError?: () => void;
   keyframeThrottleMs?: number;
   nowMs?: () => number;
 }
@@ -61,10 +66,14 @@ export class H264DecoderStream {
   private selectedCodec: string = "avc1.4D4028";
   private configuredWidth = 0;
   private configuredHeight = 0;
+  private hardwareAccel: HardwareAcceleration = "no-preference";
+  private consecutiveErrors = 0;
+  private fatalReported = false;
   private awaitingKeyframe = true;
   private closed = false;
   private lastKeyframeReqAt = -Infinity;
   private readonly onNeedKeyframe?: () => void;
+  private readonly onFatalError?: () => void;
   private readonly keyframeThrottleMs: number;
   private readonly nowMs: () => number;
 
@@ -85,6 +94,7 @@ export class H264DecoderStream {
     }
 
     this.onNeedKeyframe = options.onNeedKeyframe;
+    this.onFatalError = options.onFatalError;
     this.keyframeThrottleMs = options.keyframeThrottleMs ?? DEFAULT_KEYFRAME_THROTTLE_MS;
     this.nowMs = options.nowMs ?? (() => Date.now());
 
@@ -96,12 +106,7 @@ export class H264DecoderStream {
 
     this.decoder = new VideoDecoder({
       output: (frame) => this.handleDecodedFrame(frame),
-      error: () => {
-        this.awaitingKeyframe = true;
-        this.configuredWidth = 0;
-        this.configuredHeight = 0;
-        this.triggerKeyframeRequest();
-      },
+      error: () => this.handleDecodeFailure(),
     });
 
     void selectSupportedCodec().then((codec) => {
@@ -111,6 +116,24 @@ export class H264DecoderStream {
 
   getTrack(): MediaStreamTrack {
     return this.track;
+  }
+
+  private handleDecodeFailure(): void {
+    this.consecutiveErrors += 1;
+    this.awaitingKeyframe = true;
+    this.configuredWidth = 0;
+    this.configuredHeight = 0;
+    if (
+      this.consecutiveErrors >= SOFTWARE_FALLBACK_ERROR_THRESHOLD &&
+      this.hardwareAccel !== "prefer-software"
+    ) {
+      this.hardwareAccel = "prefer-software";
+    }
+    if (this.consecutiveErrors >= FATAL_ERROR_THRESHOLD && !this.fatalReported) {
+      this.fatalReported = true;
+      this.onFatalError?.();
+    }
+    this.triggerKeyframeRequest();
   }
 
   private triggerKeyframeRequest(): void {
@@ -132,6 +155,7 @@ export class H264DecoderStream {
       this.lastWidth = w;
       this.lastHeight = h;
     }
+    this.consecutiveErrors = 0;
     this.decodedFrames += 1;
 
     if (this.writer.desiredSize !== null && this.writer.desiredSize <= 0) {
@@ -166,7 +190,7 @@ export class H264DecoderStream {
       codec: this.selectedCodec,
       codedWidth: width,
       codedHeight: height,
-      hardwareAcceleration: "no-preference",
+      hardwareAcceleration: this.hardwareAccel,
       optimizeForLatency: true,
     });
     this.configuredWidth = width;
@@ -226,10 +250,7 @@ export class H264DecoderStream {
       });
       this.decoder.decode(chunk);
     } catch {
-      this.awaitingKeyframe = true;
-      this.configuredWidth = 0;
-      this.configuredHeight = 0;
-      this.triggerKeyframeRequest();
+      this.handleDecodeFailure();
     }
   }
 

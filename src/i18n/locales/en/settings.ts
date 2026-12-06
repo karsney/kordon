@@ -2,7 +2,7 @@ export const settings = {
   title: "Settings",
   tabs: {
     profile: "Profile",
-    voice: "Voice & Mic",
+    voice: "Voice & Video",
     notifications: "Notifications",
     hotkeys: "Hotkeys",
     app: "App",
@@ -60,6 +60,12 @@ export const settings = {
     startTest: "Test Mic",
     noiseSuppression: "Noise Suppression",
     echoCancellation: "Echo Cancellation",
+    cameraLabel: "Camera",
+    cameraDefault: "Default Camera",
+    cameraTest: "Camera Preview",
+    startCameraTest: "Test Camera",
+    stopCameraTest: "Stop Preview",
+    cameraNoDevices: "No camera detected",
   },
   notifications: {
     visualSection: "Visual Alerts",

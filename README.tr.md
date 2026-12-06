@@ -4,7 +4,7 @@
 
 # Kordon
 
-Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran paylaşımı sunan hafif bir Windows masaüstü uygulamasıdır. Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer herkes Kordon'u indirir ve hesap açmadan davet bağlantısıyla katılır.
+Kordon, arkadaş grupları için sesli sohbet, kamera yayını, yazılı kanallar ve ekran paylaşımı sunan hafif bir Windows masaüstü uygulamasıdır. Gruptan bir kişi sunucuyu kendi Cloudflare hesabında barındırır. Diğer herkes Kordon'u indirir ve hesap açmadan davet bağlantısıyla katılır.
 
 [![CI](https://github.com/karsney/kordon/actions/workflows/ci.yml/badge.svg)](https://github.com/karsney/kordon/actions/workflows/ci.yml)
 [![Platform](https://img.shields.io/badge/platform-Windows%20x64-23A55A?style=flat-square)](https://github.com/karsney/kordon/releases/latest)
@@ -17,7 +17,7 @@ Kordon, arkadaş grupları için sesli sohbet, yazılı kanallar ve ekran payla�
 ## Neden Kordon?
 
 - **Ücretsiz plan dostu.** Küçük gruplar Cloudflare'ın ücretsiz planıyla başlayabilir. Kullanım sınırları ve isteğe bağlı TURN medya aktarımı maliyetleri sunucuyu barındıran kişinin Cloudflare hesabına bağlıdır.
-- **Hafif masaüstü uygulaması ve doğrudan medya.** Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler, stereo sistem sesi ve daha akıcı canlı video sunar.
+- **Hafif masaüstü uygulaması ve doğrudan medya.** Windows x64 kurucusu yaklaşık 4,8 MB boyutundadır. Ses ve canlı kamera görüntüsü düşük gecikmeli eşler arası WebRTC üzerinden çalışır; donanım hızlandırmalı ekran paylaşımı GPU, ağ ve izleyici sayısına bağlı olarak 1440p ve 60 FPS hedefler, stereo sistem sesi ve daha akıcı canlı video sunar.
 - **Arkadaş grupları için tasarlandı.** Çoklu sunucu desteği, isteğe bağlı oda PIN kodu, `Ctrl + K` hızlı geçiş, yerel profil yedekleme ve geri yükleme, sahiplik devri, sahipler ve yöneticiler için atılan üyelere yeniden katılma onayı, uygulama genelinde tutarlı işlem onayları ve otomatik İngilizce ve Türkçe dil desteği içerir.
 - **Açık kaynak.** İnceleyip düzenleyebileceğin ve kendi hesabında barındırabileceğin MIT lisanslı istemci ve Worker sunucu kodu.
 

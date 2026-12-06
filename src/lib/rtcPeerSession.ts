@@ -19,11 +19,13 @@ import {
 export interface PeerSession extends NegotiableSession {
   pendingNegotiation: boolean;
   voiceSender: RTCRtpSender | null;
+  cameraVideoSender: RTCRtpSender | null;
   screenVideoSender: RTCRtpSender | null;
   screenAudioSender: RTCRtpSender | null;
   screenAudioTrack: MediaStreamTrack | null;
   audioNodes: PeerAudioNodes | null;
   remoteVideoStream: MediaStream | null;
+  remoteCameraStream: MediaStream | null;
   h264: H264PeerChannel;
   recovery: BoundedRecovery;
   /** "disconnected" sonrası beklenen toparlanma kontrolü. */
@@ -41,6 +43,7 @@ export interface PeerSessionDeps {
   iceServers: () => IceServerConfig[];
   screenConfig: () => StreamConfig | null;
   localScreenStreamId: () => string | null;
+  localCameraStreamId: () => string | null;
   settings: () => AppSettings;
   peerVolume: (peerId: string) => number;
   isDeafened: () => boolean;
@@ -48,6 +51,7 @@ export interface PeerSessionDeps {
   micStream: () => MediaStream | null;
   sendSignal: (peerId: string, payload: RtcSignalPayload) => void;
   emitRemoteStreams: () => void;
+  emitRemoteCameraStreams: () => void;
   onRecover: (peerId: string, kind: PeerRecoveryKind) => void;
   onConnectionIssue: (peerId: string, failed: boolean) => void;
   onH264Ready?: (peerId: string) => void;
@@ -99,9 +103,9 @@ export function createPeerSession(
 
   const session: PeerSession = {
     peerId, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
-    expectedScreenStreamId: null, voiceStreamId: null,
-    voiceSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
-    audioNodes: null, remoteVideoStream: null, h264,
+    expectedScreenStreamId: null, expectedCameraStreamId: null, voiceStreamId: null,
+    voiceSender: null, cameraVideoSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
+    audioNodes: null, remoteVideoStream: null, remoteCameraStream: null, h264,
     recovery, recoveryTimer: null, iceRecoveryTimer: null, offerTimer: null,
   };
 
@@ -151,6 +155,7 @@ export function createPeerSession(
           kind: "offer",
           sdp: pc.localDescription,
           screenStreamId: deps.localScreenStreamId(),
+          cameraStreamId: deps.localCameraStreamId(),
         });
         scheduleOfferWatchdog();
       }
@@ -241,6 +246,23 @@ export function createPeerSession(
     const stream = event.streams[0] || new MediaStream([track]);
 
     if (track.kind === "video") {
+      if (session.expectedCameraStreamId !== null && stream.id === session.expectedCameraStreamId) {
+        const attachCam = () => {
+          const next = attachInboundVideoTracks(session.remoteCameraStream, [track]);
+          session.remoteCameraStream = next.stream;
+          deps.emitRemoteCameraStreams();
+        };
+        attachCam();
+        track.onunmute = attachCam;
+        track.onmute = () => deps.emitRemoteCameraStreams();
+        track.onended = () => {
+          if (!session.remoteCameraStream) return;
+          session.remoteCameraStream.removeTrack(track);
+          if (session.remoteCameraStream.getVideoTracks().length === 0) session.remoteCameraStream = null;
+          deps.emitRemoteCameraStreams();
+        };
+        return;
+      }
       const attach = () => {
         const next = attachInboundVideoTracks(session.remoteVideoStream, [track]);
         session.remoteVideoStream = next.stream;
@@ -423,10 +445,15 @@ export function closePeerSession(session: PeerSession): void {
   session.pc.ondatachannel = null;
   session.pc.ontrack = null;
   session.h264.close();
+  session.cameraVideoSender = null;
   session.screenAudioTrack = null;
   session.pendingNegotiation = false;
   session.runNegotiation = undefined;
   session.pendingIce = [];
+  if (session.remoteCameraStream) {
+    for (const track of session.remoteCameraStream.getTracks()) { track.onunmute = null; track.onmute = null; track.onended = null; }
+    session.remoteCameraStream = null;
+  }
   if (session.remoteVideoStream) {
     for (const track of session.remoteVideoStream.getTracks()) track.onended = null;
     session.remoteVideoStream = null;

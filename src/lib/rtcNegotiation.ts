@@ -9,6 +9,7 @@ export interface NegotiableSession {
   pendingNegotiation?: boolean;
   pendingIce: RTCIceCandidateInit[];
   expectedScreenStreamId: string | null;
+  expectedCameraStreamId: string | null;
   voiceStreamId: string | null;
   /** Son yerel teklifin gönderildiği an; yanıtsız kalan teklifi yakalamak için. */
   localOfferAt?: number;
@@ -201,13 +202,19 @@ export async function handleSessionSignal(
   getLocalScreenStreamId: () => string | null,
   getTargetBitrateMbps: () => number | null,
   onRemoteAnswerApplied: () => void,
-  sendSignal: (targetPeerId: string, payload: RtcSignalPayload) => void
+  sendSignal: (targetPeerId: string, payload: RtcSignalPayload) => void,
+  getLocalCameraStreamId?: () => string | null,
+  onCameraStateChanged?: () => void
 ): Promise<SignalResult> {
   const pc = session.pc;
   if (payload.kind === "offer" || payload.kind === "answer") {
     if (!payload.sdp) return "stale";
     if (payload.screenStreamId !== undefined) {
       session.expectedScreenStreamId = payload.screenStreamId ?? null;
+    }
+    if (payload.cameraStreamId !== undefined) {
+      session.expectedCameraStreamId = payload.cameraStreamId ?? null;
+      onCameraStateChanged?.();
     }
 
     const offerCollision =
@@ -238,6 +245,7 @@ export async function handleSessionSignal(
             kind: "answer",
             sdp: pc.localDescription,
             screenStreamId: getLocalScreenStreamId(),
+            cameraStreamId: getLocalCameraStreamId?.() ?? null,
           });
         }
       } else {

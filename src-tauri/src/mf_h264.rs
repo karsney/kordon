@@ -18,11 +18,13 @@ use windows_core::Interface;
 
 use crate::mf_h264_config::{
     activate_hw_h264_mft, apply_codec_api_settings, build_dxgi_sample,
-    enumerate_hw_h264_activates, extract_packet, read_activate_friendly_name, set_codec_u32,
-    update_bitrate as update_codec_bitrate, MfRuntimeGuard,
+    enumerate_hw_h264_activates, extract_packet, extract_sequence_header,
+    read_activate_friendly_name, set_codec_u32, update_bitrate as update_codec_bitrate,
+    MfRuntimeGuard,
 };
 use crate::video_encoder::{
-    EncodedVideoPacket, VideoEncoderBackend, VideoEncoderConfig, VideoEncoderStats,
+    AnnexBSpsPpsCache, EncodedVideoPacket, VideoEncoderBackend, VideoEncoderConfig,
+    VideoEncoderStats,
 };
 
 /// Returns `true` if the system exposes at least one hardware H.264 MediaFoundation encoder.
@@ -55,6 +57,7 @@ pub struct MfH264Encoder {
     pending_need_input: u32,
     in_flight_frames: u32,
     pending_keyframe: bool,
+    param_cache: AnnexBSpsPpsCache,
     _mf_guard: MfRuntimeGuard,
 }
 
@@ -115,6 +118,9 @@ impl MfH264Encoder {
                         pending_need_input: 0,
                         in_flight_frames: 0,
                         pending_keyframe: false,
+                        param_cache: AnnexBSpsPpsCache::from_annex_b(
+                            extract_sequence_header(&mft.transform, mft.out_stream_id).as_deref(),
+                        ),
                         _mf_guard: mf_guard,
                     });
                 }
@@ -266,10 +272,10 @@ impl MfH264Encoder {
 
             match res {
                 Ok(()) => {
-                    let Some(sample) = out_sample else {
-                        return Ok(None);
-                    };
-                    return extract_packet(&sample, self.config, fallback_ts_100ns).map(Some);
+                    let Some(sample) = out_sample else { return Ok(None); };
+                    let mut pkt = extract_packet(&sample, self.config, fallback_ts_100ns)?;
+                    self.param_cache.normalize_packet(&mut pkt);
+                    return Ok(Some(pkt));
                 }
                 Err(e) if e.code() == MF_E_TRANSFORM_NEED_MORE_INPUT => return Ok(None),
                 Err(e) if e.code() == MF_E_TRANSFORM_STREAM_CHANGE => {
@@ -286,6 +292,9 @@ impl MfH264Encoder {
                     if let Some(codec) = &self.codec_api {
                         apply_codec_api_settings(codec, self.config.fps, self.config.bitrate_bps);
                     }
+                    if let Some(seq) = extract_sequence_header(&self.transform, self.out_stream_id) {
+                        self.param_cache.seed_from_annex_b(&seq);
+                    }
                 }
                 Err(e) => return Err(format!("ProcessOutput failed: {e}")),
             }
@@ -296,9 +305,7 @@ impl MfH264Encoder {
 impl Drop for MfH264Encoder {
     fn drop(&mut self) {
         unsafe {
-            let _ = self
-                .transform
-                .ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
+            let _ = self.transform.ProcessMessage(MFT_MESSAGE_NOTIFY_END_OF_STREAM, 0);
             let _ = self.transform.ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH, 0);
         }
     }
@@ -316,10 +323,7 @@ impl VideoEncoderBackend for MfH264Encoder {
         if bitrate_bps == 0 {
             return Err("Bitrate must be greater than zero".to_string());
         }
-        let codec = self
-            .codec_api
-            .as_ref()
-            .ok_or_else(|| "Encoder does not expose ICodecAPI".to_string())?;
+        let codec = self.codec_api.as_ref().ok_or_else(|| "Encoder does not expose ICodecAPI".to_string())?;
         update_codec_bitrate(codec, bitrate_bps)?;
         self.config.bitrate_bps = bitrate_bps;
         Ok(())

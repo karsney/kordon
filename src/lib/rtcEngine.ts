@@ -3,6 +3,7 @@ import type { AppSettings, IceServerConfig, PeerState, RtcSignalPayload, StreamC
 import type { MediaTransport, RemoteStreamEntry } from "../types/mediaTransport";
 import { H264PublishCoordinator } from "./h264DataChannel";
 import { LocalMicPipeline } from "./localMicPipeline";
+import { attachCameraSender, collectRemoteCameraEntries, detachCameraSender, LocalCameraPipeline } from "./rtcCamera";
 import { NativeCaptureBridge } from "./nativeCaptureBridge";
 import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive } from "./peerAudioPlayback";
 import { AdaptiveCongestionController } from "./rtcAdaptive";
@@ -23,9 +24,11 @@ interface EngineCallbacks {
   onSpeakingChange: (speakingIds: Record<string, boolean>) => void;
   onVoicePingChange?: (rttMs: number | null) => void;
   onRemoteStreamsChange: (streams: RemoteStreamEntry[]) => void;
+  onRemoteCameraStreamsChange?: (streams: RemoteStreamEntry[]) => void;
   onStreamStats?: (stats: StreamStatsSnapshot) => void;
   onStreamViewerCountChange: (count: number) => void;
   onLocalStreamStopped: () => void;
+  onLocalCameraStopped?: () => void;
   onError: (msg: string) => void;
   /** Bağlantı sınırlı denemelere rağmen kurulamadığında sade UI durumu. */
   onPeerConnectionIssue?: (peerId: string, failed: boolean) => void;
@@ -38,6 +41,7 @@ export class RtcEngine implements MediaTransport {
   private settings: AppSettings;
 
   private mic: LocalMicPipeline;
+  private camera = new LocalCameraPipeline();
   private capture = new NativeCaptureBridge();
   private adaptive = new AdaptiveCongestionController();
   private stats = new StreamStatsTracker();
@@ -167,10 +171,7 @@ export class RtcEngine implements MediaTransport {
       const stream = this.mic.getStream();
       if (track && stream) {
         for (const session of this.peers.values()) {
-          if (!session.voiceSender) {
-            session.voiceSender = session.pc.addTrack(track, stream);
-            void applyVoiceSenderPriority(session.voiceSender);
-          }
+          if (!session.voiceSender) { session.voiceSender = session.pc.addTrack(track, stream); void applyVoiceSenderPriority(session.voiceSender); }
         }
       }
     }
@@ -179,19 +180,12 @@ export class RtcEngine implements MediaTransport {
   }
 
   async leaveVoiceChannel(): Promise<void> {
-    this.voiceGeneration += 1;
-    this.stopUiMeterTimer();
-    await this.stopScreenShare();
+    this.voiceGeneration += 1; this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
-    this.recoveries.clear();
-    this.resets.clear();
-    this.mic.release();
-    this.adaptive.reset();
-    this.stats.reset();
-    this.callbacks.onSpeakingChange({});
-    this.callbacks.onVoicePingChange?.(null);
-    this.callbacks.onRemoteStreamsChange([]);
+    this.recoveries.clear(); this.resets.clear(); this.mic.release(); this.adaptive.reset(); this.stats.reset();
+    this.callbacks.onSpeakingChange({}); this.callbacks.onVoicePingChange?.(null);
+    this.callbacks.onRemoteStreamsChange([]); this.callbacks.onRemoteCameraStreamsChange?.([]);
     this.callbacks.onStreamStats?.({ local: null, remote: {} });
   }
 
@@ -214,6 +208,7 @@ export class RtcEngine implements MediaTransport {
     if (this.peers.size === 0) this.callbacks.onVoicePingChange?.(null);
     this.syncCapturePause();
     this.emitRemoteStreams();
+    this.emitRemoteCameraStreams();
   }
 
   resetPeer(peerId: string): void {
@@ -222,37 +217,27 @@ export class RtcEngine implements MediaTransport {
     this.resets.clear(peerId);
     this.destroyPeer(peerId);
     this.emitRemoteStreams();
+    this.emitRemoteCameraStreams();
   }
 
   private startUiMeterTimerIfNeeded(): void {
     if (this.windowHidden || this.meterTimer !== null) return;
     this.meterTimer = window.setInterval(() => {
       if (this.windowHidden) return;
-      const speaking: Record<string, boolean> = {
-        [this.localClientId]: this.mic.isLocalSpeaking(),
-      };
-
+      const speaking: Record<string, boolean> = { [this.localClientId]: this.mic.isLocalSpeaking() };
       for (const [peerId, session] of this.peers) {
-        speaking[peerId] =
-          !this.deafened &&
-          Boolean(session.audioNodes && isPeerAudioActive(session.audioNodes));
+        speaking[peerId] = !this.deafened && Boolean(session.audioNodes && isPeerAudioActive(session.audioNodes));
       }
-
       this.callbacks.onSpeakingChange(speaking);
       this.meterTickCount += 1;
-      if (this.meterTickCount % 25 === 0) {
-        void this.pollVoicePing();
-      }
+      if (this.meterTickCount % 25 === 0) void this.pollVoicePing();
     }, APP_CONFIG.audio.meterPollIntervalMs);
   }
 
   private async pollVoicePing(): Promise<void> {
     if (this.peers.size === 0) {
       this.callbacks.onVoicePingChange?.(null);
-      if (!this.screenConfig) {
-        this.callbacks.onStreamStats?.({ local: null, remote: {} });
-        return;
-      }
+      if (!this.screenConfig) { this.callbacks.onStreamStats?.({ local: null, remote: {} }); return; }
     } else {
       const bestRttMs = await this.adaptive.evaluateAll(this.peers, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps));
       if (bestRttMs !== null) this.callbacks.onVoicePingChange?.(bestRttMs);
@@ -264,18 +249,12 @@ export class RtcEngine implements MediaTransport {
   }
 
   private stopUiMeterTimer(): void {
-    if (this.meterTimer !== null) {
-      window.clearInterval(this.meterTimer);
-      this.meterTimer = null;
-    }
+    if (this.meterTimer !== null) { window.clearInterval(this.meterTimer); this.meterTimer = null; }
   }
 
   private recoveryFor(peerId: string): BoundedRecovery {
     let budget = this.recoveries.get(peerId);
-    if (!budget) {
-      budget = new BoundedRecovery();
-      this.recoveries.set(peerId, budget);
-    }
+    if (!budget) { budget = new BoundedRecovery(); this.recoveries.set(peerId, budget); }
     return budget;
   }
 
@@ -296,25 +275,21 @@ export class RtcEngine implements MediaTransport {
   private async createPeer(peerId: string): Promise<PeerSession> {
     if (this.peers.has(peerId)) this.destroyPeer(peerId);
     const session = createPeerSession(peerId, {
-      localClientId: () => this.localClientId,
-      iceServers: () => this.ice.servers,
-      screenConfig: () => this.screenConfig,
-      localScreenStreamId: () => this.capture.getStream()?.id ?? null,
-      settings: () => this.settings,
+      localClientId: () => this.localClientId, iceServers: () => this.ice.servers,
+      screenConfig: () => this.screenConfig, localScreenStreamId: () => this.capture.getStream()?.id ?? null,
+      localCameraStreamId: () => this.camera.getStream()?.id ?? null, settings: () => this.settings,
       peerVolume: (id) => this.peerVolumes[id] ?? APP_CONFIG.audio.defaultPeerVolumePct,
-      isDeafened: () => this.deafened,
-      micTrack: () => this.mic.getTrack(),
-      micStream: () => this.mic.getStream(),
-      sendSignal: this.callbacks.sendSignal,
-      emitRemoteStreams: () => this.emitRemoteStreams(),
-      onRecover: (id, kind) => this.recoverPeer(id, kind),
-      onConnectionIssue: (id, failed) => this.markConnectionIssue(id, failed),
-      onH264Ready: (id) => this.h264Pub.onViewerReady(id),
-      onH264NeedKeyframe: (id) => this.h264Pub.onViewerKeyframeRequest(id),
+      isDeafened: () => this.deafened, micTrack: () => this.mic.getTrack(), micStream: () => this.mic.getStream(),
+      sendSignal: this.callbacks.sendSignal, emitRemoteStreams: () => this.emitRemoteStreams(),
+      emitRemoteCameraStreams: () => this.emitRemoteCameraStreams(),
+      onRecover: (id, kind) => this.recoverPeer(id, kind), onConnectionIssue: (id, failed) => this.markConnectionIssue(id, failed),
+      onH264Ready: (id) => this.h264Pub.onViewerReady(id), onH264NeedKeyframe: (id) => this.h264Pub.onViewerKeyframeRequest(id),
       onH264Unsupported: (id) => this.h264Pub.onViewerUnsupported(id),
       onH264Congestion: (id, c) => this.adaptive.setDataChannelCongestion(id, c, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps)),
     }, this.recoveryFor(peerId));
     this.peers.set(peerId, session);
+    const camStream = this.camera.getStream();
+    if (camStream) attachCameraSender(session, camStream);
     if (this.watchedPeers.has(peerId)) session.h264.setWatching(true);
     return session;
   }
@@ -433,7 +408,9 @@ export class RtcEngine implements MediaTransport {
       () => this.capture.getStream()?.id ?? null,
       () => this.screenConfig?.bitrateMbps ?? APP_CONFIG.stream.defaultReceiveMaxBitrateMbps,
       () => {},
-      this.callbacks.sendSignal
+      this.callbacks.sendSignal,
+      () => this.camera.getStream()?.id ?? null,
+      () => this.emitRemoteCameraStreams()
     );
   }
 
@@ -523,6 +500,25 @@ export class RtcEngine implements MediaTransport {
       }
     }
     this.emitRemoteStreams();
+  }
+
+  async startCamera(deviceId?: string): Promise<MediaStream | null> {
+    const stream = await this.camera.start(deviceId ?? this.settings.cameraDeviceId, () => {
+      this.stopCamera(); this.callbacks.onLocalCameraStopped?.();
+    });
+    for (const session of this.peers.values()) attachCameraSender(session, stream);
+    return stream;
+  }
+
+  stopCamera(): void {
+    this.camera.stop();
+    for (const session of this.peers.values()) detachCameraSender(session);
+  }
+
+  getLocalCameraStream(): MediaStream | null { return this.camera.getStream(); }
+
+  private emitRemoteCameraStreams(): void {
+    this.callbacks.onRemoteCameraStreamsChange?.(collectRemoteCameraEntries(this.peers.entries()));
   }
 
   private emitRemoteStreams(): void {

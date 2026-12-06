@@ -5,8 +5,8 @@ use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2PermissionRequestedEventArgs3, ICoreWebView2Profile4, ICoreWebView2Settings3,
     ICoreWebView2Settings5, ICoreWebView2_19, COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW,
     COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL, COREWEBVIEW2_PERMISSION_KIND,
-    COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ, COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
-    COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+    COREWEBVIEW2_PERMISSION_KIND_CAMERA, COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
+    COREWEBVIEW2_PERMISSION_KIND_MICROPHONE, COREWEBVIEW2_PERMISSION_STATE_ALLOW,
 };
 use webview2_com::{PermissionRequestedEventHandler, SetPermissionStateCompletedHandler};
 use windows_core::{Interface, HSTRING};
@@ -69,6 +69,7 @@ pub fn configure_main_webview(window: &WebviewWindow) {
                     ] {
                         for kind in [
                             COREWEBVIEW2_PERMISSION_KIND_MICROPHONE,
+                            COREWEBVIEW2_PERMISSION_KIND_CAMERA,
                             COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ,
                         ] {
                             let handler = SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(())));
@@ -92,6 +93,7 @@ pub fn configure_main_webview(window: &WebviewWindow) {
             let mut kind = COREWEBVIEW2_PERMISSION_KIND::default();
             args.PermissionKind(&mut kind)?;
             if kind == COREWEBVIEW2_PERMISSION_KIND_MICROPHONE
+                || kind == COREWEBVIEW2_PERMISSION_KIND_CAMERA
                 || kind == COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ
             {
                 args.SetState(COREWEBVIEW2_PERMISSION_STATE_ALLOW)?;

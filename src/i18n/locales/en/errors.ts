@@ -8,6 +8,7 @@ export const errors = {
   micAccessFailed: "Microphone access failed: {reason}",
   permissionDenied: "Permission denied",
   screenCaptureFailed: "Could not start screen capture: {reason}",
+  cameraFailed: "Could not open camera: {reason}",
   unknownError: "Unknown error",
   uploadSizeLimit: "File limit is {limit}, selected {size}",
   uploadFailed: "Could not upload file",

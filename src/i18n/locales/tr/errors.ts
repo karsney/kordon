@@ -10,6 +10,7 @@ export const errors: TranslationDict["errors"] = {
   micAccessFailed: "Mikrofon erişimi başarısız: {reason}",
   permissionDenied: "İzin reddedildi",
   screenCaptureFailed: "Ekran yakalama başlatılamadı: {reason}",
+  cameraFailed: "Kamera açılamadı: {reason}",
   unknownError: "Bilinmeyen hata",
   uploadSizeLimit: "Dosya sınırı {limit}, seçilen {size}",
   uploadFailed: "Dosya yüklenemedi",

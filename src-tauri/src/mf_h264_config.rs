@@ -20,8 +20,8 @@ use windows::Win32::Media::MediaFoundation::{
     MFT_MESSAGE_NOTIFY_START_OF_STREAM, MFT_MESSAGE_SET_D3D_MANAGER, MFT_OUTPUT_STREAM_INFO,
     MFT_REGISTER_TYPE_INFO, MFSTARTUP_NOSOCKET, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE,
     MF_MT_FRAME_SIZE, MF_MT_INTERLACE_MODE, MF_MT_MAJOR_TYPE, MF_MT_MPEG2_PROFILE,
-    MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC, MF_TRANSFORM_ASYNC_UNLOCK,
-    MF_VERSION,
+    MF_MT_MPEG_SEQUENCE_HEADER, MF_MT_PIXEL_ASPECT_RATIO, MF_MT_SUBTYPE, MF_TRANSFORM_ASYNC,
+    MF_TRANSFORM_ASYNC_UNLOCK, MF_VERSION,
 };
 use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize, COINIT_MULTITHREADED,
@@ -301,6 +301,17 @@ pub fn configure_mft_types_and_streams(
     let out_info = unsafe { transform.GetOutputStreamInfo(out_id) }
         .map_err(|e| format!("GetOutputStreamInfo failed: {e}"))?;
     Ok((in_id, out_id, out_info))
+}
+
+pub fn extract_sequence_header(transform: &IMFTransform, out_id: u32) -> Option<Vec<u8>> {
+    let mt = unsafe { transform.GetOutputCurrentType(out_id) }.ok()?;
+    let size = unsafe { mt.GetBlobSize(&MF_MT_MPEG_SEQUENCE_HEADER) }.ok()?;
+    if size == 0 {
+        return None;
+    }
+    let mut buf = vec![0u8; size as usize];
+    unsafe { mt.GetBlob(&MF_MT_MPEG_SEQUENCE_HEADER, &mut buf, None) }.ok()?;
+    if buf.is_empty() { None } else { Some(buf) }
 }
 
 pub fn enumerate_hw_h264_activates() -> Result<Vec<IMFActivate>, String> {

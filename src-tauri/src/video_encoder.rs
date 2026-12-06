@@ -71,6 +71,126 @@ pub fn encode_h264_wire_packet(pkt: &EncodedVideoPacket, out: &mut Vec<u8>) {
     out.extend_from_slice(&pkt.data);
 }
 
+/// Splits an Annex B bitstream on 3-byte (`00 00 01`) or 4-byte (`00 00 00 01`) start codes.
+fn iter_annex_b_nals(bytes: &[u8]) -> Vec<&[u8]> {
+    let mut nals = Vec::new();
+    let mut i = 0usize;
+    let mut nal_start: Option<usize> = None;
+    while i + 2 < bytes.len() {
+        let sc_len = if i + 3 < bytes.len()
+            && bytes[i] == 0
+            && bytes[i + 1] == 0
+            && bytes[i + 2] == 0
+            && bytes[i + 3] == 1
+        {
+            4
+        } else if bytes[i] == 0 && bytes[i + 1] == 0 && bytes[i + 2] == 1 {
+            3
+        } else {
+            i += 1;
+            continue;
+        };
+        if let Some(start) = nal_start {
+            if i > start {
+                nals.push(&bytes[start..i]);
+            }
+        }
+        i += sc_len;
+        nal_start = Some(i);
+    }
+    if let Some(start) = nal_start {
+        if start < bytes.len() {
+            nals.push(&bytes[start..]);
+        }
+    }
+    nals
+}
+
+fn wrap_annex_b_nal(nal: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(4 + nal.len());
+    out.extend_from_slice(&[0x00, 0x00, 0x00, 0x01]);
+    out.extend_from_slice(nal);
+    out
+}
+
+/// Caches SPS/PPS parameter sets so every IDR keyframe carries full Annex B headers.
+#[derive(Default, Debug, Clone)]
+pub struct AnnexBSpsPpsCache {
+    sps: Option<Vec<u8>>,
+    pps: Option<Vec<u8>>,
+}
+
+impl AnnexBSpsPpsCache {
+    pub fn from_annex_b(bytes: Option<&[u8]>) -> Self {
+        let mut cache = Self::default();
+        if let Some(raw) = bytes {
+            cache.seed_from_annex_b(raw);
+        }
+        cache
+    }
+
+    pub fn seed_from_annex_b(&mut self, bytes: &[u8]) {
+        for nal in iter_annex_b_nals(bytes) {
+            if nal.is_empty() {
+                continue;
+            }
+            match nal[0] & 0x1F {
+                7 => self.sps = Some(wrap_annex_b_nal(nal)),
+                8 => self.pps = Some(wrap_annex_b_nal(nal)),
+                _ => {}
+            }
+        }
+    }
+
+    pub fn normalize_packet(&mut self, pkt: &mut EncodedVideoPacket) {
+        let (mut has_sps, mut has_pps, mut has_idr) = (false, false, false);
+        let (mut new_sps, mut new_pps) = (None, None);
+        for nal in iter_annex_b_nals(&pkt.data) {
+            if nal.is_empty() {
+                continue;
+            }
+            match nal[0] & 0x1F {
+                7 => {
+                    has_sps = true;
+                    new_sps = Some(wrap_annex_b_nal(nal));
+                }
+                8 => {
+                    has_pps = true;
+                    new_pps = Some(wrap_annex_b_nal(nal));
+                }
+                5 => has_idr = true,
+                _ => {}
+            }
+        }
+        if let Some(sps) = new_sps {
+            self.sps = Some(sps);
+        }
+        if let Some(pps) = new_pps {
+            self.pps = Some(pps);
+        }
+        if has_idr {
+            pkt.is_keyframe = true;
+        }
+        if pkt.is_keyframe && (!has_sps || !has_pps) {
+            let extra_sps = (!has_sps).then_some(self.sps.as_deref()).flatten();
+            let extra_pps = (!has_pps).then_some(self.pps.as_deref()).flatten();
+            if extra_sps.is_some() || extra_pps.is_some() {
+                let extra_len =
+                    extra_sps.map_or(0, |s| s.len()) + extra_pps.map_or(0, |p| p.len());
+                let mut out = Vec::with_capacity(extra_len + pkt.data.len());
+                if let Some(sps) = extra_sps {
+                    out.extend_from_slice(sps);
+                }
+                if let Some(pps) = extra_pps {
+                    out.extend_from_slice(pps);
+                }
+                out.extend_from_slice(&pkt.data);
+                pkt.data = out;
+            }
+        }
+    }
+}
+
 /// Validates and parses the 24-byte little-endian H.264 wire header.
 pub fn decode_h264_wire_header(bytes: &[u8]) -> Result<H264WireHeader, String> {
     if bytes.len() < H264_WIRE_HEADER_BYTES {
@@ -271,5 +391,78 @@ mod tests {
         let stats = enc.stats();
         assert!(stats.hardware_accelerated);
         assert_eq!(stats.backend_name, "mock-hw");
+    }
+
+    #[test]
+    fn sps_pps_cache_prepends_headers_to_bare_idr_and_promotes_keyframe() {
+        let mut cache = AnnexBSpsPpsCache::default();
+        let mut kf1 = EncodedVideoPacket {
+            width: 1920,
+            height: 1080,
+            timestamp_us: 0,
+            is_keyframe: true,
+            data: vec![
+                0x00, 0x00, 0x00, 0x01, 0x67, 0x4D, 0x00, 0x28,
+                0x00, 0x00, 0x00, 0x01, 0x68, 0xEE, 0x3C, 0x80,
+                0x00, 0x00, 0x00, 0x01, 0x65, 0x88, 0x84,
+            ],
+        };
+        let orig = kf1.data.clone();
+        cache.normalize_packet(&mut kf1);
+        assert_eq!(kf1.data, orig);
+
+        let mut bare_idr = EncodedVideoPacket {
+            width: 1920,
+            height: 1080,
+            timestamp_us: 33_333,
+            is_keyframe: false,
+            data: vec![0x00, 0x00, 0x00, 0x01, 0x65, 0x99, 0xAA],
+        };
+        cache.normalize_packet(&mut bare_idr);
+        assert!(bare_idr.is_keyframe);
+        assert_eq!(
+            bare_idr.data,
+            vec![
+                0x00, 0x00, 0x00, 0x01, 0x67, 0x4D, 0x00, 0x28,
+                0x00, 0x00, 0x00, 0x01, 0x68, 0xEE, 0x3C, 0x80,
+                0x00, 0x00, 0x00, 0x01, 0x65, 0x99, 0xAA,
+            ]
+        );
+    }
+
+    #[test]
+    fn sps_pps_cache_seeds_from_sequence_header_and_ignores_p_frames() {
+        let mut cache = AnnexBSpsPpsCache::from_annex_b(Some(&[
+            0x00, 0x00, 0x01, 0x67, 0x42, 0xE0, 0x1E,
+            0x00, 0x00, 0x01, 0x68, 0xCE, 0x38, 0x80,
+        ]));
+
+        let mut pframe = EncodedVideoPacket {
+            width: 1280,
+            height: 720,
+            timestamp_us: 16_666,
+            is_keyframe: false,
+            data: vec![0x00, 0x00, 0x00, 0x01, 0x41, 0x9A, 0x22],
+        };
+        cache.normalize_packet(&mut pframe);
+        assert!(!pframe.is_keyframe);
+        assert_eq!(pframe.data, vec![0x00, 0x00, 0x00, 0x01, 0x41, 0x9A, 0x22]);
+
+        let mut idr = EncodedVideoPacket {
+            width: 1280,
+            height: 720,
+            timestamp_us: 33_333,
+            is_keyframe: true,
+            data: vec![0x00, 0x00, 0x01, 0x65, 0x88],
+        };
+        cache.normalize_packet(&mut idr);
+        assert_eq!(
+            idr.data,
+            vec![
+                0x00, 0x00, 0x00, 0x01, 0x67, 0x42, 0xE0, 0x1E,
+                0x00, 0x00, 0x00, 0x01, 0x68, 0xCE, 0x38, 0x80,
+                0x00, 0x00, 0x01, 0x65, 0x88,
+            ]
+        );
     }
 }

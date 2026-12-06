@@ -199,6 +199,7 @@ export default function App() {
                   settings={session.settings}
                   peerVolumes={session.peerVolumes}
                   localStreaming={session.localStreaming}
+                  localCameraOn={session.localCameraOn}
                   unreadByChannel={session.unreadByChannel}
                   mutedChannelIds={mutedChannelIds}
                   rejoinRequests={session.rejoinRequests}
@@ -209,11 +210,9 @@ export default function App() {
                   onToggleMute={session.toggleMute}
                   onToggleDeafen={session.toggleDeafen}
                   onToggleNoiseSuppression={() =>
-                    session.updateAppSettings({
-                      ...session.settings,
-                      noiseSuppression: !session.settings.noiseSuppression,
-                    })
+                    session.updateAppSettings({ ...session.settings, noiseSuppression: !session.settings.noiseSuppression })
                   }
+                  onToggleCamera={() => void session.toggleCamera()}
                   onOpenShareModal={() => setShareModalOpen(true)}
                   onStopStream={() => void session.stopStream()}
                   onOpenSettings={() => setSettingsOpen(true)}
@@ -253,6 +252,9 @@ export default function App() {
                       localStream={session.localStream}
                       localPreviewVisible={session.localPreviewVisible}
                       localViewerCount={session.localViewerCount}
+                      localCameraOn={session.localCameraOn}
+                      localCameraStream={session.localCameraStream}
+                      remoteCameraStreams={session.remoteCameraStreams}
                       remoteStreams={session.remoteStreams}
                       streamStats={session.streamStats}
                       watchedPeerIds={session.watchedPeerIds}
@@ -265,6 +267,7 @@ export default function App() {
                       )}
                       onToggleMute={session.toggleMute}
                       onToggleDeafen={session.toggleDeafen}
+                      onToggleCamera={() => void session.toggleCamera()}
                       onOpenShareModal={() => setShareModalOpen(true)}
                       onStopStream={() => void session.stopStream()}
                       onToggleLocalPreview={session.toggleLocalPreview}

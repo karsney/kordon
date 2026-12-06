@@ -1,29 +1,18 @@
 import { useEffect, useState } from "react";
 import {
   Volume2,
-  Mic,
-  MicOff,
-  Headphones,
-  HeadphoneOff,
-  MonitorUp,
-  MonitorOff,
-  MonitorPlay,
   MessageSquare,
-  PhoneOff,
   LayoutGrid,
   Square,
-  Eye,
-  EyeOff,
-  SlidersHorizontal,
 } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type { ChannelInfo, PeerState } from "../types/protocol";
 import type { RemoteStreamEntry, StreamStatsSnapshot } from "../lib/rtcEngine";
-import { UserProfilePopover } from "./UserProfilePopover";
-import { UserAvatar } from "./UserAvatar";
 import { StreamTile, type StageTileItem } from "./StreamTile";
 import { VoiceTimerBadge } from "./VoiceTimerBadge";
+import { VoicePeerCard } from "./VoicePeerCard";
+import { VoiceControlBar } from "./VoiceControlBar";
 
 interface VoiceStageViewProps {
   channel: ChannelInfo;
@@ -35,6 +24,9 @@ interface VoiceStageViewProps {
   localStream: MediaStream | null;
   localPreviewVisible: boolean;
   localViewerCount: number;
+  localCameraOn: boolean;
+  localCameraStream: MediaStream | null;
+  remoteCameraStreams: RemoteStreamEntry[];
   remoteStreams: RemoteStreamEntry[];
   streamStats?: StreamStatsSnapshot;
   watchedPeerIds: string[];
@@ -44,6 +36,7 @@ interface VoiceStageViewProps {
   reconnecting?: boolean;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
+  onToggleCamera: () => void;
   onOpenShareModal: () => void;
   onStopStream: () => void;
   onToggleLocalPreview: () => void;
@@ -69,6 +62,9 @@ export function VoiceStageView({
   localStream,
   localPreviewVisible,
   localViewerCount,
+  localCameraOn,
+  localCameraStream,
+  remoteCameraStreams,
   remoteStreams,
   streamStats,
   watchedPeerIds,
@@ -77,6 +73,7 @@ export function VoiceStageView({
   reconnecting = false,
   onToggleMute,
   onToggleDeafen,
+  onToggleCamera,
   onOpenShareModal,
   onStopStream,
   onToggleLocalPreview,
@@ -91,7 +88,7 @@ export function VoiceStageView({
   onOpenSettings,
   onToggleSideChat,
 }: VoiceStageViewProps) {
-  const { plural, t } = useI18n();
+  const { t } = useI18n();
   const [gridMode, setGridMode] = useState<"single" | "multi">("multi");
   const [focusedTileId, setFocusedTileId] = useState<string | null>(null);
   const canModerate = Boolean(you && (you.isOwner || you.role === "admin"));
@@ -136,8 +133,24 @@ export function VoiceStageView({
     peers.some((p) => p.clientId === id)
   );
 
+  const cameraTiles: StageTileItem[] = [
+    ...(localCameraOn && localCameraStream && you
+      ? [{
+          id: `cam-${you.clientId}`, peerName: you.nickname, label: t("voice.stage.cameraLabel"),
+          stream: localCameraStream, isLocal: true, mirrored: true, onHide: () => setFocusedTileId(null),
+        }]
+      : []),
+    ...remoteCameraStreams.map((entry) => {
+      const peer = peers.find((p) => p.clientId === entry.peerId);
+      return {
+        id: `cam-${entry.peerId}`, peerName: peer?.nickname || t("voice.stage.defaultPeerName"),
+        label: t("voice.stage.cameraLabel"), stream: entry.stream, isLocal: false, onHide: () => setFocusedTileId(null),
+      };
+    }),
+  ];
+
   const focusedTile = focusedTileId
-    ? allTiles.find((t) => t.id === focusedTileId) ?? null
+    ? allTiles.find((t) => t.id === focusedTileId) ?? cameraTiles.find((t) => t.id === focusedTileId) ?? null
     : null;
   const visibleTiles = focusedTile
     ? [focusedTile]
@@ -259,221 +272,61 @@ export function VoiceStageView({
 
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-3.5">
           {peers.map((peer) => {
-            const speaking = Boolean(speakingIds[peer.clientId]);
             const isSelf = peer.clientId === you?.clientId;
             const canManagePeer =
               canModerate &&
               !isSelf &&
               (Boolean(you?.isOwner) || (!peer.isOwner && peer.role !== "admin"));
-            const watching = watchedPeerIds.includes(peer.clientId);
-            const canWatchLive = peer.streaming && !isSelf && !watching;
+            const camStream = isSelf
+              ? (localCameraOn ? localCameraStream : null)
+              : (remoteCameraStreams.find((c) => c.peerId === peer.clientId)?.stream ?? null);
+            const camTileId = `cam-${peer.clientId}`;
 
             return (
-              <div
+              <VoicePeerCard
                 key={peer.clientId}
-                className={`relative flex flex-col items-center justify-center rounded-xl border transition-colors ${
-                  hasStreams ? "h-[116px] w-[176px] p-3" : "h-[196px] w-[264px] p-5"
-                } ${
-                  speaking
-                    ? "border-kordon-green/70 bg-[#18191c]"
-                    : canWatchLive
-                      ? "border-kordon-red/65 bg-kordon-red/10"
-                      : "border-[#2c2e33] bg-[#18191c]"
-                }`}
-              >
-                {peer.streaming && (
-                  <span className="absolute top-2.5 right-2.5 rounded bg-kordon-red px-1.5 py-0.5 text-[10px] font-bold text-white">
-                    {t("voice.stage.liveBadge")}
-                  </span>
-                )}
-
-                <UserProfilePopover
-                  peer={peer}
-                  isSelf={isSelf}
-                  isOwner={canManagePeer}
-                  voiceChannelName={channel.name}
-                  volumePct={
-                    peerVolumes[peer.clientId] ??
-                    APP_CONFIG.audio.defaultPeerVolumePct
-                  }
-                  side="top"
-                  onChangeVolume={onChangePeerVolume}
-                  onKickPeer={onKickPeer}
-                  onDisconnectVoice={onDisconnectVoice}
-                  onEditProfile={onOpenSettings}
-                >
-                  <button
-                    type="button"
-                    className="flex max-w-full cursor-pointer flex-col items-center focus:outline-none"
-                  >
-                    <UserAvatar
-                      nickname={peer.nickname}
-                      avatarColor={peer.avatarColor}
-                      avatarUrl={peer.avatarUrl}
-                      size={hasStreams ? "lg" : "xl"}
-                      speaking={speaking}
-                      ringOffsetClass="ring-offset-[#18191c]"
-                    />
-
-                    <div className="mt-2.5 flex max-w-full items-center gap-1.5">
-                      <span className="truncate text-sm font-semibold text-[#f2f3f5] hover:text-white">
-                        {peer.nickname}
-                      </span>
-                      {peer.muted && (
-                        <MicOff className="h-3.5 w-3.5 shrink-0 text-kordon-red" />
-                      )}
-                      {peer.deafened && (
-                        <HeadphoneOff className="h-3.5 w-3.5 shrink-0 text-kordon-red" />
-                      )}
-                    </div>
-                  </button>
-                </UserProfilePopover>
-
-                {failedPeerIds.includes(peer.clientId) && !isSelf && (
-                  <button
-                    type="button"
-                    onClick={() => onRetryWatch(peer.clientId)}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-md border border-kordon-red/60 bg-kordon-red/10 px-2.5 py-1 text-[11px] font-semibold text-[#f2f3f5] hover:bg-kordon-red"
-                    title={t("voice.stage.retryVoiceTitle")}
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    {t("voice.stage.refreshConnection")}
-                  </button>
-                )}
-
-                {canWatchLive && (
-                  <button
-                    type="button"
-                    onClick={() => onWatchPeer(peer.clientId)}
-                    className="mt-2 inline-flex items-center gap-1.5 rounded-md bg-kordon-red px-3 py-1 text-[11px] font-semibold text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25"
-                    title={peer.streamInfo?.label || t("voice.stage.screenShareFallback")}
-                  >
-                    <MonitorPlay className="h-3.5 w-3.5" />
-                    {t("voice.stage.watchStream")}
-                  </button>
-                )}
-
-                {peer.streaming && !isSelf && watching && (
-                  <button
-                    type="button"
-                    onClick={() => onUnwatchPeer(peer.clientId)}
-                    className="mt-1.5 rounded bg-[#2b2d31] px-2.5 py-0.5 text-[11px] font-medium text-[#b5bac1] hover:bg-kordon-red hover:text-white"
-                  >
-                    {t("voice.stage.stopWatching")}
-                  </button>
-                )}
-
-                {isSelf && localStreaming && (
-                  <div className="mt-1.5 flex items-center gap-2">
-                    <span className="text-[11px] text-[#80848e]">
-                      {localViewerCount > 0
-                        ? plural(localViewerCount, "voice.stage.viewerCountOne", "voice.stage.viewerCountOther")
-                        : t("voice.stage.waitingViewers")}
-                    </span>
-                    {!localPreviewVisible && (
-                      <button
-                        type="button"
-                        onClick={onToggleLocalPreview}
-                        className="flex items-center gap-1 rounded bg-[#2b2d31] px-2 py-0.5 text-[11px] font-medium text-[#f2f3f5] hover:bg-[#313338]"
-                      >
-                        <Eye className="h-3 w-3" />
-                        {t("voice.stage.preview")}
-                      </button>
-                    )}
-                  </div>
-                )}
-              </div>
+                peer={peer}
+                isSelf={isSelf}
+                speaking={Boolean(speakingIds[peer.clientId])}
+                canManagePeer={canManagePeer}
+                hasStreams={hasStreams}
+                channelName={channel.name}
+                volumePct={peerVolumes[peer.clientId]}
+                watching={watchedPeerIds.includes(peer.clientId)}
+                failed={failedPeerIds.includes(peer.clientId)}
+                localStreaming={localStreaming}
+                localPreviewVisible={localPreviewVisible}
+                localViewerCount={localViewerCount}
+                cameraStream={camStream}
+                onFocusCamera={camStream ? () => setFocusedTileId((cur) => (cur === camTileId ? null : camTileId)) : undefined}
+                onWatchPeer={onWatchPeer}
+                onUnwatchPeer={onUnwatchPeer}
+                onRetryWatch={onRetryWatch}
+                onToggleLocalPreview={onToggleLocalPreview}
+                onChangePeerVolume={onChangePeerVolume}
+                onKickPeer={onKickPeer}
+                onDisconnectVoice={onDisconnectVoice}
+                onOpenSettings={onOpenSettings}
+              />
             );
           })}
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-center gap-3 pt-1 pb-5">
-        <button
-          type="button"
-          onClick={onToggleMute}
-          className={`flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
-            you?.muted
-              ? "bg-white text-[#111214]"
-              : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
-          }`}
-          aria-label={t("voice.stage.microphoneAria")}
-        >
-          {you?.muted ? (
-            <MicOff className="h-5 w-5" />
-          ) : (
-            <Mic className="h-5 w-5" />
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onToggleDeafen}
-          className={`flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
-            you?.deafened
-              ? "bg-white text-[#111214]"
-              : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
-          }`}
-          aria-label={t("voice.stage.deafenAria")}
-        >
-          {you?.deafened ? (
-            <HeadphoneOff className="h-5 w-5" />
-          ) : (
-            <Headphones className="h-5 w-5" />
-          )}
-        </button>
-
-        {localStreaming && (
-          <button
-            type="button"
-            onClick={onOpenShareModal}
-            className="flex h-12 w-12 items-center justify-center rounded-full bg-[#2b2d31] text-[#f2f3f5] transition-colors hover:bg-kordon-red"
-            aria-label={t("voice.stage.streamSourceQualityAria")}
-            title={t("voice.stage.streamSourceQualityTitle")}
-          >
-            <SlidersHorizontal className="h-5 w-5" />
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={localStreaming ? onStopStream : onOpenShareModal}
-          className={`flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
-            localStreaming
-              ? "bg-kordon-green text-[#111214]"
-              : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
-          }`}
-          aria-label={localStreaming ? t("voice.stage.stopStream") : t("voice.stage.shareScreen")}
-        >
-          {localStreaming ? (
-            <MonitorOff className="h-5 w-5" />
-          ) : (
-            <MonitorUp className="h-5 w-5" />
-          )}
-        </button>
-
-        {activeWatchedIds.length > 0 && (
-          <button
-            type="button"
-            onClick={() => watchedPeerIds.forEach(onUnwatchPeer)}
-            className="flex h-12 items-center gap-2 rounded-full border border-kordon-red/60 bg-[#23242e] px-4 text-xs font-semibold text-white transition-colors hover:bg-kordon-red"
-            aria-label={t("voice.stage.stopWatchingAria")}
-            title={t("voice.stage.stopWatchingAria")}
-          >
-            <EyeOff className="h-4 w-4" />
-            <span>{t("voice.stage.stopWatching")}</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          onClick={onLeaveVoice}
-          className="flex h-12 w-12 items-center justify-center rounded-full bg-kordon-red text-white transition-colors hover:ring-1 hover:ring-inset hover:ring-white/25"
-          aria-label={t("voice.stage.leaveAria")}
-        >
-          <PhoneOff className="h-5 w-5" />
-        </button>
-      </div>
+      <VoiceControlBar
+        muted={you?.muted}
+        deafened={you?.deafened}
+        localCameraOn={localCameraOn}
+        localStreaming={localStreaming}
+        hasActiveWatches={activeWatchedIds.length > 0}
+        onToggleMute={onToggleMute}
+        onToggleDeafen={onToggleDeafen}
+        onToggleCamera={onToggleCamera}
+        onOpenShareModal={onOpenShareModal}
+        onStopStream={onStopStream}
+        onStopAllWatches={() => watchedPeerIds.forEach(onUnwatchPeer)}
+        onLeaveVoice={onLeaveVoice}
+      />
     </div>
   );
 }

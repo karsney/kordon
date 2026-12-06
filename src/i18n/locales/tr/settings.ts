@@ -4,7 +4,7 @@ export const settings: TranslationDict["settings"] = {
   title: "Ayarlar",
   tabs: {
     profile: "Profilim",
-    voice: "Ses ve Mikrofon",
+    voice: "Ses ve Kamera",
     notifications: "Bildirimler",
     hotkeys: "Kısayollar",
     app: "Uygulama",
@@ -62,6 +62,12 @@ export const settings: TranslationDict["settings"] = {
     startTest: "Sesini Test Et",
     noiseSuppression: "Gürültü Engelleme",
     echoCancellation: "Yankı Engelleme",
+    cameraLabel: "Kamera",
+    cameraDefault: "Varsayılan Kamera",
+    cameraTest: "Kamera Önizlemesi",
+    startCameraTest: "Kamerayı Test Et",
+    stopCameraTest: "Önizlemeyi Durdur",
+    cameraNoDevices: "Kamera bulunamadı",
   },
   notifications: {
     visualSection: "Görsel uyarılar",

@@ -109,6 +109,9 @@ export class H264PeerChannel {
     if (!isWebCodecsH264Supported()) return null;
     const dec = new H264DecoderStream({
       onNeedKeyframe: () => this.sendControl("KEYFRAME"),
+      onFatalError: () => {
+        if (this.channel?.readyState === "open") this.sendControl("UNSUPPORTED");
+      },
     });
     this.decoder = dec;
     this.callbacks.onDecodedTrack(dec.getTrack());
