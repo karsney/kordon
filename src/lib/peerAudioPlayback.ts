@@ -2,10 +2,50 @@ import { APP_CONFIG } from "../config/appConfig";
 
 export interface PeerAudioNodes {
   audioCtx: AudioContext;
+  source: MediaStreamAudioSourceNode;
   gainNode: GainNode;
   analyser: AnalyserNode;
+  dest: MediaStreamAudioDestinationNode;
   sinkPrimerEl: HTMLAudioElement;
   audioEl: HTMLAudioElement;
+}
+
+let sharedAudioCtx: AudioContext | null = null;
+const activeNodes = new Set<PeerAudioNodes>();
+let gestureHooked = false;
+
+function getSharedAudioContext(): AudioContext {
+  if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
+    sharedAudioCtx = new AudioContext();
+  }
+  if (sharedAudioCtx.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  return sharedAudioCtx;
+}
+
+function resumeActivePlayback(): void {
+  if (sharedAudioCtx?.state === "suspended") {
+    void sharedAudioCtx.resume().catch(() => {});
+  }
+  for (const node of activeNodes) {
+    if (node.sinkPrimerEl.paused && node.sinkPrimerEl.srcObject) {
+      void node.sinkPrimerEl.play().catch(() => {});
+    }
+    if (node.audioEl.paused && node.audioEl.srcObject) {
+      void node.audioEl.play().catch(() => {});
+    }
+  }
+}
+
+export function primePeerAudioPlayback(): void {
+  getSharedAudioContext();
+  resumeActivePlayback();
+  if (!gestureHooked && typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    gestureHooked = true;
+    window.addEventListener("pointerdown", resumeActivePlayback, { passive: true });
+    window.addEventListener("keydown", resumeActivePlayback, { passive: true });
+  }
 }
 
 export function createPeerAudioNodes(
@@ -14,6 +54,8 @@ export function createPeerAudioNodes(
   deafened: boolean,
   outputDeviceId: string
 ): PeerAudioNodes {
+  primePeerAudioPlayback();
+
   // Chromium/WebView2 issue #933677: WebRTC remote MediaStream stays silent in
   // AudioContext unless it is also attached to a live (muted) HTMLAudioElement.
   const sinkPrimerEl = new Audio();
@@ -22,8 +64,7 @@ export function createPeerAudioNodes(
   sinkPrimerEl.srcObject = stream;
   void sinkPrimerEl.play().catch(() => {});
 
-  const audioCtx = new AudioContext();
-  void audioCtx.resume().catch(() => {});
+  const audioCtx = getSharedAudioContext();
   const source = audioCtx.createMediaStreamSource(stream);
   const gainNode = audioCtx.createGain();
   const analyser = audioCtx.createAnalyser();
@@ -40,11 +81,14 @@ export function createPeerAudioNodes(
 
   const nodes: PeerAudioNodes = {
     audioCtx,
+    source,
     gainNode,
     analyser,
+    dest,
     sinkPrimerEl,
     audioEl,
   };
+  activeNodes.add(nodes);
   applyPeerAudioGain(nodes, volumePct, deafened);
   void applyPeerOutputDevice(nodes, outputDeviceId);
   void audioEl.play().catch(() => {});
@@ -56,6 +100,9 @@ export function applyPeerAudioGain(
   volumePct: number,
   deafened: boolean
 ): void {
+  if (nodes.audioCtx.state === "suspended") {
+    void nodes.audioCtx.resume().catch(() => {});
+  }
   if (deafened) {
     nodes.gainNode.gain.value = 0;
     return;
@@ -95,9 +142,17 @@ export function isPeerAudioActive(nodes: PeerAudioNodes): boolean {
 }
 
 export function destroyPeerAudioNodes(nodes: PeerAudioNodes): void {
+  activeNodes.delete(nodes);
+  try {
+    (nodes.source as { disconnect?: () => void }).disconnect?.();
+    (nodes.gainNode as { disconnect?: () => void }).disconnect?.();
+    (nodes.analyser as { disconnect?: () => void }).disconnect?.();
+    (nodes.dest as unknown as { disconnect?: () => void }).disconnect?.();
+  } catch {
+    // Ignore disconnect errors on torn-down nodes
+  }
   nodes.sinkPrimerEl.pause();
   nodes.sinkPrimerEl.srcObject = null;
   nodes.audioEl.pause();
   nodes.audioEl.srcObject = null;
-  void nodes.audioCtx.close();
 }

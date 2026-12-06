@@ -136,8 +136,9 @@ fn accept_loop(listener: TcpListener, inner: Arc<TransportInner>) {
 }
 
 fn handle_handshake(mut stream: TcpStream, inner: &TransportInner) {
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
-    let _ = stream.set_write_timeout(Some(Duration::from_secs(2)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
     let Some(req_text) = read_http_headers(&mut stream) else {
         let _ = stream.shutdown(Shutdown::Both);
@@ -263,23 +264,45 @@ fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
 fn write_all_vectored(stream: &mut TcpStream, header: &[u8], payload: &[u8]) -> std::io::Result<()> {
     let mut h_off = 0usize;
     let mut p_off = 0usize;
+    let mut partial_retries = 0u8;
     while h_off < header.len() || p_off < payload.len() {
-        let written = if h_off < header.len() && p_off < payload.len() {
+        let res = if h_off < header.len() && p_off < payload.len() {
             stream.write_vectored(&[
                 IoSlice::new(&header[h_off..]),
                 IoSlice::new(&payload[p_off..]),
-            ])?
+            ])
         } else if h_off < header.len() {
-            stream.write(&header[h_off..])?
+            stream.write(&header[h_off..])
         } else {
-            stream.write(&payload[p_off..])?
+            stream.write(&payload[p_off..])
         };
-        if written == 0 {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::WriteZero,
-                "zero-byte write to WebSocket stream",
-            ));
-        }
+        let written = match res {
+            Ok(0) => {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::WriteZero,
+                    "zero-byte write to WebSocket stream",
+                ));
+            }
+            Ok(n) => n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                if h_off == 0 && p_off == 0 {
+                    // Nothing of this frame reached the wire; drop the stalled frame cleanly.
+                    return Ok(());
+                }
+                if partial_retries < 2 {
+                    partial_retries += 1;
+                    continue;
+                }
+                return Err(e);
+            }
+            Err(e) => return Err(e),
+        };
         let h_rem = header.len() - h_off;
         if written <= h_rem {
             h_off += written;

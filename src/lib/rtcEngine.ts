@@ -5,7 +5,7 @@ import { H264PublishCoordinator } from "./h264DataChannel";
 import { LocalMicPipeline } from "./localMicPipeline";
 import { attachCameraSender, collectRemoteCameraEntries, detachCameraSender, LocalCameraPipeline } from "./rtcCamera";
 import { NativeCaptureBridge } from "./nativeCaptureBridge";
-import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive } from "./peerAudioPlayback";
+import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive, primePeerAudioPlayback } from "./peerAudioPlayback";
 import { AdaptiveCongestionController } from "./rtcAdaptive";
 import { applyVoiceSenderPriority, handleSessionSignal, type SignalResult } from "./rtcNegotiation";
 import {
@@ -61,6 +61,7 @@ export class RtcEngine implements MediaTransport {
   private meterTimer: number | null = null;
   private meterTickCount = 0;
   private voiceGeneration = 0;
+  private voiceJoined = false;
   private h264Pub: H264PublishCoordinator;
 
   constructor(callbacks: EngineCallbacks, initialSettings: AppSettings) {
@@ -163,7 +164,9 @@ export class RtcEngine implements MediaTransport {
   }
 
   async joinVoiceChannel(channelPeers: PeerState[], preserveExisting = false): Promise<void> {
-    const gen = ++this.voiceGeneration;
+    primePeerAudioPlayback();
+    const gen = this.voiceJoined ? this.voiceGeneration : ++this.voiceGeneration;
+    this.voiceJoined = true;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
     if (!this.mic.getStream()) {
       const track = await this.mic.acquire(this.callbacks.onError);
@@ -180,7 +183,7 @@ export class RtcEngine implements MediaTransport {
   }
 
   async leaveVoiceChannel(): Promise<void> {
-    this.voiceGeneration += 1; this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
+    this.voiceJoined = false; this.voiceGeneration += 1; this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
     this.recoveries.clear(); this.resets.clear(); this.mic.release(); this.adaptive.reset(); this.stats.reset();

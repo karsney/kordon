@@ -235,6 +235,7 @@ export async function handleSessionSignal(
       await pc.setRemoteDescription(new RTCSessionDescription(remoteDesc));
 
       if (payload.kind === "offer") {
+        session.localOfferAt = undefined;
         const answer = await pc.createAnswer();
         if (answer.sdp) {
           answer.sdp = preferMediaQualitySdp(answer.sdp, getTargetBitrateMbps());
@@ -281,7 +282,12 @@ export async function handleSessionSignal(
   }
 
   if (payload.kind === "ice" && payload.candidate) {
-    if (session.ignoreOffer) return "ignored";
+    if (session.ignoreOffer) {
+      if (session.pendingIce.length < 64) {
+        session.pendingIce.push(payload.candidate);
+      }
+      return "ok";
+    }
     if (pc.remoteDescription) {
       try {
         await pc.addIceCandidate(new RTCIceCandidate(payload.candidate));

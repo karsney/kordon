@@ -507,7 +507,7 @@ export function useKordonSession() {
       setActiveView({ kind: "voice", channelId });
       if (you?.channelId === channelId) return;
       const attempt = lastHelloRef.current;
-      await rtcRef.current?.joinVoiceChannel(room.peers.filter((p) => p.channelId === channelId));
+      await rtcRef.current?.joinVoiceChannel((roomRef.current?.peers ?? room.peers).filter((p) => p.channelId === channelId));
       if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId });
     },
     unlockChannel: (channelId: string, kind: "text" | "voice", pin: string, options?: { selectView?: boolean }) => {

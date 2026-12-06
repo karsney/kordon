@@ -7,11 +7,12 @@ import { build } from "esbuild";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..");
 
-const audioStats = { created: 0, closed: 0, paused: 0 };
+const audioStats = { created: 0, closed: 0, paused: 0, sourcesCreated: 0, disconnected: 0 };
 
 class FakeAudioEl {
   muted = false;
   autoplay = false;
+  paused = false;
   srcObject = null;
   play() {
     return Promise.resolve();
@@ -25,6 +26,7 @@ class FakeAudioEl {
 }
 
 class FakeAudioContext {
+  state = "running";
   constructor() {
     audioStats.created += 1;
   }
@@ -32,18 +34,20 @@ class FakeAudioContext {
     return Promise.resolve();
   }
   createMediaStreamSource() {
-    return { connect() {} };
+    audioStats.sourcesCreated += 1;
+    return { connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
   createGain() {
-    return { gain: { value: 1 }, connect() {} };
+    return { gain: { value: 1 }, connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
   createAnalyser() {
-    return { fftSize: 128, frequencyBinCount: 64, getByteTimeDomainData() {}, connect() {} };
+    return { fftSize: 128, frequencyBinCount: 64, getByteTimeDomainData() {}, connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
   createMediaStreamDestination() {
-    return { stream: { id: "dest-stream" } };
+    return { stream: { id: "dest-stream" }, disconnect() { audioStats.disconnected += 1; } };
   }
   close() {
+    this.state = "closed";
     audioStats.closed += 1;
     return Promise.resolve();
   }
@@ -216,12 +220,15 @@ test("ontrack updates voiceStreamId and disposes prior audioNodes on stream chan
   audioStats.created = 0;
   audioStats.closed = 0;
   audioStats.paused = 0;
+  audioStats.sourcesCreated = 0;
+  audioStats.disconnected = 0;
 
   const session = createPeerSession("peer-b", {
     localClientId: () => "peer-a",
     iceServers: () => [],
     screenConfig: () => null,
     localScreenStreamId: () => null,
+    localCameraStreamId: () => null,
     settings: () => DEFAULT_SETTINGS,
     peerVolume: () => 100,
     isDeafened: () => false,
@@ -240,6 +247,8 @@ test("ontrack updates voiceStreamId and disposes prior audioNodes on stream chan
     assert.equal(session.voiceStreamId, "voice-old");
     assert.ok(session.audioNodes);
     assert.equal(audioStats.created, 1);
+    assert.equal(audioStats.sourcesCreated, 1);
+    assert.equal(audioStats.disconnected, 0);
     assert.equal(audioStats.closed, 0);
 
     // Remote peer reconnects with a brand new voice MediaStream.id while not screen sharing.
@@ -249,8 +258,10 @@ test("ontrack updates voiceStreamId and disposes prior audioNodes on stream chan
     session.pc.ontrack({ track: t2, streams: [s2] });
     assert.equal(session.voiceStreamId, "voice-new");
     assert.equal(session.remoteVideoStream, null);
-    assert.equal(audioStats.created, 2);
-    assert.equal(audioStats.closed, 1);
+    assert.equal(audioStats.created, 1);
+    assert.equal(audioStats.sourcesCreated, 2);
+    assert.ok(audioStats.disconnected >= 1);
+    assert.equal(audioStats.closed, 0);
     assert.equal(audioStats.paused, 2);
   } finally {
     closePeerSession(session);
@@ -264,6 +275,7 @@ test("dropped onnegotiationneeded sets pendingNegotiation and flushes when stabl
     iceServers: () => [],
     screenConfig: () => null,
     localScreenStreamId: () => null,
+    localCameraStreamId: () => null,
     settings: () => DEFAULT_SETTINGS,
     peerVolume: () => 100,
     isDeafened: () => false,
@@ -400,6 +412,7 @@ test("attachScreenSenders sets high priority on screenAudioSender without cappin
     iceServers: () => [],
     screenConfig: () => null,
     localScreenStreamId: () => null,
+    localCameraStreamId: () => null,
     settings: () => DEFAULT_SETTINGS,
     peerVolume: () => 100,
     isDeafened: () => false,
@@ -434,6 +447,74 @@ test("attachScreenSenders sets high priority on screenAudioSender without cappin
     assert.equal(session.screenAudioSender.lastParams.encodings[0].priority, "high");
     assert.equal(session.screenAudioSender.lastParams.encodings[0].networkPriority, "high");
     assert.equal(session.screenAudioSender.lastParams.encodings[0].maxBitrate, undefined);
+  } finally {
+    closePeerSession(session);
+  }
+});
+
+test("impolite peer queues incoming ICE candidates during offer collision and drains after answer", async () => {
+  const session = createPeerSession("peer-a", {
+    localClientId: () => "peer-z",
+    iceServers: () => [],
+    screenConfig: () => null,
+    localScreenStreamId: () => null,
+    localCameraStreamId: () => null,
+    settings: () => DEFAULT_SETTINGS,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    micTrack: () => null,
+    micStream: () => null,
+    sendSignal: () => {},
+    emitRemoteStreams: () => {},
+    onRecover: () => {},
+    onConnectionIssue: () => {},
+  });
+
+  const addedCandidates = [];
+  session.pc.addIceCandidate = async (candidate) => {
+    addedCandidates.push(candidate.candidate);
+  };
+
+  try {
+    session.pc.signalingState = "have-local-offer";
+    const collisionRes = await handleSessionSignal(
+      "peer-z",
+      session,
+      { kind: "offer", sdp: { type: "offer", sdp: FakeRTCPeerConnection.nextOfferSdp } },
+      () => null,
+      () => null,
+      () => {},
+      () => {}
+    );
+    assert.equal(collisionRes, "ignored");
+    assert.equal(session.ignoreOffer, true);
+
+    const iceRes = await handleSessionSignal(
+      "peer-z",
+      session,
+      { kind: "ice", candidate: { candidate: "candidate:1 1 UDP 1 1.2.3.4 5000 typ host", sdpMid: "0", sdpMLineIndex: 0 } },
+      () => null,
+      () => null,
+      () => {},
+      () => {}
+    );
+    assert.equal(iceRes, "ok");
+    assert.equal(session.pendingIce.length, 1);
+    assert.equal(addedCandidates.length, 0);
+
+    const ansRes = await handleSessionSignal(
+      "peer-z",
+      session,
+      { kind: "answer", sdp: { type: "answer", sdp: FakeRTCPeerConnection.nextOfferSdp } },
+      () => null,
+      () => null,
+      () => {},
+      () => {}
+    );
+    assert.equal(ansRes, "ok");
+    assert.equal(session.ignoreOffer, false);
+    assert.equal(session.pendingIce.length, 0);
+    assert.deepEqual(addedCandidates, ["candidate:1 1 UDP 1 1.2.3.4 5000 typ host"]);
   } finally {
     closePeerSession(session);
   }
