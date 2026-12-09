@@ -48,7 +48,7 @@ export class LocalMicPipeline {
   }
 
   isLocalSpeaking(): boolean {
-    if (!this.track?.enabled) return false;
+    if (!this.track || this.muted || this.deafened) return false;
     if (this.settings.micMode === "ptt") {
       return (
         this.pttPressed &&
@@ -202,7 +202,11 @@ export class LocalMicPipeline {
   private applyGate(): void {
     if (!this.track) return;
     const silenced = this.muted || this.deafened;
-    this.track.enabled = !silenced;
+    // Keep WebAudio destination track always enabled; silencing via gateGain avoids WebRTC mute/unmute stalls.
+    if (!this.track.enabled) this.track.enabled = true;
+    if (this.ctx && this.ctx.state === "suspended") {
+      void this.ctx.resume().catch(() => {});
+    }
 
     if (this.gateGain && this.ctx) {
       const open =

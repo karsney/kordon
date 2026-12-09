@@ -62,6 +62,7 @@ export class RtcEngine implements MediaTransport {
   private meterTickCount = 0;
   private voiceGeneration = 0;
   private voiceJoined = false;
+  private signalQueues = new Map<string, Promise<void>>();
   private h264Pub: H264PublishCoordinator;
 
   constructor(callbacks: EngineCallbacks, initialSettings: AppSettings) {
@@ -183,7 +184,7 @@ export class RtcEngine implements MediaTransport {
   }
 
   async leaveVoiceChannel(): Promise<void> {
-    this.voiceJoined = false; this.voiceGeneration += 1; this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
+    this.voiceJoined = false; this.voiceGeneration += 1; this.signalQueues.clear(); this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
     this.recoveries.clear(); this.resets.clear(); this.mic.release(); this.adaptive.reset(); this.stats.reset();
@@ -207,6 +208,13 @@ export class RtcEngine implements MediaTransport {
     }
     for (const targetId of targetIds) {
       if (!this.peers.has(targetId)) await this.createPeer(targetId);
+    }
+    const micTrack = this.mic.getTrack();
+    const micStream = this.mic.getStream();
+    if (micTrack && micStream) {
+      for (const s of this.peers.values()) {
+        if (!s.voiceSender) { s.voiceSender = s.pc.addTrack(micTrack, micStream); void applyVoiceSenderPriority(s.voiceSender); }
+      }
     }
     if (this.peers.size === 0) this.callbacks.onVoicePingChange?.(null);
     this.syncCapturePause();
@@ -297,10 +305,7 @@ export class RtcEngine implements MediaTransport {
     return session;
   }
 
-  /**
-   * Sınırlı toparlanma. ICE yeniden başlatma ucuzdur; tükenirse oturum
-   * tazelenir. Karar/denetim mantığı `rtcPeerRecovery` içindedir.
-   */
+  /** ICE yeniden başlatma; tükenirse oturumu tazeler. */
   private recoverPeer(peerId: string, kind: PeerRecoveryKind): void {
     runPeerRecovery({
       session: (id) => this.peers.get(id),
@@ -311,10 +316,7 @@ export class RtcEngine implements MediaTransport {
     }, peerId, kind);
   }
 
-  /**
-   * Oturumu (PeerConnection'ı) tazeler; izleyici/yayın durumunu korur.
-   * Ses kanalından ayrılmadan toparlanmanın çekirdeği budur.
-   */
+  /** PeerConnection oturumunu izleyici/yayın durumunu koruyarak tazeler. */
   private async resetPeerSession(peerId: string, restoreViewers = true): Promise<PeerSession> {
     const wasViewer = this.activeViewers.has(peerId);
     this.destroyPeer(peerId);
@@ -329,11 +331,7 @@ export class RtcEngine implements MediaTransport {
     return session;
   }
 
-  /**
-   * Sinyal yeniden bağlandıktan sonra medya yolunu gerektiği kadar tazele.
-   * Karşı taraf eski/eşleşmeyen bir PeerConnection bırakabildiğinden, yalnız
-   * sağlıklı olmayan eşler için tek seferlik oturum tazelemesi yapılır.
-   */
+  /** Sinyal yeniden bağlandıktan sonra yalnızca sağlıksız eşleri tazeler. */
   async reconcileAfterReconnect(): Promise<void> {
     for (const peerId of Array.from(this.peers.keys())) {
       await this.reconcilePeer(peerId);
@@ -341,12 +339,7 @@ export class RtcEngine implements MediaTransport {
     this.emitRemoteStreams();
   }
 
-  /**
-   * Tek eşin medya yolunu denetler. Sinyal soketi kısa süre koptuğunda
-   * PeerConnection genellikle sağlıklı kalır; bu yüzden sağlıklı oturum
-   * gereksiz yere yıkılmaz (kısa ses kesintisi oluşmaz). Yalnız gerçekten
-   * kopmuş (failed/disconnected) veya pazarlıkta kilitlenmiş oturum tazelenir.
-   */
+  /** Yalnız gerçekten kopmuş veya kilitlenmiş oturumu tazeler. */
   async reconcilePeer(peerId: string): Promise<void> {
     const session = this.peers.get(peerId);
     if (!session) return;
@@ -362,11 +355,7 @@ export class RtcEngine implements MediaTransport {
     this.emitRemoteStreams();
   }
 
-  /**
-   * Kullanıcı eylemiyle tek seferlik oturum tazelemesi. Kullanıcı açıkça
-   * istediği için ilgili eşin tüm toparlanma bütçeleri sıfırlanır; diğer
-   * eşlerin bütçelerine dokunulmaz.
-   */
+  /** Kullanıcı isteğiyle tek eşin oturumunu ve bütçelerini sıfırlar. */
   async retryPeer(peerId: string): Promise<boolean> {
     const session = this.peers.get(peerId);
     if (!session) return false;
@@ -377,6 +366,13 @@ export class RtcEngine implements MediaTransport {
   }
 
   async handleSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
+    const prev = this.signalQueues.get(fromPeerId) ?? Promise.resolve();
+    const next = prev.catch(() => {}).then(() => this.processSignal(fromPeerId, payload));
+    this.signalQueues.set(fromPeerId, next);
+    await next;
+  }
+
+  private async processSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
     const gen = this.voiceGeneration;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
     const existing = this.peers.get(fromPeerId);
@@ -538,6 +534,7 @@ export class RtcEngine implements MediaTransport {
   }
 
   private destroyPeer(peerId: string): void {
+    this.signalQueues.delete(peerId);
     this.h264Pub.removeViewer(peerId);
     this.adaptive.removePeer(peerId);
     this.markConnectionIssue(peerId, false);

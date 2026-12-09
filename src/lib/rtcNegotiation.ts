@@ -232,6 +232,9 @@ export async function handleSessionSignal(
         : payload.sdp.sdp,
     };
     try {
+      if (payload.kind === "offer" && pc.signalingState === "have-local-offer") {
+        await pc.setLocalDescription({ type: "rollback" });
+      }
       await pc.setRemoteDescription(new RTCSessionDescription(remoteDesc));
 
       if (payload.kind === "offer") {

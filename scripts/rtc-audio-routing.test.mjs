@@ -98,6 +98,11 @@ class FakeRTCPeerConnection {
     return { type: "answer", sdp: FakeRTCPeerConnection.nextOfferSdp };
   }
   async setLocalDescription(desc) {
+    if (desc.type === "rollback") {
+      this.localDescription = null;
+      this.signalingState = "stable";
+      return;
+    }
     this.localDescription = desc;
     this.signalingState = desc.type === "offer" ? "have-local-offer" : "stable";
   }
@@ -515,6 +520,58 @@ test("impolite peer queues incoming ICE candidates during offer collision and dr
     assert.equal(session.ignoreOffer, false);
     assert.equal(session.pendingIce.length, 0);
     assert.deepEqual(addedCandidates, ["candidate:1 1 UDP 1 1.2.3.4 5000 typ host"]);
+  } finally {
+    closePeerSession(session);
+  }
+});
+
+test("track.onunmute resumes paused playback and polite peer rolls back on offer collision", async () => {
+  const session = createPeerSession("peer-z", {
+    localClientId: () => "peer-a",
+    iceServers: () => [],
+    screenConfig: () => null,
+    localScreenStreamId: () => null,
+    localCameraStreamId: () => null,
+    settings: () => DEFAULT_SETTINGS,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    micTrack: () => null,
+    micStream: () => null,
+    sendSignal: () => {},
+    emitRemoteStreams: () => {},
+    onRecover: () => {},
+    onConnectionIssue: () => {},
+  });
+
+  try {
+    const voiceTrack = makeTrack("audio", "mic-unmute");
+    const voiceStream = new FakeMediaStream([voiceTrack], "voice-stream-unmute");
+    session.pc.ontrack({ track: voiceTrack, streams: [voiceStream] });
+    assert.ok(session.audioNodes);
+    let resumedCtx = 0;
+    let playedEl = 0;
+    session.audioNodes.audioCtx.state = "suspended";
+    session.audioNodes.audioCtx.resume = async () => { resumedCtx += 1; session.audioNodes.audioCtx.state = "running"; };
+    session.audioNodes.audioEl.paused = true;
+    session.audioNodes.audioEl.play = async () => { playedEl += 1; session.audioNodes.audioEl.paused = false; };
+    voiceTrack.onunmute();
+    assert.equal(resumedCtx, 1);
+    assert.equal(playedEl, 1);
+
+    const sent = [];
+    session.pc.signalingState = "have-local-offer";
+    const politeRes = await handleSessionSignal(
+      "peer-a",
+      session,
+      { kind: "offer", sdp: { type: "offer", sdp: FakeRTCPeerConnection.nextOfferSdp } },
+      () => null,
+      () => null,
+      () => {},
+      (_peerId, payload) => sent.push(payload)
+    );
+    assert.equal(politeRes, "ok");
+    assert.equal(sent.filter((p) => p.kind === "answer").length, 1);
+    assert.equal(session.pc.signalingState, "stable");
   } finally {
     closePeerSession(session);
   }

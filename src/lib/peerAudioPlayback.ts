@@ -38,6 +38,18 @@ function resumeActivePlayback(): void {
   }
 }
 
+export function resumePeerAudioNode(nodes: PeerAudioNodes): void {
+  if (nodes.audioCtx.state === "suspended") {
+    void nodes.audioCtx.resume().catch(() => {});
+  }
+  if (nodes.sinkPrimerEl.paused && nodes.sinkPrimerEl.srcObject) {
+    void nodes.sinkPrimerEl.play().catch(() => {});
+  }
+  if (nodes.audioEl.paused && nodes.audioEl.srcObject) {
+    void nodes.audioEl.play().catch(() => {});
+  }
+}
+
 export function primePeerAudioPlayback(): void {
   getSharedAudioContext();
   resumeActivePlayback();
@@ -90,8 +102,9 @@ export function createPeerAudioNodes(
   };
   activeNodes.add(nodes);
   applyPeerAudioGain(nodes, volumePct, deafened);
-  void applyPeerOutputDevice(nodes, outputDeviceId);
-  void audioEl.play().catch(() => {});
+  void applyPeerOutputDevice(nodes, outputDeviceId).finally(() => {
+    if (nodes.audioEl.srcObject) void audioEl.play().catch(() => {});
+  });
   return nodes;
 }
 

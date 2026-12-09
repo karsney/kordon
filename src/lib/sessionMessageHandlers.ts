@@ -124,6 +124,7 @@ export async function handleRoomSnapshotMessage(
   ctx.setSavedRooms(nextSaved);
   ctx.setActiveRoomId(msg.snapshot.roomId);
   store.saveActiveRoomId(msg.snapshot.roomId);
+  ctx.rtcRef.current?.setVoiceFlags(Boolean(msg.you.muted), Boolean(msg.you.deafened));
 
   if (msg.you.channelId) {
     await ctx.rtcRef.current?.joinVoiceChannel(

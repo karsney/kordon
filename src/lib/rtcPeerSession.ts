@@ -3,7 +3,7 @@ import type {
   AppSettings, IceServerConfig, RtcSignalPayload, StreamConfig,
 } from "../types/protocol";
 import type { PeerAudioNodes } from "./peerAudioPlayback";
-import { createPeerAudioNodes, destroyPeerAudioNodes } from "./peerAudioPlayback";
+import { createPeerAudioNodes, destroyPeerAudioNodes, resumePeerAudioNode } from "./peerAudioPlayback";
 import {
   applySenderBitrate, preferHardwareVideoCodecs, preferMediaQualitySdp,
   preferResilientAudioCodecs, type NegotiableSession,
@@ -329,6 +329,9 @@ export function createPeerSession(
       deps.isDeafened(),
       deps.settings().outputDeviceId
     );
+    track.onunmute = () => {
+      if (session.audioNodes) resumePeerAudioNode(session.audioNodes);
+    };
   };
 
   return session;
