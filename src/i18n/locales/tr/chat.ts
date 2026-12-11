@@ -11,6 +11,7 @@ export const chat: TranslationDict["chat"] = {
     uploadingPlaceholder: "Dosya yükleniyor...",
     compactPlaceholder: "Mesaj gönder",
     channelPlaceholder: "#{channel} kanalına mesaj gönder",
+    dmPlaceholder: "@{peer} kullanıcısına mesaj gönder",
     sendAria: "Gönder",
     typingOne: "{name} yazıyor...",
     typingTwo: "{name1} ve {name2} yazıyor...",

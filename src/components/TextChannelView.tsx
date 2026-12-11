@@ -1,12 +1,22 @@
 import { Hash, Users } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { ChannelInfo, ChatAttachment, ChatMessage, ChatReplyRef, PeerState, RoomMember } from "../types/protocol";
+import type { ChannelInfo, ChatAttachment, ChatMessage, ChatReplyRef, PeerState, PresenceStatus, RoomMember } from "../types/protocol";
+import { UserAvatar } from "./UserAvatar";
 import { ChatPane } from "./chat/ChatPane";
+
+export interface DmHeaderPeer {
+  nickname: string;
+  avatarColor?: string;
+  avatarUrl?: string;
+  presenceStatus: PresenceStatus;
+  online: boolean;
+}
 
 interface TextChannelViewProps {
   roomId: string;
   serverUrl: string;
   channel: ChannelInfo;
+  dmPeer?: DmHeaderPeer | null;
   messages: ChatMessage[];
   peers: PeerState[];
   members?: RoomMember[];
@@ -26,6 +36,7 @@ interface TextChannelViewProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
   onOpenExternalUrl: (url: string) => void;
   onError: (msg: string) => void;
@@ -33,18 +44,28 @@ interface TextChannelViewProps {
 
 /** Main text channel: header plus the shared chat pane used by the voice side drawer too. */
 export function TextChannelView({
-  roomId, serverUrl, channel, messages, peers, members = [], channels, you,
+  roomId, serverUrl, channel, dmPeer, messages, peers, members = [], channels, you,
   youNickname, peerVolumes, typingNames, showMembers, connected, onSendMessage,
   onEditMessage, onDeleteMessage, onReactMessage, onTyping, onToggleMembers, onChangePeerVolume,
-  onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl, onError,
+  onKickPeer, onDisconnectVoice, onSendDirectMessage, onOpenSettings, onOpenExternalUrl, onError,
 }: TextChannelViewProps) {
   const { t } = useI18n();
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-[#1a1b22]">
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-[#282934] px-4">
         <div className="flex min-w-0 items-center gap-2">
-          <Hash className="h-5 w-5 shrink-0 text-[#80848e]" />
-          <span className="truncate font-semibold text-[#f2f3f5]">{channel.name}</span>
+          {dmPeer ? (
+            <>
+              <UserAvatar nickname={dmPeer.nickname} avatarColor={dmPeer.avatarColor} avatarUrl={dmPeer.avatarUrl} size="xs" presenceStatus={dmPeer.online ? dmPeer.presenceStatus : "invisible"} showStatus />
+              <span className="truncate font-semibold text-[#f2f3f5]">{dmPeer.nickname}</span>
+              <span className="shrink-0 rounded bg-[#232428] px-2 py-0.5 text-[11px] font-medium text-[#b5bac1]">{t("voice.dm.directMessageBadge")}</span>
+            </>
+          ) : (
+            <>
+              <Hash className="h-5 w-5 shrink-0 text-[#80848e]" />
+              <span className="truncate font-semibold text-[#f2f3f5]">{channel.name}</span>
+            </>
+          )}
         </div>
 
         <button
@@ -82,6 +103,7 @@ export function TextChannelView({
         onChangePeerVolume={onChangePeerVolume}
         onKickPeer={onKickPeer}
         onDisconnectVoice={onDisconnectVoice}
+        onSendDirectMessage={onSendDirectMessage}
         onOpenSettings={onOpenSettings}
         onOpenExternalUrl={onOpenExternalUrl}
         onError={onError}

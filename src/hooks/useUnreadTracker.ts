@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow, UserAttentionType } from "@tauri-apps/api/window";
 import type { AppSettings, ChatMessage, PresenceStatus } from "../types/protocol";
 import { isBroadcastMention, messageMentionsMember } from "../lib/mentions";
+import { isDmChannelId } from "../lib/dmHelpers";
 import { isChannelMuted } from "../lib/channelMuteStore";
 import {
   resolveNotificationPrefs,
@@ -82,7 +83,9 @@ export function useUnreadTracker() {
       const prefs = resolveNotificationPrefs(settings);
       const text = msg.text || "";
       const isBroadcast = isBroadcastMention(text);
+      const isDm = isDmChannelId(msg.channelId);
       const isMention =
+        isDm ||
         messageMentionsMember(text, myNickname, myClientId, msg.mentionIds) ||
         (isBroadcast && !prefs.suppressBroadcastMention);
       const muted = isChannelMuted(roomId, msg.channelId);

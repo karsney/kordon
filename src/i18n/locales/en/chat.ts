@@ -9,6 +9,7 @@ export const chat = {
     uploadingPlaceholder: "Uploading file...",
     compactPlaceholder: "Send a message",
     channelPlaceholder: "Message #{channel}",
+    dmPlaceholder: "Message @{peer}",
     sendAria: "Send",
     typingOne: "{name} is typing...",
     typingTwo: "{name1} and {name2} are typing...",

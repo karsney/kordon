@@ -1,5 +1,5 @@
 import { useRef, useState, type DragEvent } from "react";
-import { BellOff, Cloud, LogOut, Plus, Settings } from "lucide-react";
+import { BellOff, Cloud, LogOut, MessageSquare, Plus, Settings } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { SavedRoomRef, ServerNotificationPreference } from "../types/protocol";
 import { parseInviteInput } from "../lib/inviteCode";
@@ -22,6 +22,9 @@ interface ServerRailProps {
   pendingRoomId?: string;
   mentionCounts?: Record<string, number>;
   showBadges?: boolean;
+  dmModeActive?: boolean;
+  dmUnreadCount?: number;
+  onSelectDmHome?: () => void;
   serverNotifications?: Record<string, ServerNotificationPreference>;
   hasServerUrl: boolean;
   onSelectRoom: (room: SavedRoomRef) => void;
@@ -81,6 +84,9 @@ export function ServerRail({
   pendingRoomId,
   mentionCounts = {},
   showBadges = true,
+  dmModeActive = false,
+  dmUnreadCount = 0,
+  onSelectDmHome,
   serverNotifications,
   hasServerUrl,
   onSelectRoom,
@@ -124,8 +130,39 @@ export function ServerRail({
       aria-label={t("modals.addServer.railAria")}
     >
       <div className="-mt-1 flex flex-1 flex-col items-center overflow-y-auto px-2">
+        {onSelectDmHome && (
+          <>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div className="relative flex w-full shrink-0 items-center justify-center py-1">
+                  <span className={`absolute left-[-8px] w-1 rounded-r-full bg-white transition-all ${dmModeActive ? "h-9" : "h-0"}`} />
+                  <button
+                    type="button"
+                    onClick={onSelectDmHome}
+                    aria-current={dmModeActive ? "true" : undefined}
+                    aria-label={t("voice.dm.directMessages")}
+                    className={`flex h-12 w-12 items-center justify-center transition-[background-color,border-radius,color] duration-150 ${
+                      dmModeActive
+                        ? "rounded-[16px] bg-kordon-red text-white"
+                        : "rounded-[24px] bg-[#2b2d31] text-[#dbdee1] hover:rounded-[16px] hover:bg-kordon-red hover:text-white"
+                    }`}
+                  >
+                    <MessageSquare className="h-5 w-5" />
+                  </button>
+                  {showBadges && dmUnreadCount > 0 && (
+                    <div className="pointer-events-none absolute -top-1 -right-1 z-10">
+                      <UnreadBadge count={dmUnreadCount} decorative />
+                    </div>
+                  )}
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="right">{t("voice.dm.directMessages")}</TooltipContent>
+            </Tooltip>
+            <div className="my-1 h-[2px] w-8 shrink-0 rounded-full bg-[#23242e]" />
+          </>
+        )}
         {rooms.map((room, index) => {
-          const active = room.roomId === activeRoomId;
+          const active = !dmModeActive && room.roomId === activeRoomId;
           const pending = room.roomId === pendingRoomId && !active;
           const dragging = room.roomId === draggingRoomId;
           const mentionCount = mentionCounts[room.roomId] ?? 0;

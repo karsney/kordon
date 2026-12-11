@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type FocusEvent } from "react";
-import { EyeOff, Maximize2, Minimize2, SlidersHorizontal, Volume2 } from "lucide-react";
+import { EyeOff, Maximize2, Minimize2, SlidersHorizontal, Volume2, ZoomIn, ZoomOut } from "lucide-react";
 import { useI18n } from "../i18n";
 import { loadStreamVolume, saveStreamVolume } from "../lib/storage";
 import { useStreamFullscreen } from "../hooks/useStreamFullscreen";
+import { useStreamZoom } from "../hooks/useStreamZoom";
 import type { LiveStreamStats } from "../lib/rtcStats";
 import { Slider } from "./ui/slider";
 
@@ -53,6 +54,7 @@ export function StreamTile({
   const [controlsVisible, setControlsVisible] = useState(false);
   const [fullscreenControlsVisible, setFullscreenControlsVisible] = useState(false);
   const { isFullscreen, isDesktopFullscreen, toggleFullscreen } = useStreamFullscreen(wrapRef, isPrimaryForHotkey);
+  const { zoom, pan, isDragging, minZoom, maxZoom, zoomStep, zoomBy, resetZoom, handleWheel, handlePointerDown, handlePointerMove, handlePointerUp, handlePointerCancel, consumeDragClick } = useStreamZoom(wrapRef, stream);
   const drawFullscreenCursor = isDesktopFullscreen && !isLocal;
 
   const revealControls = useCallback(() => {
@@ -199,8 +201,8 @@ export function StreamTile({
   }, [isFullscreen, revealControls, revealFullscreenControls]);
 
   const cursorClass = drawFullscreenCursor ? "[&_*]:!cursor-none cursor-none" : isFullscreen
-    ? fullscreenControlsVisible ? "cursor-default" : "cursor-none"
-    : "cursor-pointer";
+    ? fullscreenControlsVisible ? (zoom > minZoom ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-default") : "cursor-none"
+    : zoom > minZoom ? (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer";
 
   const liveHeight = liveStats?.height ?? null;
   const liveFps = liveStats?.fps ?? null;
@@ -233,7 +235,13 @@ export function StreamTile({
       role="region"
       aria-label={t("voice.tile.regionAria", { name: peerName })}
       tabIndex={isDesktopFullscreen ? -1 : undefined}
-      onClick={isFullscreen ? undefined : onToggleFocus}
+      onClick={isFullscreen ? undefined : () => { if (!consumeDragClick()) onToggleFocus(); }}
+      onDoubleClick={() => { if (zoom > minZoom) resetZoom(); }}
+      onWheel={handleWheel}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
       onMouseEnter={() => {
         revealControls();
         if (isFullscreen) revealFullscreenControls();
@@ -257,13 +265,20 @@ export function StreamTile({
           : `relative rounded-xl border ${focused ? "border-kordon-red" : "border-[#2c2e33] hover:border-[#4e5058]"}`
       } ${cursorClass}`}
     >
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        muted={isLocal}
-        className={`pointer-events-none min-h-0 h-full w-full flex-1 object-contain ${mirrored ? "scale-x-[-1]" : ""}`}
-      />
+      <div className="min-h-0 flex-1 w-full h-full overflow-hidden">
+        <div
+          className="h-full w-full will-change-transform"
+          style={{ transform: `translate3d(${pan.x}px, ${pan.y}px, 0) scale(${zoom})` }}
+        >
+          <video
+            ref={videoRef}
+            autoPlay
+            playsInline
+            muted={isLocal}
+            className={`pointer-events-none h-full w-full object-contain ${mirrored ? "scale-x-[-1]" : ""}`}
+          />
+        </div>
+      </div>
       {drawFullscreenCursor && (
         <svg
           ref={cursorRef}
@@ -333,6 +348,18 @@ export function StreamTile({
             </button>
           )}
 
+          <div className="flex items-center rounded-md bg-black/50 p-0.5 text-white">
+            <button type="button" onClick={() => zoomBy(-zoomStep)} disabled={zoom <= minZoom} className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/60 disabled:opacity-40" aria-label={t("voice.tile.zoomOut")} title={t("voice.tile.zoomOut")}>
+              <ZoomOut className="h-3.5 w-3.5" />
+            </button>
+            <button type="button" onClick={resetZoom} className="min-w-[44px] px-1.5 text-center text-[11px] font-semibold tabular-nums hover:text-kordon-red" title={t("voice.tile.resetZoom")}>
+              {t("voice.tile.zoomLevel", { pct: Math.round(zoom * 100) })}
+            </button>
+            <button type="button" onClick={() => zoomBy(zoomStep)} disabled={zoom >= maxZoom} className="flex h-7 w-7 items-center justify-center rounded hover:bg-black/60 disabled:opacity-40" aria-label={t("voice.tile.zoomIn")} title={t("voice.tile.zoomIn")}>
+              <ZoomIn className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={toggleFullscreen}
@@ -378,6 +405,15 @@ export function StreamTile({
             fullscreenControlsVisible ? "opacity-100" : "pointer-events-none opacity-0"
           }`}
         >
+          <button type="button" onClick={() => zoomBy(-zoomStep)} disabled={zoom <= minZoom} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#f2f3f5] hover:bg-[#2b2d31] disabled:opacity-40" aria-label={t("voice.tile.zoomOut")} title={t("voice.tile.zoomOut")}>
+            <ZoomOut className="h-4 w-4" />
+          </button>
+          <button type="button" onClick={resetZoom} className="min-w-[46px] rounded-full px-2 text-center text-xs font-semibold tabular-nums text-[#f2f3f5] hover:bg-[#2b2d31]" title={t("voice.tile.resetZoom")}>
+            {t("voice.tile.zoomLevel", { pct: Math.round(zoom * 100) })}
+          </button>
+          <button type="button" onClick={() => zoomBy(zoomStep)} disabled={zoom >= maxZoom} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[#f2f3f5] hover:bg-[#2b2d31] disabled:opacity-40" aria-label={t("voice.tile.zoomIn")} title={t("voice.tile.zoomIn")}>
+            <ZoomIn className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={toggleFullscreen}

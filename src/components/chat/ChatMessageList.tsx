@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Copy, CornerUpRight, Hash, Pencil, Smile, Trash2 } from "lucide-react";
+import { Copy, CornerUpRight, Hash, MessageSquare, Pencil, Smile, Trash2 } from "lucide-react";
 import { APP_CONFIG } from "../../config/appConfig";
 import { useI18n } from "../../i18n";
 import type { ChannelInfo, ChatMessage, PeerState, RoomMember } from "../../types/protocol";
+import { isDmChannelId } from "../../lib/dmHelpers";
 import { copyImageToClipboard, triggerDownload } from "../../lib/fileAttachment";
 import { isBroadcastMention, messageMentionsMember } from "../../lib/mentions";
 import { resolveMessageAuthor, resolveReplyNickname, type ProfileTarget } from "../../lib/profileTargets";
@@ -27,6 +28,7 @@ interface ChatAuthorProfileProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
   children: ReactNode;
 }
@@ -34,7 +36,7 @@ interface ChatAuthorProfileProps {
 /** Same shared profile card for a message avatar, its author name, and mention chips. */
 function ChatAuthorProfile({
   target, you, channels, canModerate, peerVolumes, side,
-  onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, children,
+  onChangePeerVolume, onKickPeer, onDisconnectVoice, onSendDirectMessage, onOpenSettings, children,
 }: ChatAuthorProfileProps) {
   const { t } = useI18n();
   const { peer, offline } = target;
@@ -60,6 +62,7 @@ function ChatAuthorProfile({
       onChangeVolume={offline ? undefined : onChangePeerVolume}
       onKickPeer={offline ? undefined : onKickPeer}
       onDisconnectVoice={offline ? undefined : onDisconnectVoice}
+      onSendDirectMessage={isSelf ? undefined : onSendDirectMessage}
       onEditProfile={onOpenSettings}
     >
       {children}
@@ -85,6 +88,7 @@ interface ChatMessageListProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
   onOpenExternalUrl: (url: string) => void;
 }
@@ -93,9 +97,10 @@ interface ChatMessageListProps {
 export function ChatMessageList({
   channel, messages, peers, members = [], channels, you, youNickname, peerVolumes,
   connected, compact = false, onReply, onEditMessage, onDeleteMessage, onReactMessage,
-  onChangePeerVolume, onKickPeer, onDisconnectVoice, onOpenSettings, onOpenExternalUrl,
+  onChangePeerVolume, onKickPeer, onDisconnectVoice, onSendDirectMessage, onOpenSettings, onOpenExternalUrl,
 }: ChatMessageListProps) {
   const { dateLocale, t } = useI18n();
+  const isDm = isDmChannelId(channel.id);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState("");
   const [lightboxImage, setLightboxImage] = useState<string | null>(null);
@@ -146,9 +151,10 @@ export function ChatMessageList({
             <div className="flex h-full items-end pb-4">
               <div>
                 <div className="mb-2 flex h-14 w-14 items-center justify-center rounded-full bg-[#2b2d31]">
-                  <Hash className="h-7 w-7 text-[#f2f3f5]" />
+                  {isDm ? <MessageSquare className="h-7 w-7 text-[#f2f3f5]" /> : <Hash className="h-7 w-7 text-[#f2f3f5]" />}
                 </div>
-                <h2 className="text-2xl font-bold text-[#f2f3f5]">#{channel.name}</h2>
+                <h2 className="text-2xl font-bold text-[#f2f3f5]">{isDm ? `@${channel.name}` : `#${channel.name}`}</h2>
+                {isDm && <p className="mt-1 text-sm text-[#80848e]">{t("voice.dm.emptyHint")}</p>}
               </div>
             </div>
           )
@@ -162,7 +168,7 @@ export function ChatMessageList({
               const mentionsMe =
                 messageMentionsMember(m.text, youNickname, you?.clientId, m.mentionIds) || isBroadcastMention(m.text);
               const canEdit = m.clientId === you?.clientId && Boolean(m.text);
-              const canDelete = m.clientId === you?.clientId || Boolean(you?.isOwner);
+              const canDelete = m.clientId === you?.clientId || (!isDm && Boolean(you?.isOwner));
               const author = resolveMessageAuthor(m, peers, members);
               const startReply = () => onReply(m);
               const openMessageMenu = (e: React.MouseEvent) => {
@@ -259,6 +265,7 @@ export function ChatMessageList({
                       onChangePeerVolume={onChangePeerVolume}
                       onKickPeer={onKickPeer}
                       onDisconnectVoice={onDisconnectVoice}
+                      onSendDirectMessage={onSendDirectMessage}
                       onOpenSettings={onOpenSettings}
                     >
                       <button
@@ -296,6 +303,7 @@ export function ChatMessageList({
                           onChangePeerVolume={onChangePeerVolume}
                           onKickPeer={onKickPeer}
                           onDisconnectVoice={onDisconnectVoice}
+                          onSendDirectMessage={onSendDirectMessage}
                           onOpenSettings={onOpenSettings}
                         >
                           <button
@@ -350,6 +358,7 @@ export function ChatMessageList({
                           onChangePeerVolume={onChangePeerVolume}
                           onKickPeer={onKickPeer}
                           onDisconnectVoice={onDisconnectVoice}
+                          onSendDirectMessage={onSendDirectMessage}
                           onOpenSettings={onOpenSettings}
                           onOpenExternalUrl={onOpenExternalUrl}
                         />

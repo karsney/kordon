@@ -19,6 +19,7 @@ interface ChannelMemberItemProps {
   onChangeVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onEditProfile: () => void;
   onDragStart?: (peerId: string) => void;
   onDragEnd?: () => void;
@@ -36,6 +37,7 @@ export function ChannelMemberItem({
   onChangeVolume,
   onKickPeer,
   onDisconnectVoice,
+  onSendDirectMessage,
   onEditProfile,
   onDragStart,
   onDragEnd,
@@ -52,6 +54,7 @@ export function ChannelMemberItem({
       onChangeVolume={onChangeVolume}
       onKickPeer={onKickPeer}
       onDisconnectVoice={onDisconnectVoice}
+      onSendDirectMessage={onSendDirectMessage}
       onEditProfile={onEditProfile}
     >
       <button

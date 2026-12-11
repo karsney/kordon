@@ -29,6 +29,12 @@ import {
 } from "../shared/roomPolicy.js";
 import { memberReconnectGraceMs } from "../shared/membershipGrace.js";
 import {
+  isDmChannelId,
+  isDmParticipant,
+  otherDmParticipant,
+  pruneRoomMessages,
+} from "../shared/dmChannel.js";
+import {
   KICKED_RECONNECT_CODE,
   KICKED_RECONNECT_MESSAGE,
   isKickedReconnectBlocked,
@@ -784,15 +790,47 @@ export class RoomHub extends DurableObject<Env> {
     }
   }
 
+  private canAccessMessageChannel(
+    room: PersistedRoom,
+    clientId: string,
+    channelId: string,
+    requirePeer = false
+  ): boolean {
+    if (isDmChannelId(channelId)) {
+      if (!isDmParticipant(channelId, clientId)) return false;
+      if (!requirePeer) return true;
+      const other = otherDmParticipant(channelId, clientId);
+      return Boolean(
+        other &&
+        (room.members?.some((m) => m.clientId === other) || this.findSocketByClientId(other))
+      );
+    }
+    const ch = room.channels.find((c) => c.id === channelId);
+    return Boolean(ch && canAccessChannel(room, clientId, ch));
+  }
+
   private broadcastChannel(
     room: PersistedRoom,
     channelId: string,
     payload: unknown,
     exclude?: WebSocket
   ): void {
+    const raw = JSON.stringify(payload);
+    if (isDmChannelId(channelId)) {
+      for (const [ws, p] of this.getActiveSockets()) {
+        if (ws === exclude) continue;
+        if (isDmParticipant(channelId, p.clientId)) {
+          try {
+            ws.send(raw);
+          } catch {
+            // ignore closed sockets
+          }
+        }
+      }
+      return;
+    }
     const ch = room.channels.find((c) => c.id === channelId);
     if (!ch) return;
-    const raw = JSON.stringify(payload);
     for (const [ws, p] of this.getActiveSockets()) {
       if (ws === exclude) continue;
       if (canAccessChannel(room, p.clientId, ch)) {
@@ -920,14 +958,11 @@ export class RoomHub extends DurableObject<Env> {
         );
       }
       const channelId = (url.searchParams.get("channelId") || "").trim();
-      if (channelId) {
-        const ch = room!.channels.find((c) => c.id === channelId);
-        if (!ch || !canAccessChannel(room!, cid, ch)) {
-          return new Response(
-            JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }),
-            { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
-          );
-        }
+      if (channelId && !this.canAccessMessageChannel(room!, cid, channelId, true)) {
+        return new Response(
+          JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }),
+          { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
       }
       const uploadLimits = { ...(await this.loadUploadLimits()) };
       const quota = consumeUploadQuota(uploadLimits, cid);
@@ -1005,14 +1040,11 @@ export class RoomHub extends DurableObject<Env> {
           { status: 404, headers: { "Content-Type": "application/json", ...corsHeaders() } }
         );
       }
-      if (stored.channelId) {
-        const ch = room!.channels.find((c) => c.id === stored.channelId);
-        if (!ch || !canAccessChannel(room!, cid, ch)) {
-          return new Response(
-            JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }),
-            { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
-          );
-        }
+      if (stored.channelId && !this.canAccessMessageChannel(room!, cid, stored.channelId)) {
+        return new Response(
+          JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }),
+          { status: 403, headers: { "Content-Type": "application/json", ...corsHeaders() } }
+        );
       }
       const safeName = stored.name.replace(/["\r\n]/g, "_");
       return new Response(stored.bytes, {
@@ -1183,7 +1215,7 @@ export class RoomHub extends DurableObject<Env> {
     const snapshot = {
       ...safeRoom,
       channels: projectChannelsFor(room, clientId),
-      messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
+      messages: room.messages.filter((m) => accessibleIds.has(m.channelId) || isDmParticipant(m.channelId, clientId)),
       hasPin: Boolean(pin),
       peers: timerPeers,
       ...(isModerator ? { rejoinRequests } : {}),
@@ -1589,12 +1621,17 @@ export class RoomHub extends DurableObject<Env> {
         const requestedChannelId = msg.channelId
           ? String(msg.channelId)
           : defaultTextChannel;
-        const targetChannelObj = room.channels.find(
-          (c) => c.id === requestedChannelId && c.kind === "text"
-        );
-        const targetChannel = targetChannelObj ? targetChannelObj.id : defaultTextChannel;
-        const resolvedCh = room.channels.find((c) => c.id === targetChannel);
-        if (!resolvedCh || !canAccessChannel(room, peer.clientId, resolvedCh)) return;
+        let targetChannel = defaultTextChannel;
+        if (isDmChannelId(requestedChannelId)) {
+          if (!this.canAccessMessageChannel(room, peer.clientId, requestedChannelId, true)) return;
+          targetChannel = requestedChannelId;
+        } else {
+          const targetChannelObj = room.channels.find(
+            (c) => c.id === requestedChannelId && c.kind === "text"
+          );
+          targetChannel = targetChannelObj ? targetChannelObj.id : defaultTextChannel;
+          if (!this.canAccessMessageChannel(room, peer.clientId, targetChannel)) return;
+        }
         const text = String(msg.text || "").slice(0, 1000);
         const imageDataUrl =
           typeof msg.imageDataUrl === "string" &&
@@ -1647,16 +1684,13 @@ export class RoomHub extends DurableObject<Env> {
           mentionIds: bindChatMentions(text, room.members ?? [], activePeers),
           createdAt: Date.now(),
         };
-        const evicted =
-          room.messages.length >= 150
-            ? room.messages.slice(0, room.messages.length - 149)
-            : [];
+        const { kept, evicted } = pruneRoomMessages([...room.messages, message]);
         for (const oldMsg of evicted) {
           if (oldMsg.attachment?.id) {
             await this.deleteStoredAttachment(oldMsg.attachment.id);
           }
         }
-        room.messages = [...room.messages.slice(-149), message];
+        room.messages = kept;
         await this.saveRoom(room);
         this.broadcastChannel(room, targetChannel, { type: "chat-message", message });
         break;
@@ -1668,8 +1702,7 @@ export class RoomHub extends DurableObject<Env> {
         if (!messageId || !text) return;
         const target = room.messages.find((m) => m.id === messageId);
         if (!target || target.clientId !== peer.clientId) return;
-        const ch = room.channels.find((c) => c.id === target.channelId);
-        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        if (!this.canAccessMessageChannel(room, peer.clientId, target.channelId)) return;
         const activePeers = this.getActiveSockets().map(([, p]) => p);
         target.text = text;
         target.mentionIds = bindChatMentions(text, room.members ?? [], activePeers, target.mentionIds);
@@ -1683,11 +1716,11 @@ export class RoomHub extends DurableObject<Env> {
         const messageId = String(msg.messageId || "");
         const target = room.messages.find((m) => m.id === messageId);
         if (!target) return;
-        if (target.clientId !== peer.clientId && room.ownerId !== peer.clientId) {
+        const isDm = isDmChannelId(target.channelId);
+        if (target.clientId !== peer.clientId && (isDm || room.ownerId !== peer.clientId)) {
           return;
         }
-        const ch = room.channels.find((c) => c.id === target.channelId);
-        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        if (!this.canAccessMessageChannel(room, peer.clientId, target.channelId)) return;
         if (target.attachment?.id) {
           await this.deleteStoredAttachment(target.attachment.id);
         }
@@ -1703,8 +1736,7 @@ export class RoomHub extends DurableObject<Env> {
         if (!messageId || !emoji || emoji.length > 16) return;
         const target = room.messages.find((m) => m.id === messageId);
         if (!target) return;
-        const ch = room.channels.find((c) => c.id === target.channelId);
-        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        if (!this.canAccessMessageChannel(room, peer.clientId, target.channelId)) return;
         const reactions = { ...(target.reactions || {}) };
         const cur = reactions[emoji] || [];
         const next = cur.includes(peer.clientId)
@@ -1721,8 +1753,7 @@ export class RoomHub extends DurableObject<Env> {
       case "typing": {
         const channelId = String(msg.channelId || "");
         if (!channelId) return;
-        const ch = room.channels.find((c) => c.id === channelId);
-        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        if (!this.canAccessMessageChannel(room, peer.clientId, channelId)) return;
         this.broadcastChannel(
           room,
           channelId,

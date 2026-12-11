@@ -31,6 +31,12 @@ import {
 } from "../server-worker/shared/roomPolicy.js";
 import { memberReconnectGraceMs } from "../server-worker/shared/membershipGrace.js";
 import {
+  isDmChannelId,
+  isDmParticipant,
+  otherDmParticipant,
+  pruneRoomMessages,
+} from "../server-worker/shared/dmChannel.js";
+import {
   KICKED_RECONNECT_CODE,
   KICKED_RECONNECT_MESSAGE,
   isKickedReconnectBlocked,
@@ -387,10 +393,32 @@ export function createKordonDevServer(options = {}) {
     }
   };
 
-  const broadcastChannel = (roomId, room, channelId, obj, excludeSocket = null) => {
+  const canAccessMessageChannel = (roomId, room, clientId, channelId, requirePeer = false) => {
+    if (isDmChannelId(channelId)) {
+      if (!isDmParticipant(channelId, clientId)) return false;
+      if (!requirePeer) return true;
+      const other = otherDmParticipant(channelId, clientId);
+      return Boolean(
+        other && (room.members?.some((m) => m.clientId === other) || findPeerSocket(roomId, other))
+      );
+    }
     const ch = room.channels.find((c) => c.id === channelId);
+    return Boolean(ch && canAccessChannel(room, clientId, ch));
+  };
+
+  const broadcastChannel = (roomId, room, channelId, obj, excludeSocket = null) => {
     const map = activeRooms.get(roomId);
-    if (!ch || !map) return;
+    if (!map) return;
+    if (isDmChannelId(channelId)) {
+      for (const [sock, p] of map.entries()) {
+        if (sock !== excludeSocket && isDmParticipant(channelId, p.clientId)) {
+          sendJson(sock, obj);
+        }
+      }
+      return;
+    }
+    const ch = room.channels.find((c) => c.id === channelId);
+    if (!ch) return;
     for (const [sock, p] of map.entries()) {
       if (sock !== excludeSocket && canAccessChannel(room, p.clientId, ch)) {
         sendJson(sock, obj);
@@ -545,7 +573,7 @@ export function createKordonDevServer(options = {}) {
     const snapshot = {
       ...safeRoom,
       channels: projectChannelsFor(room, clientId),
-      messages: room.messages.filter((m) => accessibleIds.has(m.channelId)),
+      messages: room.messages.filter((m) => accessibleIds.has(m.channelId) || isDmParticipant(m.channelId, clientId)),
       hasPin: Boolean(pin),
       peers: roomPeers(room.roomId),
       ...(isModerator ? { rejoinRequests: rejoinRequestsListFor(room.roomId) } : {}),
@@ -618,13 +646,10 @@ export function createKordonDevServer(options = {}) {
         return;
       }
       const channelId = (url.searchParams.get("channelId") || "").trim();
-      if (channelId) {
-        const ch = room.channels.find((c) => c.id === channelId);
-        if (!ch || !canAccessChannel(room, cid, ch)) {
-          res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
-          res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }));
-          return;
-        }
+      if (channelId && !canAccessMessageChannel(roomId, room, cid, channelId, true)) {
+        res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu kanala dosya yükleme yetkin yok." }));
+        return;
       }
       let limits = roomUploadLimits.get(roomId);
       if (!limits) {
@@ -699,13 +724,10 @@ export function createKordonDevServer(options = {}) {
         res.end(JSON.stringify({ code: "ATTACHMENT_NOT_FOUND", error: "Bulunamadı" }));
         return;
       }
-      if (stored.channelId) {
-        const ch = room.channels.find((c) => c.id === stored.channelId);
-        if (!ch || !canAccessChannel(room, cid, ch)) {
-          res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
-          res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }));
-          return;
-        }
+      if (stored.channelId && !canAccessMessageChannel(roomId, room, cid, stored.channelId)) {
+        res.writeHead(403, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ code: "FORBIDDEN", error: "Bu dosyaya erişim yetkin yok." }));
+        return;
       }
       const safeName = stored.name.replace(/["\r\n]/g, "_");
       res.writeHead(200, {
@@ -1127,12 +1149,17 @@ export function createKordonDevServer(options = {}) {
           const requestedChannelId = msg.channelId
             ? String(msg.channelId)
             : defaultTextChannel;
-          const targetChannelObj = room.channels.find(
-            (c) => c.id === requestedChannelId && c.kind === "text"
-          );
-          const targetChannel = targetChannelObj ? targetChannelObj.id : defaultTextChannel;
-          const resolvedCh = room.channels.find((c) => c.id === targetChannel);
-          if (!resolvedCh || !canAccessChannel(room, peer.clientId, resolvedCh)) return;
+          let targetChannel = defaultTextChannel;
+          if (isDmChannelId(requestedChannelId)) {
+            if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, requestedChannelId, true)) return;
+            targetChannel = requestedChannelId;
+          } else {
+            const targetChannelObj = room.channels.find(
+              (c) => c.id === requestedChannelId && c.kind === "text"
+            );
+            targetChannel = targetChannelObj ? targetChannelObj.id : defaultTextChannel;
+            if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, targetChannel)) return;
+          }
           const text = String(msg.text || "").slice(0, 1000);
           const imageDataUrl =
             typeof msg.imageDataUrl === "string" &&
@@ -1177,16 +1204,13 @@ export function createKordonDevServer(options = {}) {
             mentionIds: bindChatMentions(text, room.members ?? [], roomMap.values()),
             createdAt: Date.now(),
           };
-          const evicted =
-            room.messages.length >= 150
-              ? room.messages.slice(0, room.messages.length - 149)
-              : [];
+          const { kept, evicted } = pruneRoomMessages([...room.messages, message]);
           for (const oldMsg of evicted) {
             if (oldMsg.attachment?.id) {
               deleteRoomAttachment(joinedRoomId, oldMsg.attachment.id);
             }
           }
-          room.messages = [...room.messages.slice(-149), message];
+          room.messages = kept;
           persist();
           broadcastChannel(joinedRoomId, room, targetChannel, { type: "chat-message", message });
           break;
@@ -1197,8 +1221,7 @@ export function createKordonDevServer(options = {}) {
           if (!messageId || !text) return;
           const target = room.messages.find((m) => m.id === messageId);
           if (!target || target.clientId !== peer.clientId) return;
-          const ch = room.channels.find((c) => c.id === target.channelId);
-          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, target.channelId)) return;
           target.text = text;
           target.mentionIds = bindChatMentions(text, room.members ?? [], roomMap.values(), target.mentionIds);
           target.editedAt = Date.now();
@@ -1210,9 +1233,9 @@ export function createKordonDevServer(options = {}) {
           const messageId = String(msg.messageId || "");
           const target = room.messages.find((m) => m.id === messageId);
           if (!target) return;
-          if (target.clientId !== peer.clientId && room.ownerId !== peer.clientId) return;
-          const ch = room.channels.find((c) => c.id === target.channelId);
-          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          const isDm = isDmChannelId(target.channelId);
+          if (target.clientId !== peer.clientId && (isDm || room.ownerId !== peer.clientId)) return;
+          if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, target.channelId)) return;
           if (target.attachment?.id) {
             deleteRoomAttachment(joinedRoomId, target.attachment.id);
           }
@@ -1227,8 +1250,7 @@ export function createKordonDevServer(options = {}) {
           if (!messageId || !emoji || emoji.length > 16) return;
           const target = room.messages.find((m) => m.id === messageId);
           if (!target) return;
-          const ch = room.channels.find((c) => c.id === target.channelId);
-          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, target.channelId)) return;
           const reactions = { ...(target.reactions || {}) };
           const cur = reactions[emoji] || [];
           const next = cur.includes(peer.clientId)
@@ -1244,8 +1266,7 @@ export function createKordonDevServer(options = {}) {
         case "typing": {
           const channelId = String(msg.channelId || "");
           if (!channelId) return;
-          const ch = room.channels.find((c) => c.id === channelId);
-          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          if (!canAccessMessageChannel(joinedRoomId, room, peer.clientId, channelId)) return;
           broadcastChannel(
             joinedRoomId,
             room,

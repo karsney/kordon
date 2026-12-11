@@ -53,6 +53,10 @@ export const voice = {
     limitCpu: "CPU limit",
     limitBandwidth: "Bandwidth limit",
     limitOther: "Quality limited",
+    zoomIn: "Zoom in",
+    zoomOut: "Zoom out",
+    resetZoom: "Reset zoom",
+    zoomLevel: "{pct}%",
   },
   sideChat: {
     closeAria: "Close Chat",
@@ -103,6 +107,14 @@ export const voice = {
     userVolume: "User Volume",
     disconnectVoice: "Disconnect",
     kickFromServer: "Kick",
+    sendMessage: "Send Message",
+  },
+  dm: {
+    directMessages: "Direct Messages",
+    newDirectMessage: "New Direct Message",
+    directMessageBadge: "Direct Message",
+    noOtherMembers: "No other members yet",
+    emptyHint: "Start a private conversation",
   },
   gameActivity: {
     inMenu: "In Menu",

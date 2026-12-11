@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Ban, Gamepad2, HeadphoneOff, MicOff, PhoneOff, Settings, Volume2, X } from "lucide-react";
+import { Ban, Gamepad2, HeadphoneOff, MessageSquare, MicOff, PhoneOff, Settings, Volume2, X } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { useI18n } from "../i18n";
 import type { PeerState } from "../types/protocol";
@@ -23,6 +23,7 @@ interface UserProfilePopoverProps {
   onChangeVolume?: (peerId: string, pct: number) => void;
   onKickPeer?: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onEditProfile?: () => void;
   children: ReactNode;
 }
@@ -39,6 +40,7 @@ export function UserProfilePopover({
   onChangeVolume,
   onKickPeer,
   onDisconnectVoice,
+  onSendDirectMessage,
   onEditProfile,
   children,
 }: UserProfilePopoverProps) {
@@ -141,7 +143,7 @@ export function UserProfilePopover({
                 : t(PRESENCE_META[peer.presenceStatus ?? "online"].labelKey)}
             </div>
 
-            {(isSelf || (!offline && Boolean(onChangeVolume)) || hasManagement) && (
+            {(isSelf || (!offline && Boolean(onChangeVolume)) || (!isSelf && Boolean(onSendDirectMessage)) || hasManagement) && (
               <div className="mt-3 border-t border-[#2c2e33] pt-3">
                 {isSelf ? (
                   onEditProfile && (
@@ -159,6 +161,20 @@ export function UserProfilePopover({
                   )
                 ) : (
                   <>
+                    {!isSelf && onSendDirectMessage && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpen(false);
+                          onSendDirectMessage(peer.clientId);
+                        }}
+                        className="mb-2.5 flex h-8 w-full items-center justify-center gap-1.5 rounded-md bg-[#2b2d31] px-2.5 text-xs font-semibold text-[#f2f3f5] transition-colors hover:bg-kordon-red"
+                      >
+                        <MessageSquare className="h-3.5 w-3.5" />
+                        {t("voice.profile.sendMessage")}
+                      </button>
+                    )}
+
                     {!offline && onChangeVolume && (
                       <div>
                         <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">

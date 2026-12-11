@@ -55,6 +55,10 @@ export const voice: TranslationDict["voice"] = {
     limitCpu: "CPU sınırı",
     limitBandwidth: "Bant genişliği",
     limitOther: "Kalite sınırı",
+    zoomIn: "Yakınlaştır",
+    zoomOut: "Uzaklaştır",
+    resetZoom: "Yakınlaştırmayı sıfırla",
+    zoomLevel: "{pct}%",
   },
   sideChat: {
     closeAria: "Sohbeti Kapat",
@@ -105,6 +109,14 @@ export const voice: TranslationDict["voice"] = {
     userVolume: "Kullanıcı Sesi",
     disconnectVoice: "Ses Bağlantısını Kes",
     kickFromServer: "Sunucudan At",
+    sendMessage: "Mesaj Gönder",
+  },
+  dm: {
+    directMessages: "Özel Mesajlar",
+    newDirectMessage: "Yeni Özel Mesaj",
+    directMessageBadge: "Özel Mesaj",
+    noOtherMembers: "Henüz başka üye yok",
+    emptyHint: "Özel sohbet başlat",
   },
   gameActivity: {
     inMenu: "Menüde",

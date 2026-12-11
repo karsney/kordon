@@ -29,6 +29,7 @@ export class LocalMicPipeline {
   private attackCount = 0;
   private acquireGen = 0;
   private acquiring = false;
+  private onTrackEnded: (() => void) | null = null;
   private settings: AppSettings;
 
   constructor(initialSettings: AppSettings) {
@@ -41,6 +42,15 @@ export class LocalMicPipeline {
 
   getTrack(): MediaStreamTrack | null {
     return this.track;
+  }
+
+  setOnTrackEnded(cb: (() => void) | null): void {
+    this.onTrackEnded = cb;
+  }
+
+  isLive(): boolean {
+    const rawLive = Boolean(this.rawStream?.getAudioTracks().some((t) => t.readyState === "live"));
+    return rawLive && this.track?.readyState === "live";
   }
 
   getCurrentLevelPct(): number {
@@ -96,19 +106,29 @@ export class LocalMicPipeline {
     this.autoVad.reset();
     try {
       // Disable Chromium's legacy NS and AGC so idle mic gain isn't boosted into static hiss
-      const rawStream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          deviceId:
-            this.settings.micDeviceId && this.settings.micDeviceId !== "default"
-              ? { exact: this.settings.micDeviceId }
-              : undefined,
-          echoCancellation: this.settings.echoCancellation,
-          noiseSuppression: false,
-          autoGainControl: false,
-          channelCount: 1,
-        },
-        video: false,
-      });
+      const getAudio = (specificId?: string) =>
+        navigator.mediaDevices.getUserMedia({
+          audio: {
+            deviceId: specificId && specificId !== "default" ? { exact: specificId } : undefined,
+            echoCancellation: this.settings.echoCancellation,
+            noiseSuppression: false,
+            autoGainControl: false,
+            channelCount: 1,
+          },
+          video: false,
+        });
+      let rawStream: MediaStream;
+      try {
+        rawStream = await getAudio(this.settings.micDeviceId);
+      } catch (firstErr) {
+        const name = firstErr instanceof Error ? firstErr.name : "";
+        if (this.settings.micDeviceId && this.settings.micDeviceId !== "default" &&
+            (name === "OverconstrainedError" || name === "NotFoundError")) {
+          rawStream = await getAudio(undefined);
+        } else {
+          throw firstErr;
+        }
+      }
 
       if (myGen !== this.acquireGen) {
         for (const t of rawStream.getTracks()) t.stop();
@@ -153,6 +173,12 @@ export class LocalMicPipeline {
       this.gateGain = chain.gateGain;
       this.outputStream = dest.stream;
       this.track = dest.stream.getAudioTracks()[0] ?? null;
+      const rawTrack = rawStream.getAudioTracks()[0];
+      if (rawTrack) {
+        rawTrack.onended = () => {
+          if (myGen === this.acquireGen && this.rawStream === rawStream) this.onTrackEnded?.();
+        };
+      }
 
       this.refreshMeterLoop();
       this.applyGate();

@@ -2,10 +2,11 @@ import { APP_CONFIG } from "../config/appConfig";
 import type { AppSettings, IceServerConfig, PeerState, RtcSignalPayload, StreamConfig } from "../types/protocol";
 import type { MediaTransport, RemoteStreamEntry } from "../types/mediaTransport";
 import { H264PublishCoordinator } from "./h264DataChannel";
+import { AudioDeviceRecovery, recoverVoiceAudioDevices } from "./audioDeviceRecovery";
 import { LocalMicPipeline } from "./localMicPipeline";
 import { attachCameraSender, collectRemoteCameraEntries, detachCameraSender, LocalCameraPipeline } from "./rtcCamera";
 import { NativeCaptureBridge } from "./nativeCaptureBridge";
-import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive, primePeerAudioPlayback } from "./peerAudioPlayback";
+import { applyPeerAudioGain, applyPeerOutputDevice, isPeerAudioActive, primePeerAudioPlayback, resumePeerAudioNode } from "./peerAudioPlayback";
 import { AdaptiveCongestionController } from "./rtcAdaptive";
 import { applyVoiceSenderPriority, handleSessionSignal, type SignalResult } from "./rtcNegotiation";
 import {
@@ -63,6 +64,7 @@ export class RtcEngine implements MediaTransport {
   private voiceGeneration = 0;
   private voiceJoined = false;
   private signalQueues = new Map<string, Promise<void>>();
+  private deviceRecovery = new AudioDeviceRecovery();
   private h264Pub: H264PublishCoordinator;
 
   constructor(callbacks: EngineCallbacks, initialSettings: AppSettings) {
@@ -166,6 +168,8 @@ export class RtcEngine implements MediaTransport {
 
   async joinVoiceChannel(channelPeers: PeerState[], preserveExisting = false): Promise<void> {
     primePeerAudioPlayback();
+    this.mic.setOnTrackEnded(() => this.deviceRecovery.trigger());
+    this.deviceRecovery.start(() => this.recoverAudioDevices());
     const gen = this.voiceJoined ? this.voiceGeneration : ++this.voiceGeneration;
     this.voiceJoined = true;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
@@ -184,7 +188,9 @@ export class RtcEngine implements MediaTransport {
   }
 
   async leaveVoiceChannel(): Promise<void> {
-    this.voiceJoined = false; this.voiceGeneration += 1; this.signalQueues.clear(); this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
+    this.voiceJoined = false; this.voiceGeneration += 1; this.signalQueues.clear();
+    this.deviceRecovery.stop(); this.mic.setOnTrackEnded(null);
+    this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
     this.recoveries.clear(); this.resets.clear(); this.mic.release(); this.adaptive.reset(); this.stats.reset();
@@ -220,6 +226,15 @@ export class RtcEngine implements MediaTransport {
     this.syncCapturePause();
     this.emitRemoteStreams();
     this.emitRemoteCameraStreams();
+  }
+
+  private async recoverAudioDevices(): Promise<boolean> {
+    return recoverVoiceAudioDevices({
+      isVoiceJoined: () => this.voiceJoined, outputDeviceId: () => this.settings.outputDeviceId,
+      sessions: () => this.peers.values(), applyOutput: applyPeerOutputDevice, resumeOutput: resumePeerAudioNode,
+      isMicLive: () => this.mic.isLive(), acquireMic: () => this.mic.acquire(() => {}),
+      micStream: () => this.mic.getStream(), applyMicPriority: applyVoiceSenderPriority,
+    });
   }
 
   resetPeer(peerId: string): void {
@@ -452,59 +467,42 @@ export class RtcEngine implements MediaTransport {
   }
 
   async stopScreenShare(): Promise<void> {
-    this.h264Pub.reset();
-    this.adaptive.reset();
-    this.activeViewers.clear();
-    this.localPreviewActive = false;
+    this.h264Pub.reset(); this.adaptive.reset(); this.activeViewers.clear(); this.localPreviewActive = false;
     this.callbacks.onStreamViewerCountChange(0);
     for (const session of this.peers.values()) detachScreenSenders(session);
-    await this.capture.stop();
-    this.screenConfig = null;
-    this.stats.reset();
+    await this.capture.stop(); this.screenConfig = null; this.stats.reset();
     this.callbacks.onStreamStats?.({ local: null, remote: {} });
   }
 
   async handleViewerWatchRequest(viewerId: string): Promise<void> {
     const stream = this.capture.getStream();
     if (!stream || !this.screenConfig || !this.peers.has(viewerId)) return;
-    this.activeViewers.add(viewerId);
-    this.syncCapturePause();
+    this.activeViewers.add(viewerId); this.syncCapturePause();
     this.callbacks.onStreamViewerCountChange(this.activeViewers.size);
     await this.h264Pub.attachViewer(viewerId);
   }
 
   handleViewerUnwatchRequest(viewerId: string): void {
-    this.activeViewers.delete(viewerId);
-    this.h264Pub.removeViewer(viewerId);
+    this.activeViewers.delete(viewerId); this.h264Pub.removeViewer(viewerId);
     this.adaptive.setDataChannelCongestion(viewerId, false, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps));
     const session = this.peers.get(viewerId);
     if (session) detachScreenSenders(session);
-    this.syncCapturePause();
-    this.callbacks.onStreamViewerCountChange(this.activeViewers.size);
+    this.syncCapturePause(); this.callbacks.onStreamViewerCountChange(this.activeViewers.size);
   }
 
   markWatchingPeer(peerId: string, watching: boolean): void {
     const session = this.peers.get(peerId);
     if (watching) {
       this.watchedPeers.add(peerId);
-      if (session) {
-        session.h264.setWatching(true);
-        reattachInboundVideo(session);
-      }
+      if (session) { session.h264.setWatching(true); reattachInboundVideo(session); }
     } else {
       this.watchedPeers.delete(peerId);
-      if (session) {
-        session.h264.setWatching(false);
-        session.remoteVideoStream = null;
-      }
+      if (session) { session.h264.setWatching(false); session.remoteVideoStream = null; }
     }
     this.emitRemoteStreams();
   }
 
-  async startCamera(
-    deviceId?: string,
-    options?: { shareAudio?: boolean; audioDeviceId?: string }
-  ): Promise<MediaStream | null> {
+  async startCamera(deviceId?: string, options?: { shareAudio?: boolean; audioDeviceId?: string }): Promise<MediaStream | null> {
     const stream = await this.camera.start(deviceId ?? this.settings.cameraDeviceId, () => {
       this.stopCamera(); this.callbacks.onLocalCameraStopped?.();
     }, options);
@@ -512,35 +510,23 @@ export class RtcEngine implements MediaTransport {
     return stream;
   }
 
-  stopCamera(): void {
-    this.camera.stop();
-    for (const session of this.peers.values()) detachCameraSender(session);
-  }
-
+  stopCamera(): void { this.camera.stop(); for (const session of this.peers.values()) detachCameraSender(session); }
   getLocalCameraStream(): MediaStream | null { return this.camera.getStream(); }
-
-  private emitRemoteCameraStreams(): void {
-    this.callbacks.onRemoteCameraStreamsChange?.(collectRemoteCameraEntries(this.peers.entries()));
-  }
+  private emitRemoteCameraStreams(): void { this.callbacks.onRemoteCameraStreamsChange?.(collectRemoteCameraEntries(this.peers.entries())); }
 
   private emitRemoteStreams(): void {
     const entries: RemoteStreamEntry[] = [];
     for (const [peerId, session] of this.peers) {
-      if (this.watchedPeers.has(peerId) && session.remoteVideoStream?.getVideoTracks().length) {
-        entries.push({ peerId, stream: session.remoteVideoStream });
-      }
+      if (this.watchedPeers.has(peerId) && session.remoteVideoStream?.getVideoTracks().length) entries.push({ peerId, stream: session.remoteVideoStream });
     }
     this.callbacks.onRemoteStreamsChange(entries);
   }
 
   private destroyPeer(peerId: string): void {
-    this.signalQueues.delete(peerId);
-    this.h264Pub.removeViewer(peerId);
-    this.adaptive.removePeer(peerId);
+    this.signalQueues.delete(peerId); this.h264Pub.removeViewer(peerId); this.adaptive.removePeer(peerId);
     this.markConnectionIssue(peerId, false);
     const session = this.peers.get(peerId);
     if (!session) return;
-    closePeerSession(session);
-    this.peers.delete(peerId);
+    closePeerSession(session); this.peers.delete(peerId);
   }
 }

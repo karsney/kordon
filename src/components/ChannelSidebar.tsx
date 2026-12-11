@@ -22,6 +22,7 @@ import { ServerIconModal } from "./ServerIconModal";
 import { ServerSettingsModal } from "./ServerSettingsModal";
 import { VoiceTimerBadge } from "./VoiceTimerBadge";
 import { TextChannelList } from "./TextChannelList";
+import { DmList } from "./DmList";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "./ui/tooltip";
 
@@ -77,6 +78,7 @@ interface ChannelSidebarProps {
   onDisconnectVoice: (targetPeerId: string) => void;
   onChangePeerVolume: (peerId: string, volumePct: number) => void;
   onToggleChannelMute: (channelId: string) => void;
+  dmModeActive?: boolean; openDmIds: string[]; onOpenDm: (targetClientId: string) => void; onSelectDm: (dmChannelId: string) => void;
   onError: (msg: string) => void;
 }
 
@@ -88,7 +90,7 @@ export function ChannelSidebar({
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
   onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onTransferOwnership, onRequestChannelUnlock, onMovePeer,
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
-  onToggleChannelMute, onError,
+  onToggleChannelMute, dmModeActive = false, openDmIds, onOpenDm, onSelectDm, onError,
 }: ChannelSidebarProps) {
   const { t } = useI18n();
   const [serverMenuOpen, setServerMenuOpen] = useState(false);
@@ -140,32 +142,28 @@ export function ChannelSidebar({
       style={{ width: width ?? 256 }}
       className="flex h-full shrink-0 flex-col border-r border-[#282934] bg-[#121217]"
     >
+      {dmModeActive ? (
+        <>
+          <div className="flex h-12 shrink-0 items-center border-b border-[#282934] px-4">
+            <span className="truncate font-semibold text-[#f2f3f5]">{t("voice.dm.directMessages")}</span>
+          </div>
+          <div className="flex-1 overflow-y-auto px-2 py-3">
+            <DmList room={room} myClientId={profile.clientId} openDmIds={openDmIds} activeView={activeView} unreadByChannel={unreadByChannel} showBadges={settings.showUnreadBadges !== false} standalone onSelectDm={onSelectDm} onStartDm={onOpenDm} />
+          </div>
+        </>
+      ) : (
+        <>
       <Popover open={serverMenuOpen} onOpenChange={setServerMenuOpen}>
         <PopoverTrigger asChild>
-          <button
-            type="button"
-            className="flex h-12 w-full shrink-0 items-center justify-between border-b border-[#282934] px-4 text-left transition-colors hover:bg-[#1e1f28]"
-          >
-            <span className="truncate font-semibold text-[#f2f3f5]">
-              {room.name}
-            </span>
+          <button type="button" className="flex h-12 w-full shrink-0 items-center justify-between border-b border-[#282934] px-4 text-left transition-colors hover:bg-[#1e1f28]">
+            <span className="truncate font-semibold text-[#f2f3f5]">{room.name}</span>
             <ChevronDown className="h-4 w-4 shrink-0 text-[#b5bac1]" />
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-56 p-1.5">
-          <button
-            type="button"
-            onClick={() => void copyInvite()}
-            className={SERVER_MENU_ACTION_CLASS}
-          >
-            <span aria-live="polite" className="truncate">
-              {copied ? t("voice.sidebar.inviteCopied") : t("voice.sidebar.copyInvite")}
-            </span>
-            {copied ? (
-              <Check className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <Copy className="h-3.5 w-3.5 shrink-0" />
-            )}
+          <button type="button" onClick={() => void copyInvite()} className={SERVER_MENU_ACTION_CLASS}>
+            <span aria-live="polite" className="truncate">{copied ? t("voice.sidebar.inviteCopied") : t("voice.sidebar.copyInvite")}</span>
+            {copied ? <Check className="h-3.5 w-3.5 shrink-0" /> : <Copy className="h-3.5 w-3.5 shrink-0" />}
           </button>
           {canManage && (
             <>
@@ -311,9 +309,7 @@ export function ChannelSidebar({
                           voiceChannelName={ch.name}
                           speaking={Boolean(speakingIds[member.clientId])}
                           volumePct={peerVolumes[member.clientId] ?? APP_CONFIG.audio.defaultPeerVolumePct}
-                          onChangeVolume={onChangePeerVolume}
-                          onKickPeer={onKickPeer} onDisconnectVoice={onDisconnectVoice}
-                          onEditProfile={onOpenSettings}
+                          onChangeVolume={onChangePeerVolume} onKickPeer={onKickPeer} onDisconnectVoice={onDisconnectVoice} onSendDirectMessage={onOpenDm} onEditProfile={onOpenSettings}
                           onDragStart={(peerId) => { draggedMember.current = { peerId, roomId: room.roomId, from: ch.id }; }}
                           onDragEnd={stopMemberDrag}
                         />
@@ -326,6 +322,8 @@ export function ChannelSidebar({
           </div>
         </div>
       </div>
+        </>
+      )}
 
       {activeVoiceChannel && (
         <div className="border-t border-[#2c2e33] bg-[#151619] px-3 py-2">
@@ -518,12 +516,7 @@ export function ChannelSidebar({
 
           <Tooltip>
             <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onOpenSettings}
-                aria-label={t("voice.sidebar.userSettingsTooltip")}
-                className="rounded-md p-1.5 text-[#b5bac1] transition-colors hover:bg-[#232428] hover:text-[#f2f3f5]"
-              >
+              <button type="button" onClick={onOpenSettings} aria-label={t("voice.sidebar.userSettingsTooltip")} className="rounded-md p-1.5 text-[#b5bac1] transition-colors hover:bg-[#232428] hover:text-[#f2f3f5]">
                 <Settings className="h-4 w-4" />
               </button>
             </TooltipTrigger>

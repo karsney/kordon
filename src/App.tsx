@@ -8,6 +8,7 @@ import { useAppUpdate, type UpdateCheckStatus } from "./hooks/useAppUpdate";
 import { useChannelDeleteFlow } from "./hooks/useChannelDeleteFlow";
 import { useChannelPinPrompt } from "./hooks/useChannelPinPrompt";
 import { useChannelMutes } from "./hooks/useChannelMutes";
+import { useDirectMessages } from "./hooks/useDirectMessages";
 import { Titlebar } from "./components/Titlebar";
 import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen";
 import { ServerRail } from "./components/ServerRail";
@@ -53,6 +54,21 @@ export default function App() {
   const appUpdate = useAppUpdate(isTauriEnv);
   const channelDelete = useChannelDeleteFlow(session.room?.channels, session.sendSignalMessage);
   const { mutedChannelIds, toggleChannelMute } = useChannelMutes(session.room?.roomId ?? null);
+  const {
+    dmMode, dmUnreadCount, openDmIds, openDmChannel, openDmWithPeer, openDmHome, exitDmMode,
+    activeDmPeer, activeDmChannel,
+  } = useDirectMessages({
+    room: session.room, myClientId: session.profile?.clientId, activeView: session.activeView,
+    unreadByChannel: session.unreadByChannel, setActiveView: session.setActiveView,
+  });
+  const firstTextId = session.room?.channels.find((c) => c.kind === "text")?.id;
+  const serverRailMentions = useMemo(() => {
+    if (!session.room || dmUnreadCount <= 0) return session.serverMentionCounts;
+    const rid = session.room.roomId;
+    const raw = session.serverMentionCounts[rid] ?? 0;
+    const adjusted = Math.max(0, raw - dmUnreadCount);
+    return { ...session.serverMentionCounts, [rid]: adjusted };
+  }, [session.room, session.serverMentionCounts, dmUnreadCount]);
   const channelPin = useChannelPinPrompt({
     channels: session.room?.channels,
     clearError: session.clearChannelPinError,
@@ -73,14 +89,10 @@ export default function App() {
 
   const activeTextChannel = useMemo(() => {
     if (!session.room) return null;
-    return (
-      session.room.channels.find(
-        (c) => c.kind === "text" && c.id === session.activeView.channelId
-      ) ||
-      session.room.channels.find((c) => c.kind === "text") ||
-      null
-    );
-  }, [session.room, session.activeView.channelId]);
+    if (activeDmChannel) return activeDmChannel;
+    return session.room.channels.find((c) => c.kind === "text" && c.id === session.activeView.channelId)
+      || session.room.channels.find((c) => c.kind === "text") || null;
+  }, [session.room, session.activeView.channelId, activeDmChannel]);
 
   const activeVoiceChannel = useMemo(() => {
     if (!session.room) return null;
@@ -124,11 +136,10 @@ export default function App() {
     if (session.activeView.kind === "voice" && activeVoiceChannel) {
       return `${session.room.name} · ${activeVoiceChannel.name}`;
     }
-    if (activeTextChannel) {
-      return `${session.room.name} · #${activeTextChannel.name}`;
-    }
+    if (activeDmPeer) return `${session.room.name} · @${activeDmPeer.nickname}`;
+    if (activeTextChannel) return `${session.room.name} · #${activeTextChannel.name}`;
     return session.room.name;
-  }, [session.room, session.activeView.kind, activeVoiceChannel, activeTextChannel]);
+  }, [session.room, session.activeView.kind, activeVoiceChannel, activeTextChannel, activeDmPeer]);
 
   return (
     <I18nProvider
@@ -160,11 +171,14 @@ export default function App() {
               rooms={session.savedRooms}
               activeRoomId={session.room?.roomId ?? session.activeRoomId}
               pendingRoomId={session.pendingRoomId}
-              mentionCounts={session.serverMentionCounts}
+              mentionCounts={serverRailMentions}
               showBadges={session.settings.showUnreadBadges !== false}
+              dmModeActive={dmMode}
+              dmUnreadCount={dmUnreadCount}
+              onSelectDmHome={session.room ? openDmHome : undefined}
               serverNotifications={session.settings.serverNotifications}
               hasServerUrl={Boolean(session.settings.serverUrl)}
-              onSelectRoom={session.selectSavedRoom}
+              onSelectRoom={(saved) => { exitDmMode(firstTextId); session.selectSavedRoom(saved); }}
               onMoveRoom={session.moveSavedRoom}
               onSetServerNotifications={(roomId, preference) => session.updateAppSettings({
                 ...session.settings,
@@ -205,8 +219,8 @@ export default function App() {
                   mutedChannelIds={mutedChannelIds}
                   rejoinRequests={session.rejoinRequests}
                   onRespondRejoinRequest={session.respondRejoinRequest}
-                  onSelectTextChannel={(cid) => session.setActiveView({ kind: "text", channelId: cid })}
-                  onSelectVoiceChannel={(cid) => void session.selectVoiceChannel(cid)}
+                  onSelectTextChannel={(cid) => { exitDmMode(); session.setActiveView({ kind: "text", channelId: cid }); }}
+                  onSelectVoiceChannel={(cid) => { exitDmMode(); void session.selectVoiceChannel(cid); }}
                   onLeaveVoice={() => void session.leaveVoice()}
                   onToggleMute={session.toggleMute}
                   onToggleDeafen={session.toggleDeafen}
@@ -233,8 +247,8 @@ export default function App() {
                   onLeaveServer={openLeaveConfirm}
                   onKickPeer={requestKickPeer}
                   onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
-                  onChangePeerVolume={session.updatePeerVolume}
-                  onToggleChannelMute={toggleChannelMute}
+                  onChangePeerVolume={session.updatePeerVolume} onToggleChannelMute={toggleChannelMute}
+                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel}
                 />
                 <ResizeHandle
                   onDelta={(dx) => clampWidth("channelWidth", dx, 200, 340)}
@@ -340,58 +354,18 @@ export default function App() {
                   activeTextChannel && (
                     <>
                       <TextChannelView
-                        roomId={session.room.roomId}
-                        serverUrl={session.settings.serverUrl}
-                        channel={activeTextChannel}
-                        messages={session.room.messages}
-                        peers={session.room.peers}
-                        members={session.room.members}
-                        channels={session.room.channels}
-                        you={session.you}
-                        youNickname={session.profile.nickname}
-                        peerVolumes={session.peerVolumes}
-                        typingNames={session.getTypingNames(activeTextChannel.id)}
-                        showMembers={showMembers}
-                        connected={session.status === "connected"}
-                        onSendMessage={(text, imageDataUrl, attachment, replyTo) =>
-                          session.sendSignalMessage({
-                            type: "chat-send",
-                            channelId: activeTextChannel.id,
-                            text,
-                            imageDataUrl,
-                            attachment,
-                            replyTo,
-                          })
-                        }
-                        onEditMessage={(messageId, text) =>
-                          session.sendSignalMessage({
-                            type: "chat-edit",
-                            messageId,
-                            text,
-                          })
-                        }
+                        roomId={session.room.roomId} serverUrl={session.settings.serverUrl} channel={activeTextChannel} dmPeer={activeDmPeer}
+                        messages={session.room.messages} peers={session.room.peers} members={session.room.members} channels={session.room.channels}
+                        you={session.you} youNickname={session.profile.nickname} peerVolumes={session.peerVolumes}
+                        typingNames={session.getTypingNames(activeTextChannel.id)} showMembers={showMembers} connected={session.status === "connected"}
+                        onSendMessage={(text, imageDataUrl, attachment, replyTo) => session.sendSignalMessage({ type: "chat-send", channelId: activeTextChannel.id, text, imageDataUrl, attachment, replyTo })}
+                        onEditMessage={(messageId, text) => session.sendSignalMessage({ type: "chat-edit", messageId, text })}
                         onDeleteMessage={(messageId) => setDeleteMessageConfirmId(messageId)}
-                        onReactMessage={(messageId, emoji) =>
-                          session.sendSignalMessage({
-                            type: "chat-react",
-                            messageId,
-                            emoji,
-                          })
-                        }
-                        onTyping={() =>
-                          session.sendSignalMessage({
-                            type: "typing",
-                            channelId: activeTextChannel.id,
-                          })
-                        }
-                        onToggleMembers={() => setShowMembers((v) => !v)}
-                        onChangePeerVolume={session.updatePeerVolume}
-                        onKickPeer={requestKickPeer}
-                        onDisconnectVoice={(targetPeerId) =>
-                          session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
-                        }
-                        onOpenSettings={() => setSettingsOpen(true)}
-                        onOpenExternalUrl={handleOpenExternalUrl}
+                        onReactMessage={(messageId, emoji) => session.sendSignalMessage({ type: "chat-react", messageId, emoji })}
+                        onTyping={() => session.sendSignalMessage({ type: "typing", channelId: activeTextChannel.id })}
+                        onToggleMembers={() => setShowMembers((v) => !v)} onChangePeerVolume={session.updatePeerVolume}
+                        onKickPeer={requestKickPeer} onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
+                        onSendDirectMessage={openDmWithPeer} onOpenSettings={() => setSettingsOpen(true)} onOpenExternalUrl={handleOpenExternalUrl}
                         onError={(msg) => session.setErrorBanner(msg)}
                       />
                       {showMembers && (
@@ -404,14 +378,15 @@ export default function App() {
                             peers={session.room.peers}
                             width={layoutWidths.memberWidth}
                             members={session.room.members}
-                          channels={session.room.channels}
-                          you={session.you}
-                          peerVolumes={session.peerVolumes}
-                          onChangePeerVolume={session.updatePeerVolume}
-                          onKickPeer={requestKickPeer}
-                          onDisconnectVoice={(targetPeerId) =>
-                            session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
-                          }
+                            channels={session.room.channels}
+                            you={session.you}
+                            peerVolumes={session.peerVolumes}
+                            onChangePeerVolume={session.updatePeerVolume}
+                            onKickPeer={requestKickPeer}
+                            onDisconnectVoice={(targetPeerId) =>
+                              session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
+                            }
+                            onSendDirectMessage={openDmWithPeer}
                             onOpenSettings={() => setSettingsOpen(true)}
                           />
                         </>
@@ -533,9 +508,9 @@ export default function App() {
         activeView={session.activeView}
         isMuted={Boolean(session.you?.muted)}
         onOpenChange={setQuickSwitcherOpen}
-        onSelectRoom={session.selectSavedRoom}
-        onSelectTextChannel={(cid) => session.setActiveView({ kind: "text", channelId: cid })}
-        onSelectVoiceChannel={(cid) => void session.selectVoiceChannel(cid)}
+        onSelectRoom={(saved) => { exitDmMode(firstTextId); session.selectSavedRoom(saved); }}
+        onSelectTextChannel={(cid) => { exitDmMode(); session.setActiveView({ kind: "text", channelId: cid }); }}
+        onSelectVoiceChannel={(cid) => { exitDmMode(); void session.selectVoiceChannel(cid); }}
         onRequestChannelUnlock={(ch) => channelPin.open(ch)}
         onOpenSettings={() => setSettingsOpen(true)}
         onToggleMute={session.toggleMute}

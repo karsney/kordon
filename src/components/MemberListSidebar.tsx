@@ -17,6 +17,7 @@ interface MemberListSidebarProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
 }
 
@@ -30,6 +31,7 @@ export function MemberListSidebar({
   onChangePeerVolume,
   onKickPeer,
   onDisconnectVoice,
+  onSendDirectMessage,
   onOpenSettings,
 }: MemberListSidebarProps) {
   const { locale, t } = useI18n();
@@ -90,6 +92,7 @@ export function MemberListSidebar({
         onChangeVolume={offline ? undefined : onChangePeerVolume}
         onKickPeer={canKickMember ? onKickPeer : undefined}
         onDisconnectVoice={offline ? undefined : onDisconnectVoice}
+        onSendDirectMessage={isSelf ? undefined : onSendDirectMessage}
         onEditProfile={onOpenSettings}
       >
         <button

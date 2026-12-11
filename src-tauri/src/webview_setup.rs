@@ -1,5 +1,6 @@
+use std::collections::HashSet;
 use std::mem::{size_of, zeroed};
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use tauri::WebviewWindow;
 use webview2_com::Microsoft::Web::WebView2::Win32::{
     ICoreWebView2PermissionRequestedEventArgs3, ICoreWebView2Profile4, ICoreWebView2Settings3,
@@ -20,6 +21,7 @@ use windows_sys::Win32::System::Threading::{
 };
 
 pub static WEBVIEW_BROWSER_PID: AtomicU32 = AtomicU32::new(0);
+static TRIM_GENERATION: AtomicU64 = AtomicU64::new(0);
 
 pub const WEBVIEW2_BROWSER_ARGS: &str = "--disable-background-networking --disable-component-update --disable-domain-reliability --renderer-process-limit=1 --disk-cache-size=10485760 --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-features=msEdgeSidebarV2,Translate,OptimizationHints,CalculateNativeWinOcclusion";
 
@@ -109,6 +111,9 @@ pub fn configure_main_webview(window: &WebviewWindow) {
 
 /// Switches WebView2 internal V8/Blink memory target level between LOW (background) and NORMAL.
 pub fn set_memory_target_low(window: &WebviewWindow, low: bool) {
+    if !low {
+        TRIM_GENERATION.fetch_add(1, Ordering::Relaxed);
+    }
     let _ = window.with_webview(move |webview| unsafe {
         let Ok(core) = webview.controller().CoreWebView2() else {
             return;
@@ -139,28 +144,57 @@ pub fn trim_all_app_memory() {
             return;
         }
 
+        let mut processes: Vec<(u32, u32)> = Vec::new();
         let mut entry: PROCESSENTRY32W = zeroed();
         entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
         if Process32FirstW(snapshot, &mut entry) != 0 {
             loop {
-                let pid = entry.th32ProcessID;
-                let parent = entry.th32ParentProcessID;
-                if pid == browser_pid || parent == browser_pid || parent == my_pid {
-                    let handle = OpenProcess(
-                        PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
-                        0,
-                        pid,
-                    );
-                    if !handle.is_null() {
-                        let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
-                        CloseHandle(handle);
-                    }
-                }
+                processes.push((entry.th32ProcessID, entry.th32ParentProcessID));
                 if Process32NextW(snapshot, &mut entry) == 0 {
                     break;
                 }
             }
         }
         CloseHandle(snapshot);
+
+        let mut targets: HashSet<u32> = HashSet::new();
+        targets.insert(browser_pid);
+        targets.insert(my_pid);
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for &(pid, parent) in &processes {
+                if targets.contains(&parent) && targets.insert(pid) {
+                    changed = true;
+                }
+            }
+        }
+        targets.remove(&my_pid);
+
+        for pid in targets {
+            let handle = OpenProcess(
+                PROCESS_SET_QUOTA | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                pid,
+            );
+            if !handle.is_null() {
+                let _ = SetProcessWorkingSetSize(handle, usize::MAX, usize::MAX);
+                CloseHandle(handle);
+            }
+        }
     }
+}
+
+/// Trims working-set RAM immediately and schedules a follow-up trim after WebView2 GC settles.
+pub fn trim_all_app_memory_delayed() {
+    trim_all_app_memory();
+    let trim_gen = TRIM_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(1500));
+        if TRIM_GENERATION.load(Ordering::Relaxed) == trim_gen
+            && !crate::capture::is_capture_active()
+        {
+            trim_all_app_memory();
+        }
+    });
 }

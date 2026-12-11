@@ -189,6 +189,7 @@ pub fn run() {
                     let _ = window.hide();
                     if !capture::is_capture_active() {
                         webview_setup::set_memory_target_low(&window, true);
+                        webview_setup::trim_all_app_memory_delayed();
                     }
                 }
             }
@@ -208,7 +209,7 @@ pub fn run() {
                             webview_setup::set_memory_target_low(&win, false);
                         } else {
                             webview_setup::set_memory_target_low(&win, true);
-                            webview_setup::trim_all_app_memory();
+                            webview_setup::trim_all_app_memory_delayed();
                         }
                     }
                 }
@@ -223,7 +224,7 @@ pub fn run() {
                                 webview_setup::set_memory_target_low(&win, false);
                             } else {
                                 webview_setup::set_memory_target_low(&win, true);
-                                webview_setup::trim_all_app_memory();
+                                webview_setup::trim_all_app_memory_delayed();
                             }
                         }
                     } else if !minimized && prev {

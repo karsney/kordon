@@ -26,6 +26,7 @@ export interface ChatPaneProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
   onOpenExternalUrl: (url: string) => void;
   onError: (message: string) => void;
@@ -81,6 +82,7 @@ export function ChatPane(props: ChatPaneProps) {
         onChangePeerVolume={props.onChangePeerVolume}
         onKickPeer={props.onKickPeer}
         onDisconnectVoice={props.onDisconnectVoice}
+        onSendDirectMessage={props.onSendDirectMessage}
         onOpenSettings={props.onOpenSettings}
         onOpenExternalUrl={props.onOpenExternalUrl}
       />

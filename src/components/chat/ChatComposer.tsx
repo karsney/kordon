@@ -6,6 +6,7 @@ import type { ChannelInfo, ChatAttachment, ChatReplyRef, PeerState, RoomMember }
 import { compressClipboardImage } from "../../lib/imageCompressor";
 import { uploadRoomAttachment } from "../../lib/fileAttachment";
 import { insertEmojiIntoDraft } from "../../lib/emojiText";
+import { isDmChannelId } from "../../lib/dmHelpers";
 import { buildInputContextItems, ChatContextMenu, type ContextMenuItem } from "../ChatContextMenu";
 import { PendingAttachmentBar } from "../ChatAttachmentPreview";
 import { ReplyComposerBar } from "../ChatReplyParts";
@@ -244,7 +245,7 @@ export function ChatComposer({
           }}
           disabled={!connected}
           maxLength={APP_CONFIG.chat.maxMessageLength}
-          placeholder={uploading ? t("chat.composer.uploadingPlaceholder") : compact ? t("chat.composer.compactPlaceholder") : t("chat.composer.channelPlaceholder", { channel: channel.name })}
+          placeholder={uploading ? t("chat.composer.uploadingPlaceholder") : compact ? t("chat.composer.compactPlaceholder") : isDmChannelId(channel.id) ? t("chat.composer.dmPlaceholder", { peer: channel.name }) : t("chat.composer.channelPlaceholder", { channel: channel.name })}
           className="min-w-0 flex-1 bg-transparent text-[14px] text-[#f4f4f6] placeholder-[#828694] outline-none sm:text-[15px]"
         />
         <EmojiPickerPopover

@@ -25,6 +25,7 @@ function getSharedAudioContext(): AudioContext {
 }
 
 function resumeActivePlayback(): void {
+  if (activeNodes.size === 0) return;
   if (sharedAudioCtx?.state === "suspended") {
     void sharedAudioCtx.resume().catch(() => {});
   }
@@ -168,4 +169,12 @@ export function destroyPeerAudioNodes(nodes: PeerAudioNodes): void {
   nodes.sinkPrimerEl.srcObject = null;
   nodes.audioEl.pause();
   nodes.audioEl.srcObject = null;
+  if (
+    activeNodes.size === 0 &&
+    sharedAudioCtx &&
+    sharedAudioCtx.state === "running" &&
+    typeof sharedAudioCtx.suspend === "function"
+  ) {
+    void sharedAudioCtx.suspend().catch(() => {});
+  }
 }

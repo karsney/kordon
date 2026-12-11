@@ -35,6 +35,7 @@ interface ChatMessageTextProps {
   onChangePeerVolume: (peerId: string, pct: number) => void;
   onKickPeer: (peerId: string) => void;
   onDisconnectVoice?: (peerId: string) => void;
+  onSendDirectMessage?: (peerId: string) => void;
   onOpenSettings: () => void;
   onOpenExternalUrl: (url: string) => void;
 }
@@ -52,6 +53,7 @@ export function ChatMessageText({
   onChangePeerVolume,
   onKickPeer,
   onDisconnectVoice,
+  onSendDirectMessage,
   onOpenSettings,
   onOpenExternalUrl,
 }: ChatMessageTextProps) {
@@ -85,6 +87,7 @@ export function ChatMessageText({
         onChangeVolume={offline ? undefined : onChangePeerVolume}
         onKickPeer={offline ? undefined : onKickPeer}
         onDisconnectVoice={offline ? undefined : onDisconnectVoice}
+        onSendDirectMessage={isSelf ? undefined : onSendDirectMessage}
         onEditProfile={onOpenSettings}
       >
         {trigger}
