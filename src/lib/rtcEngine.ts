@@ -63,6 +63,7 @@ export class RtcEngine implements MediaTransport {
   private meterTickCount = 0;
   private voiceGeneration = 0;
   private voiceJoined = false;
+  private micAcquirePromise: Promise<MediaStreamTrack | null> | null = null;
   private signalQueues = new Map<string, Promise<void>>();
   private deviceRecovery = new AudioDeviceRecovery();
   private h264Pub: H264PublishCoordinator;
@@ -174,7 +175,12 @@ export class RtcEngine implements MediaTransport {
     this.voiceJoined = true;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
     if (!this.mic.getStream()) {
-      const track = await this.mic.acquire(this.callbacks.onError);
+      if (!this.micAcquirePromise) {
+        this.micAcquirePromise = this.mic.acquire(this.callbacks.onError).finally(() => {
+          this.micAcquirePromise = null;
+        });
+      }
+      const track = await this.micAcquirePromise;
       if (gen !== this.voiceGeneration) { this.mic.release(); return; }
       const stream = this.mic.getStream();
       if (track && stream) {
@@ -188,7 +194,7 @@ export class RtcEngine implements MediaTransport {
   }
 
   async leaveVoiceChannel(): Promise<void> {
-    this.voiceJoined = false; this.voiceGeneration += 1; this.signalQueues.clear();
+    this.voiceJoined = false; this.voiceGeneration += 1; this.micAcquirePromise = null; this.signalQueues.clear();
     this.deviceRecovery.stop(); this.mic.setOnTrackEnded(null);
     this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();

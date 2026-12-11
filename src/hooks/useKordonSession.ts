@@ -269,8 +269,9 @@ export function useKordonSession() {
           if (selectView) setActiveView({ kind: pending.kind, channelId: msg.channelId });
           if (selectView && pending.kind === "voice" && roomRef.current) {
             const attempt = lastHelloRef.current;
+            signalingRef.current?.send({ type: "join-channel", channelId: msg.channelId });
             await rtcRef.current?.joinVoiceChannel(roomRef.current.peers.filter((p) => p.channelId === msg.channelId));
-            if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId: msg.channelId });
+            if (attempt !== lastHelloRef.current) return;
           }
         }
         break;
@@ -506,9 +507,8 @@ export function useKordonSession() {
       if (ch?.hasPin && !ch?.unlocked) return;
       setActiveView({ kind: "voice", channelId });
       if (you?.channelId === channelId) return;
-      const attempt = lastHelloRef.current;
+      signalingRef.current?.send({ type: "join-channel", channelId });
       await rtcRef.current?.joinVoiceChannel((roomRef.current?.peers ?? room.peers).filter((p) => p.channelId === channelId));
-      if (attempt === lastHelloRef.current) signalingRef.current?.send({ type: "join-channel", channelId });
     },
     unlockChannel: (channelId: string, kind: "text" | "voice", pin: string, options?: { selectView?: boolean }) => {
       setChannelPinErrorState(null);

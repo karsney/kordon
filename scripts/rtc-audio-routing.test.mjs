@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -575,4 +576,25 @@ test("track.onunmute resumes paused playback and polite peer rolls back on offer
   } finally {
     closePeerSession(session);
   }
+});
+
+test("voice channel switch sends join-channel before WebRTC offers and deduplicates mic acquire", () => {
+  const sessionSrc = fs.readFileSync(path.join(rootDir, "src/hooks/useKordonSession.ts"), "utf8");
+  const selectIdx = sessionSrc.indexOf("selectVoiceChannel: async");
+  assert.ok(selectIdx > -1, "selectVoiceChannel must exist");
+  const selectBlock = sessionSrc.slice(selectIdx, selectIdx + 700);
+  const sendIdx = selectBlock.indexOf('type: "join-channel"');
+  const joinRtcIdx = selectBlock.indexOf("joinVoiceChannel(");
+  assert.ok(sendIdx > -1 && joinRtcIdx > -1 && sendIdx < joinRtcIdx, "selectVoiceChannel must send join-channel before joinVoiceChannel");
+
+  const unlockIdx = sessionSrc.indexOf('case "channel-unlocked":');
+  const membersIdx = sessionSrc.indexOf('case "members-updated":', unlockIdx);
+  assert.ok(unlockIdx > -1 && membersIdx > unlockIdx, "channel-unlocked branch must exist");
+  const unlockBlock = sessionSrc.slice(unlockIdx, membersIdx);
+  const unlockSendIdx = unlockBlock.indexOf('type: "join-channel"');
+  const unlockJoinIdx = unlockBlock.indexOf("joinVoiceChannel(");
+  assert.ok(unlockSendIdx > -1 && unlockJoinIdx > -1 && unlockSendIdx < unlockJoinIdx, "channel-unlocked must send join-channel before joinVoiceChannel");
+
+  const rtcSrc = fs.readFileSync(path.join(rootDir, "src/lib/rtcEngine.ts"), "utf8");
+  assert.ok(rtcSrc.includes("micAcquirePromise"), "RtcEngine must deduplicate concurrent mic.acquire calls");
 });
