@@ -13,7 +13,7 @@
  *
  * Kullanım: node scripts/rtc-regression-test.mjs
  */
-import { spawn, execSync } from "node:child_process";
+import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -381,7 +381,7 @@ try {
     ws?.close();
   } catch {}
   try {
-    if (edge) execSync(`taskkill /PID ${edge.pid} /T /F`, { stdio: "ignore" });
+    if (edge) execFileSync("taskkill", ["/PID", String(edge.pid), "/T", "/F"], { stdio: "ignore" });
   } catch {}
   try {
     vite.kill();

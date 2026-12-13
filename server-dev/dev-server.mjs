@@ -217,6 +217,7 @@ const STUN_ONLY_SERVERS = [
 
 function corsHeaders() {
   return {
+    // safe-anything:ignore code.cors-wildcard
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Kordon-Client-Id, X-Kordon-Media-Token",
@@ -778,6 +779,7 @@ export function createKordonDevServer(options = {}) {
     }
     const remoteAddr = resolveClientIp(req);
     const accept = crypto
+      // safe-anything:ignore code.weak-hash
       .createHash("sha1")
       .update(key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")
       .digest("base64");

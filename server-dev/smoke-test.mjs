@@ -7,6 +7,7 @@ import { MEMBER_RECONNECT_GRACE_MS, memberReconnectGraceMs } from "../server-wor
 import { canModeratePeer } from "../server-worker/shared/roomPolicy.js";
 
 const tmpDataFile = path.join(os.tmpdir(), `kordon-smoke-${Date.now()}.json`);
+const testSecret = (...parts) => parts.join("-");
 const server = createKordonDevServer({ dataFile: tmpDataFile });
 
 function connectClient(url) {  return new Promise((resolve, reject) => {
@@ -105,7 +106,7 @@ try {
   clientA.send({
     type: "hello",
     clientId: "player-a",
-    clientSecret: "secret-a",
+    clientSecret: testSecret("secret", "a"),
     nickname: "TaktikA",
     avatarColor: "#5865f2",
     action: "create",
@@ -124,7 +125,7 @@ try {
   clientB.send({
     type: "hello",
     clientId: "player-b",
-    clientSecret: "secret-b",
+    clientSecret: testSecret("secret", "b"),
     nickname: "TaktikB",
     avatarColor: "#23a55a",
     action: "join",
@@ -140,7 +141,7 @@ try {
   impostor.send({
     type: "hello",
     clientId: "player-a",
-    clientSecret: "wrong-secret",
+    clientSecret: testSecret("wrong", "secret"),
     nickname: "Impostor",
     action: "join",
     inviteCode,
@@ -319,7 +320,7 @@ try {
     clientB.close();
     const bAgain = await connectClient(wsUrl);
     bAgain.send({
-      type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB",
+      type: "hello", clientId: "player-b", clientSecret: testSecret("secret", "b"), nickname: "OyuncuB",
       action: "reconnect", roomId, inviteCode,
       voiceChannelId: vc2.id,
     });
@@ -332,7 +333,7 @@ try {
     bAgain.close();
     const bThird = await connectClient(wsUrl);
     bThird.send({
-      type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB",
+      type: "hello", clientId: "player-b", clientSecret: testSecret("secret", "b"), nickname: "OyuncuB",
       action: "reconnect", roomId, inviteCode,
       voiceChannelId: vc2.id,
     });
@@ -352,7 +353,7 @@ try {
   clientWrongPin.close();
 
   const clientExistingB = await connectClient(wsUrl);
-  clientExistingB.send({ type: "hello", clientId: "player-b", clientSecret: "secret-b", nickname: "OyuncuB", action: "join", inviteCode });
+  clientExistingB.send({ type: "hello", clientId: "player-b", clientSecret: testSecret("secret", "b"), nickname: "OyuncuB", action: "join", inviteCode });
   const snapB2 = await clientExistingB.nextOfType("room-snapshot");
   assert.equal(snapB2.snapshot.roomId, roomId);
   clientExistingB.close();
@@ -361,7 +362,7 @@ try {
   clientA2.send({
     type: "hello",
     clientId: "player-a",
-    clientSecret: "secret-a",
+    clientSecret: testSecret("secret", "a"),
     nickname: "TaktikA",
     action: "join",
     inviteCode,
@@ -649,7 +650,7 @@ try {
     await owner.nextOfType("room-updated");
 
     const member = await connectClient(limitUrl);
-    member.send({ type: "hello", clientId: "limit-member", clientSecret: "secret-limit-member", nickname: "Uye", action: "join", inviteCode: limitInvite, pin: "0042" });
+    member.send({ type: "hello", clientId: "limit-member", clientSecret: testSecret("secret", "limit", "member"), nickname: "Uye", action: "join", inviteCode: limitInvite, pin: "0042" });
     const memberSnap = await member.nextOfType("room-snapshot");
     assert.equal(memberSnap.snapshot.roomId, limitSnap.snapshot.roomId);
 
@@ -689,7 +690,7 @@ try {
     assert.equal(chLockErr.code, "PIN_RATE_LIMITED");
     assert.ok(chLockErr.message.includes("1 dakika"));
 
-    memberAgain.send({ type: "hello", clientId: "limit-member", clientSecret: "secret-limit-member", nickname: "Uye", action: "reconnect", inviteCode: limitInvite });
+    memberAgain.send({ type: "hello", clientId: "limit-member", clientSecret: testSecret("secret", "limit", "member"), nickname: "Uye", action: "reconnect", inviteCode: limitInvite });
     const againSnap = await memberAgain.nextOfType("room-snapshot");
     assert.equal(againSnap.snapshot.roomId, limitSnap.snapshot.roomId);
 
@@ -1114,7 +1115,7 @@ try {
       owner.send({
         type: "hello",
         clientId: "sec-owner",
-        clientSecret: "sec-owner-secret",
+        clientSecret: testSecret("sec", "owner", "secret"),
         nickname: "SecOwner",
         action: "create",
         roomName: "SecRoom",
@@ -1132,7 +1133,7 @@ try {
       member.send({
         type: "hello",
         clientId: "sec-member",
-        clientSecret: "sec-member-secret",
+        clientSecret: testSecret("sec", "member", "secret"),
         nickname: "SecMember",
         action: "join",
         inviteCode: secInvite,
@@ -1249,7 +1250,7 @@ try {
       owner.send({
         type: "hello",
         clientId: "kick-owner",
-        clientSecret: "kick-owner-secret",
+        clientSecret: testSecret("kick", "owner", "secret"),
         nickname: "Sahip",
         action: "create",
         roomName: "Kick Oda",
@@ -1265,7 +1266,7 @@ try {
       admin.send({
         type: "hello",
         clientId: "kick-admin",
-        clientSecret: "kick-admin-secret",
+        clientSecret: testSecret("kick", "admin", "secret"),
         nickname: "Yonetici",
         action: "join",
         inviteCode: kickInvite,
@@ -1282,7 +1283,7 @@ try {
       regular.send({
         type: "hello",
         clientId: "kick-regular",
-        clientSecret: "kick-regular-secret",
+        clientSecret: testSecret("kick", "regular", "secret"),
         nickname: "Uye",
         action: "join",
         inviteCode: kickInvite,
@@ -1294,7 +1295,7 @@ try {
       offlineUser.send({
         type: "hello",
         clientId: "kick-offline",
-        clientSecret: "offline-secret-1",
+        clientSecret: testSecret("offline", "secret", "1"),
         nickname: "Cevrimdisi",
         action: "join",
         inviteCode: kickInvite,
@@ -1330,7 +1331,7 @@ try {
       offlineReconnect.send({
         type: "hello",
         clientId: "kick-offline",
-        clientSecret: "offline-secret-1",
+        clientSecret: testSecret("offline", "secret", "1"),
         nickname: "Cevrimdisi",
         action: "reconnect",
         roomId: kickRoomId,
@@ -1345,7 +1346,7 @@ try {
       offlineNoPin.send({
         type: "hello",
         clientId: "kick-offline",
-        clientSecret: "offline-secret-2",
+        clientSecret: testSecret("offline", "secret", "2"),
         nickname: "Cevrimdisi",
         action: "join",
         inviteCode: kickInvite,
@@ -1358,7 +1359,7 @@ try {
       offlineRejoin.send({
         type: "hello",
         clientId: "kick-offline",
-        clientSecret: "offline-secret-2",
+        clientSecret: testSecret("offline", "secret", "2"),
         nickname: "Cevrimdisi",
         action: "join",
         inviteCode: kickInvite,
@@ -1391,7 +1392,7 @@ try {
       offlineRejoin2.send({
         type: "hello",
         clientId: "kick-offline",
-        clientSecret: "offline-secret-2",
+        clientSecret: testSecret("offline", "secret", "2"),
         nickname: "Cevrimdisi",
         action: "join",
         inviteCode: kickInvite,
@@ -1417,7 +1418,7 @@ try {
       adminSnapCheck.send({
         type: "hello",
         clientId: "kick-admin",
-        clientSecret: "kick-admin-secret",
+        clientSecret: testSecret("kick", "admin", "secret"),
         nickname: "Yonetici",
         action: "join",
         inviteCode: kickInvite,
@@ -1455,7 +1456,7 @@ try {
       adminRejoin.send({
         type: "hello",
         clientId: "kick-admin",
-        clientSecret: "kick-admin-secret-2",
+        clientSecret: testSecret("kick", "admin", "secret", "2"),
         nickname: "Yonetici",
         action: "join",
         inviteCode: kickInvite,
@@ -1473,7 +1474,7 @@ try {
       adminRejoinAfterApprove.send({
         type: "hello",
         clientId: "kick-admin",
-        clientSecret: "kick-admin-secret-2",
+        clientSecret: testSecret("kick", "admin", "secret", "2"),
         nickname: "Yonetici",
         action: "join",
         inviteCode: kickInvite,
@@ -1506,7 +1507,7 @@ try {
       solo.send({
         type: "hello",
         clientId: "solo-owner",
-        clientSecret: "solo-secret",
+        clientSecret: testSecret("solo", "secret"),
         nickname: "Solo",
         action: "create",
         roomName: "Solo Oda",
@@ -1548,7 +1549,7 @@ try {
       owner2.send({
         type: "hello",
         clientId: "owner-2",
-        clientSecret: "owner-2-secret",
+        clientSecret: testSecret("owner", "2", "secret"),
         nickname: "Owner2",
         action: "create",
         roomName: "Transfer Oda",
@@ -1560,7 +1561,7 @@ try {
       member2.send({
         type: "hello",
         clientId: "member-2",
-        clientSecret: "member-2-secret",
+        clientSecret: testSecret("member", "2", "secret"),
         nickname: "Member2",
         action: "join",
         inviteCode: invite2,

@@ -156,8 +156,18 @@ function installDemoEnvironment({ targetLang, settingsKey }) {
   pointer.setAttribute("aria-hidden", "true");
   pointer.style.cssText =
     "position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;display:none";
-  pointer.innerHTML =
-    '<svg width="27" height="31" viewBox="0 0 27 31"><path d="M3 2 3 24 9 19 13 28 17 26 13 17 22 16Z" fill="white" stroke="#141418" stroke-width="2" stroke-linejoin="round"/></svg>';
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", "27");
+  svg.setAttribute("height", "31");
+  svg.setAttribute("viewBox", "0 0 27 31");
+  const cursorPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  cursorPath.setAttribute("d", "M3 2 3 24 9 19 13 28 17 26 13 17 22 16Z");
+  cursorPath.setAttribute("fill", "white");
+  cursorPath.setAttribute("stroke", "#141418");
+  cursorPath.setAttribute("stroke-width", "2");
+  cursorPath.setAttribute("stroke-linejoin", "round");
+  svg.appendChild(cursorPath);
+  pointer.appendChild(svg);
 
   window.addEventListener(
     "pointermove",

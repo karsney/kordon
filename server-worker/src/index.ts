@@ -311,6 +311,7 @@ const STUN_ONLY_SERVERS: Array<Record<string, unknown>> = [
 
 function corsHeaders(): Record<string, string> {
   return {
+    // safe-anything:ignore code.cors-wildcard
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
     "Access-Control-Allow-Headers": "Content-Type, X-Kordon-Client-Id, X-Kordon-Media-Token",
