@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { resolveReactiveText, useI18n, type ReactiveText } from "../i18n";
 import type { ChannelInfo, ClientToServerMessage } from "../types/protocol";
 import { subscribeChannelDeleteError } from "../lib/channelDeleteEvents";
@@ -43,11 +44,12 @@ export function useChannelDeleteFlow(
 
   useEffect(() => {
     if (targetId && channels && !channels.some((c) => c.id === targetId)) {
+      if (sendingRef.current) toast.success(t("modals.deleteChannel.deletedToast"));
       setTargetId(null);
       setErrorState(null);
       reset();
     }
-  }, [channels, targetId]);
+  }, [channels, targetId, t]);
 
   const target = targetId ? channels?.find((c) => c.id === targetId) ?? null : null;
 
@@ -76,7 +78,7 @@ export function useChannelDeleteFlow(
         type: "channel-delete",
         channelId: target.id,
         requestId,
-        ...(target.hasPin ? { pin: (pin ?? "").trim() } : {}),
+        ...(pin?.trim() ? { pin: pin.trim() } : {}),
       });
     },
   };

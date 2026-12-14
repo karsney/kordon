@@ -59,8 +59,10 @@ export class RtcEngine implements MediaTransport {
   private peerVolumes: Record<string, number> = {};
   private deafened = false;
   private windowHidden = false;
+  private windowFocused = true;
   private meterTimer: number | null = null;
   private meterTickCount = 0;
+  private lastSpeaking: Record<string, boolean> = {};
   private voiceGeneration = 0;
   private voiceJoined = false;
   private micAcquirePromise: Promise<MediaStreamTrack | null> | null = null;
@@ -109,6 +111,12 @@ export class RtcEngine implements MediaTransport {
     if (hidden) this.stopUiMeterTimer();
     else this.startUiMeterTimerIfNeeded();
     this.syncCapturePause();
+  }
+
+  setWindowFocused(focused: boolean): void {
+    if (this.windowFocused === focused) return;
+    this.windowFocused = focused;
+    if (this.meterTimer !== null) { this.stopUiMeterTimer(); this.startUiMeterTimerIfNeeded(); }
   }
 
   private shouldDecodeLocalPreview(): boolean {
@@ -200,7 +208,7 @@ export class RtcEngine implements MediaTransport {
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
     this.recoveries.clear(); this.resets.clear(); this.mic.release(); this.adaptive.reset(); this.stats.reset();
-    this.callbacks.onSpeakingChange({}); this.callbacks.onVoicePingChange?.(null);
+    this.callbacks.onSpeakingChange({}); this.lastSpeaking = {}; this.callbacks.onVoicePingChange?.(null);
     this.callbacks.onRemoteStreamsChange([]); this.callbacks.onRemoteCameraStreamsChange?.([]);
     this.callbacks.onStreamStats?.({ local: null, remote: {} });
   }
@@ -244,26 +252,27 @@ export class RtcEngine implements MediaTransport {
   }
 
   resetPeer(peerId: string): void {
-    this.activeViewers.delete(peerId);
-    this.recoveries.delete(peerId);
-    this.resets.clear(peerId);
-    this.destroyPeer(peerId);
-    this.emitRemoteStreams();
-    this.emitRemoteCameraStreams();
+    this.activeViewers.delete(peerId); this.recoveries.delete(peerId); this.resets.clear(peerId);
+    this.destroyPeer(peerId); this.emitRemoteStreams(); this.emitRemoteCameraStreams();
   }
 
   private startUiMeterTimerIfNeeded(): void {
     if (this.windowHidden || this.meterTimer !== null) return;
+    const ms = this.windowFocused ? APP_CONFIG.audio.meterPollIntervalMs : Math.max(APP_CONFIG.audio.meterPollIntervalMs * 4, 320);
+    const pingEvery = Math.max(1, Math.round(2000 / ms));
     this.meterTimer = window.setInterval(() => {
       if (this.windowHidden) return;
       const speaking: Record<string, boolean> = { [this.localClientId]: this.mic.isLocalSpeaking() };
       for (const [peerId, session] of this.peers) {
         speaking[peerId] = !this.deafened && Boolean(session.audioNodes && isPeerAudioActive(session.audioNodes));
       }
-      this.callbacks.onSpeakingChange(speaking);
+      const nextKeys = Object.keys(speaking);
+      if (Object.keys(this.lastSpeaking).length !== nextKeys.length || nextKeys.some((k) => this.lastSpeaking[k] !== speaking[k])) {
+        this.lastSpeaking = speaking; this.callbacks.onSpeakingChange(speaking);
+      }
       this.meterTickCount += 1;
-      if (this.meterTickCount % 25 === 0) void this.pollVoicePing();
-    }, APP_CONFIG.audio.meterPollIntervalMs);
+      if (this.meterTickCount % pingEvery === 0) void this.pollVoicePing();
+    }, ms);
   }
 
   private async pollVoicePing(): Promise<void> {

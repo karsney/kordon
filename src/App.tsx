@@ -1,4 +1,5 @@
 import { useMemo, useRef, useState } from "react";
+import { toast } from "sonner";
 import { open as shellOpen } from "@tauri-apps/plugin-shell";
 import { I18nProvider, resolveLocale, translate } from "./i18n";
 import { captureHotkeyBinding } from "./lib/hotkeyCapture";
@@ -466,6 +467,7 @@ export default function App() {
 
       <AppConfirmDialogs
         channelDeleteTarget={channelDelete.target}
+        channelDeleteIsOwner={Boolean(session.you?.isOwner)}
         channelDeleteError={channelDelete.error}
         channelDeleteSubmitting={channelDelete.submitting}
         onCancelDeleteChannel={channelDelete.cancel}
@@ -475,18 +477,22 @@ export default function App() {
         onConfirmLeave={(roomId) => {
           setLeaveConfirmTarget(null);
           session.leaveServer(roomId);
+          toast.success(translate(locale, "modals.leaveServer.leftToast"));
         }}
         kickTarget={session.room ? kickConfirmTarget : null}
         onCloseKick={() => setKickConfirmTarget(null)}
         onConfirmKick={(targetPeerId) => {
+          const kickedName = kickConfirmTarget?.nickname;
           setKickConfirmTarget(null);
           session.sendSignalMessage({ type: "kick-peer", targetPeerId });
+          if (kickedName) toast.success(translate(locale, "modals.kickMember.kickedToast", { nickname: kickedName }));
         }}
         deleteMessageId={session.room ? deleteMessageConfirmId : null}
         onCloseDeleteMessage={() => setDeleteMessageConfirmId(null)}
         onConfirmDeleteMessage={(messageId) => {
           setDeleteMessageConfirmId(null);
           session.sendSignalMessage({ type: "chat-delete", messageId });
+          toast.success(translate(locale, "modals.deleteMessage.deletedToast"));
         }}
         channelPinTarget={channelPin.request?.channel ?? null}
         channelPinError={channelPin.request ? session.channelPinError : null}

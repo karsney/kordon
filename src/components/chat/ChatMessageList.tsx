@@ -108,7 +108,11 @@ export function ChatMessageList({
     x: number; y: number; items: ContextMenuItem[]; reactMessageId?: string;
   } | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
+  const isNearBottomRef = useRef(true);
+  const prevChannelIdRef = useRef(channel.id);
   const channelMessages = messages.filter((m) => m.channelId === channel.id);
+  const latestMessage = channelMessages[channelMessages.length - 1] ?? null;
+  const latestMessageId = latestMessage?.id ?? "";
   const contextReactionId = connected && contextMenu?.reactMessageId &&
     channelMessages.some((message) => message.id === contextMenu.reactMessageId)
     ? contextMenu.reactMessageId
@@ -128,8 +132,24 @@ export function ChatMessageList({
   }, [channel.id]);
 
   useEffect(() => {
-    if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight;
-  }, [channelMessages.length, channel.id]);
+    const channelChanged = prevChannelIdRef.current !== channel.id;
+    prevChannelIdRef.current = channel.id;
+    const isOwnLatest = Boolean(latestMessage && you && latestMessage.clientId === you.clientId);
+    if (!channelChanged && !isOwnLatest && !isNearBottomRef.current) return;
+    isNearBottomRef.current = true;
+    const raf = window.requestAnimationFrame(() => {
+      const el = listRef.current;
+      if (el) el.scrollTop = el.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [latestMessageId, channel.id]);
+
+  const handleListScroll = () => {
+    const el = listRef.current;
+    if (!el) return;
+    isNearBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+  };
 
   const formatTime = (ts: number) =>
     new Date(ts).toLocaleTimeString(dateLocale, { hour: "2-digit", minute: "2-digit" });
@@ -138,6 +158,7 @@ export function ChatMessageList({
     <>
       <div
         ref={listRef}
+        onScroll={handleListScroll}
         className={compact
           ? "min-h-0 flex-1 space-y-3 overflow-y-auto px-3.5 py-3 select-text"
           : "flex-1 overflow-y-auto px-4 py-4 select-text"}

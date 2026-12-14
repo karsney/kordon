@@ -99,6 +99,8 @@ export const modals: TranslationDict["modals"] = {
     offline: "Çevrimdışı",
     removeAdmin: "Yöneticiliği al",
     makeAdmin: "Yönetici yap",
+    adminGranted: "{nickname} artık yönetici.",
+    adminRemoved: "{nickname} yöneticilikten alındı.",
     transferOwnership: "Sahipliği Devret",
     transferConfirmTitle: "Sunucu Sahipliğini Devret",
     transferConfirmDescription:
@@ -184,6 +186,7 @@ export const modals: TranslationDict["modals"] = {
     pinHint:
       "Bu kanal PIN ile korunuyor. Silmek için mevcut PIN'i doğrula.",
     deleting: "Siliniyor...",
+    deletedToast: "Kanal silindi.",
   },
   leaveServer: {
     title: "Sunucudan Ayrıl",
@@ -191,17 +194,20 @@ export const modals: TranslationDict["modals"] = {
     lastMemberWarning:
       "Bu sunucudaki son üyesiniz. Ayrıldığınızda sunucu ve davet bağlantısı kalıcı olarak silinir.",
     confirm: "Sunucudan Ayrıl",
+    leftToast: "Sunucudan ayrıldın.",
   },
   kickMember: {
     title: "Üyeyi Sunucudan At",
     description:
       "{nickname} sunucudan çıkarılacak. Yeniden katılmak istediğinde sahip veya yönetici onayı gerekecek.",
     confirm: "Sunucudan At",
+    kickedToast: "{nickname} sunucudan atıldı.",
   },
   deleteMessage: {
     title: "Mesajı Sil",
     description: "Bu mesajı silmek istediğinden emin misin? Bu işlem geri alınamaz.",
     confirm: "Sil",
+    deletedToast: "Mesaj silindi.",
   },
   rejoin: {
     requestsLabel: "Katılma İstekleri",

@@ -69,6 +69,10 @@ export function useTauriEvents({
       rtcEngine.setWindowHidden(hidden);
     }).then((fn) => unlisteners.push(fn));
 
+    void listen<{ focused: boolean }>("kordon://focus", (ev) => {
+      rtcEngine.setWindowFocused?.(ev.payload.focused);
+    }).then((fn) => unlisteners.push(fn));
+
     return () => {
       for (const fn of unlisteners) fn();
     };
@@ -80,7 +84,15 @@ export function useTauriEvents({
       onVisibilityChange(hidden);
       rtcEngine.setWindowHidden(hidden);
     };
+    const onFocus = () => rtcEngine.setWindowFocused?.(true);
+    const onBlur = () => rtcEngine.setWindowFocused?.(false);
     document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      document.removeEventListener("visibilitychange", onVis);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+    };
   }, [rtcEngine, onVisibilityChange]);
 }

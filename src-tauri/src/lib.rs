@@ -79,6 +79,11 @@ struct VisibilityPayload {
     visible: bool,
 }
 
+#[derive(Clone, Serialize)]
+struct FocusPayload {
+    focused: bool,
+}
+
 #[tauri::command]
 fn set_hotkeys(bindings: HotkeyBindings, state: State<'_, SharedHotkeys>) {
     if let Ok(mut guard) = state.lock() {
@@ -233,6 +238,15 @@ pub fn run() {
                             webview_setup::set_memory_target_low(&win, false);
                         }
                         let _ = window.emit("kordon://visibility", VisibilityPayload { visible: true });
+                    }
+                }
+                WindowEvent::Focused(focused) => {
+                    let _ = window.emit("kordon://focus", FocusPayload { focused: *focused });
+                    #[cfg(target_os = "windows")]
+                    if *focused {
+                        webview_setup::cancel_delayed_memory_trim();
+                    } else if !capture::is_capture_active() {
+                        webview_setup::schedule_unfocused_memory_trim();
                     }
                 }
                 _ => {}

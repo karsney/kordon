@@ -16,6 +16,7 @@ export interface MediaTransport {
   setPeerVolumes(volumes: Record<string, number>): void;
   setPeerVolume(peerId: string, volumePct: number): void;
   setWindowHidden(hidden: boolean): void;
+  setWindowFocused?(focused: boolean): void;
   updateSettings(next: AppSettings): Promise<void>;
   setVoiceFlags(muted: boolean, deafened: boolean): void;
   setPttPressed(pressed: boolean): void;

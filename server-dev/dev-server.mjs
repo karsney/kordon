@@ -1429,7 +1429,7 @@ export function createKordonDevServer(options = {}) {
             sendDeleteError("CHANNEL_DELETE_LAST_CHANNEL", "Her türden en az bir kanal kalmalı.");
             return;
           }
-          if (target.pin) {
+          if (target.pin && callerRole !== "owner") {
             const pinInput = String(msg.pin ?? "");
             if (!pinInput.trim()) {
               sendDeleteError("CHANNEL_DELETE_PIN_REQUIRED", "Kanal PIN'i gerekli.");

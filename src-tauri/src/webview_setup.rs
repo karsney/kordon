@@ -198,3 +198,21 @@ pub fn trim_all_app_memory_delayed() {
         }
     });
 }
+
+/// Cancels any pending background memory trim when the user focuses or restores Kordon.
+pub fn cancel_delayed_memory_trim() {
+    TRIM_GENERATION.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Gently trims working-set RAM after the window stays unfocused (e.g. behind a game) without suspending streams.
+pub fn schedule_unfocused_memory_trim() {
+    let trim_gen = TRIM_GENERATION.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(5000));
+        if TRIM_GENERATION.load(Ordering::Relaxed) == trim_gen
+            && !crate::capture::is_capture_active()
+        {
+            trim_all_app_memory();
+        }
+    });
+}

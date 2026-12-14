@@ -5,6 +5,7 @@ import { ConfirmDialog } from "./ConfirmDialog";
 
 interface DeleteChannelDialogProps {
   channel: ChannelInfo | null;
+  isOwner?: boolean;
   error?: string | null;
   submitting?: boolean;
   onCancel: () => void;
@@ -13,10 +14,12 @@ interface DeleteChannelDialogProps {
 
 /**
  * Shared confirmation for both text and voice channel deletion. Locked channels
- * additionally require their existing PIN; cancel is the focused safe default.
+ * require their existing PIN for admins while the server owner can delete directly;
+ * cancel is the focused safe default.
  */
 export function DeleteChannelDialog({
   channel,
+  isOwner = false,
   error,
   submitting = false,
   onCancel,
@@ -24,7 +27,7 @@ export function DeleteChannelDialog({
 }: DeleteChannelDialogProps) {
   const { t } = useI18n();
   const [pin, setPin] = useState("");
-  const hasPin = Boolean(channel?.hasPin);
+  const requiresPin = Boolean(channel?.hasPin && !isOwner);
   const kindLabel =
     channel?.kind === "voice"
       ? t("modals.deleteChannel.voiceKind")
@@ -52,18 +55,18 @@ export function DeleteChannelDialog({
         </>
       }
       confirmLabel={submitting ? t("modals.deleteChannel.deleting") : t("modals.deleteChannel.title")}
-      confirmDisabled={submitting || (hasPin && !pin.trim())}
+      confirmDisabled={submitting || (requiresPin && !pin.trim())}
       cancelDisabled={submitting}
       onClose={() => {
         if (!submitting) onCancel();
       }}
       onConfirm={() => {
         if (!channel || submitting) return;
-        if (hasPin && !pin.trim()) return;
-        onConfirm(hasPin ? pin.trim() : undefined);
+        if (requiresPin && !pin.trim()) return;
+        onConfirm(requiresPin ? pin.trim() : undefined);
       }}
     >
-      {hasPin && (
+      {requiresPin && (
         <div className="space-y-1.5">
           <label htmlFor="delete-channel-pin" className="block text-xs font-semibold text-[#b2b5be]">
             {t("modals.deleteChannel.currentPinLabel")}

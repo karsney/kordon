@@ -570,24 +570,24 @@ try {
     const ownerOnlyDenied = await member.nextOfType("error");
     assert.equal(ownerOnlyDenied.code, "CHANNEL_DELETE_DENIED");
 
-    owner.send({ type: "channel-delete", channelId: "txt-sil", requestId: "del-req-1" });
-    const pinRequired = await owner.nextOfType("error");
+    member.send({ type: "channel-delete", channelId: "txt-sil", requestId: "del-req-1" });
+    const pinRequired = await member.nextOfType("error");
     assert.equal(pinRequired.code, "CHANNEL_DELETE_PIN_REQUIRED");
     assert.equal(pinRequired.channelId, "txt-sil");
     assert.equal(pinRequired.requestId, "del-req-1");
-    owner.send({ type: "channel-delete", channelId: "txt-sil", pin: "0000", requestId: "del-req-2" });
-    const badDeletePin = await owner.nextOfType("error");
+    member.send({ type: "channel-delete", channelId: "txt-sil", pin: "0000", requestId: "del-req-2" });
+    const badDeletePin = await member.nextOfType("error");
     assert.equal(badDeletePin.code, "CHANNEL_DELETE_PIN_INVALID");
     assert.equal(badDeletePin.channelId, "txt-sil");
     assert.equal(badDeletePin.requestId, "del-req-2");
     assert.ok(badDeletePin.message.includes("Kalan deneme"));
-    owner.send({ type: "channel-delete", channelId: "txt-sil", pin: "77" });
+    member.send({ type: "channel-delete", channelId: "txt-sil", pin: "77" });
     await waitChannels(owner, (chs) => !chs.some((c) => c.id === "txt-sil"));
 
-    owner.send({ type: "channel-delete", channelId: "vc-sil" });
-    const voicePinRequired = await owner.nextOfType("error");
+    member.send({ type: "channel-delete", channelId: "vc-sil" });
+    const voicePinRequired = await member.nextOfType("error");
     assert.equal(voicePinRequired.code, "CHANNEL_DELETE_PIN_REQUIRED");
-    owner.send({ type: "channel-delete", channelId: "vc-sil", pin: "9" });
+    owner.send({ type: "channel-delete", channelId: "vc-sil" });
     await waitChannels(owner, (chs) => !chs.some((c) => c.id === "vc-sil"));
 
     member.send({ type: "join-channel", channelId: "vc-genel" });
@@ -603,12 +603,12 @@ try {
     const limitChannel = await waitChannels(owner, (chs) => chs.some((c) => c.name === "Limit-Sil"));
     const limitDeleteId = limitChannel.channels.find((c) => c.name === "Limit-Sil").id;
     for (let i = 1; i <= 4; i += 1) {
-      owner.send({ type: "channel-delete", channelId: limitDeleteId, pin: "0000" });
-      const err = await owner.nextOfType("error");
+      member.send({ type: "channel-delete", channelId: limitDeleteId, pin: "0000" });
+      const err = await member.nextOfType("error");
       assert.equal(err.code, "CHANNEL_DELETE_PIN_INVALID");
     }
-    owner.send({ type: "channel-delete", channelId: limitDeleteId, pin: "0000" });
-    const deleteLocked = await owner.nextOfType("error");
+    member.send({ type: "channel-delete", channelId: limitDeleteId, pin: "0000" });
+    const deleteLocked = await member.nextOfType("error");
     assert.equal(deleteLocked.code, "CHANNEL_DELETE_RATE_LIMITED");
     assert.ok(deleteLocked.message.includes("1 dakika"));
 
@@ -617,7 +617,7 @@ try {
     owner.send({ type: "channel-delete", channelId: limitDeleteId });
     await waitChannels(owner, (chs) => !chs.some((c) => c.id === limitDeleteId));
 
-    owner.send({ type: "channel-delete", channelId: "txt-kilit", pin: "1234" });
+    owner.send({ type: "channel-delete", channelId: "txt-kilit" });
     await waitChannels(owner, (chs) => !chs.some((c) => c.id === "txt-kilit"));
     owner.send({ type: "channel-delete", channelId: "txt-genel" });
     const afterGenel = await waitChannels(owner, (chs) => !chs.some((c) => c.id === "txt-genel"));

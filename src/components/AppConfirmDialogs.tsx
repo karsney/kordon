@@ -12,6 +12,7 @@ export interface KickConfirmTarget {
 
 interface AppConfirmDialogsProps {
   channelDeleteTarget: ChannelInfo | null;
+  channelDeleteIsOwner?: boolean;
   channelDeleteError: string | null;
   channelDeleteSubmitting: boolean;
   onCancelDeleteChannel: () => void;
@@ -41,6 +42,7 @@ interface AppConfirmDialogsProps {
  */
 export function AppConfirmDialogs({
   channelDeleteTarget,
+  channelDeleteIsOwner = false,
   channelDeleteError,
   channelDeleteSubmitting,
   onCancelDeleteChannel,
@@ -70,6 +72,7 @@ export function AppConfirmDialogs({
     <>
       <DeleteChannelDialog
         channel={channelDeleteTarget}
+        isOwner={channelDeleteIsOwner}
         error={channelDeleteError}
         submitting={channelDeleteSubmitting}
         onCancel={onCancelDeleteChannel}

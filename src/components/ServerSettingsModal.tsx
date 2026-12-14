@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Copy, ImagePlus, KeyRound, RefreshCw } from "lucide-react";
+import { Copy, ImagePlus, RefreshCw, Shield } from "lucide-react";
 import { APP_CONFIG } from "../config/appConfig";
 import { formatShareableInvite } from "../lib/inviteCode";
 import { NEW_PIN_LENGTH, isValidNewPin } from "../lib/pin";
@@ -164,7 +164,7 @@ export function ServerSettingsModal({
               className="space-y-2.5 rounded-xl border border-[#282934] bg-[#121217] p-3.5"
             >
               <div className="flex items-center gap-2 text-sm font-semibold text-[#f4f4f6]">
-                <KeyRound className="h-4 w-4 text-kordon-red" />
+                <Shield className="h-4 w-4 text-[#9ea2b0]" />
                 <span>
                   {t("modals.serverSettings.pinTitle")}{" "}
                   <span className="text-xs font-normal text-[#828694]">
@@ -199,7 +199,7 @@ export function ServerSettingsModal({
                   <button
                     type="button"
                     onClick={() => setConfirmRemovePinOpen(true)}
-                    className="h-9 shrink-0 rounded-md bg-[#23242e] px-3 text-xs font-medium text-kordon-red hover:bg-kordon-red/15"
+                    className="h-9 shrink-0 rounded-md border border-[#32343f] bg-[#1a1b22] px-3 text-xs font-medium text-[#d4d6de] transition-colors hover:border-[#4b4e5e] hover:bg-[#23242e] hover:text-white"
                   >
                     {t("modals.serverSettings.removePin")}
                   </button>
@@ -264,12 +264,16 @@ export function ServerSettingsModal({
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => onSetMemberRole(m.clientId, m.role === "admin" ? "member" : "admin")}
-                      className={`shrink-0 rounded-md px-2.5 py-1 text-xs font-semibold transition-colors ${
-                        m.role === "admin"
-                          ? "bg-kordon-red/20 text-[#f4f4f6] hover:bg-kordon-red/35"
-                          : "bg-[#23242e] text-[#b2b5be] hover:bg-[#2f313e] hover:text-white"
-                      }`}
+                      onClick={() => {
+                        const nextRole = m.role === "admin" ? "member" : "admin";
+                        onSetMemberRole(m.clientId, nextRole);
+                        toast.success(
+                          t(nextRole === "admin" ? "modals.serverSettings.adminGranted" : "modals.serverSettings.adminRemoved", {
+                            nickname: m.nickname,
+                          })
+                        );
+                      }}
+                      className="inline-flex h-7 w-[118px] shrink-0 items-center justify-center rounded-md border border-[#32343f] bg-[#1a1b22] px-2.5 text-xs font-medium text-[#d4d6de] transition-colors hover:border-[#4b4e5e] hover:bg-[#262834] hover:text-white"
                     >
                       {m.role === "admin"
                         ? t("modals.serverSettings.removeAdmin")
@@ -278,7 +282,7 @@ export function ServerSettingsModal({
                     <button
                       type="button"
                       onClick={() => setTransferTarget({ clientId: m.clientId, nickname: m.nickname })}
-                      className="shrink-0 rounded-md border border-[#32343f] bg-[#1a1b22] px-2.5 py-1 text-xs font-medium text-[#b2b5be] transition-colors hover:border-kordon-red/60 hover:text-white"
+                      className="inline-flex h-7 w-[138px] shrink-0 items-center justify-center rounded-md border border-[#32343f] bg-[#1a1b22] px-2.5 text-xs font-medium text-[#d4d6de] transition-colors hover:border-[#4b4e5e] hover:bg-[#262834] hover:text-white"
                     >
                       {t("modals.serverSettings.transferOwnership")}
                     </button>

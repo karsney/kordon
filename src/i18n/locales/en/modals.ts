@@ -74,7 +74,7 @@ export const modals = {
     pinEnabled: "enabled",
     pinDisabled: "disabled",
     pinHint: "Required when someone joins for the first time.",
-    pinPlaceholder: "4-digit PIN",
+    pinPlaceholder: "4 digit PIN",
     pinAriaLabel: "New server PIN",
     savePin: "Save PIN",
     pinRemoved: "Server PIN removed.",
@@ -97,6 +97,8 @@ export const modals = {
     offline: "Offline",
     removeAdmin: "Remove Admin",
     makeAdmin: "Make Admin",
+    adminGranted: "{nickname} is now an admin.",
+    adminRemoved: "{nickname} is no longer an admin.",
     transferOwnership: "Transfer Ownership",
     transferConfirmTitle: "Transfer Server Ownership",
     transferConfirmDescription:
@@ -118,9 +120,9 @@ export const modals = {
     pinEnabled: "enabled",
     keepPin: "Keep PIN",
     removePin: "Remove PIN",
-    pinPlaceholder: "4-digit PIN, optional",
-    pinChangePlaceholder: "New 4-digit PIN",
-    pinInvalid: "Enter a 4-digit PIN.",
+    pinPlaceholder: "4 digit PIN, optional",
+    pinChangePlaceholder: "New 4 digit PIN",
+    pinInvalid: "Enter a 4 digit PIN.",
     pinCreateHint: "Leave blank for an unlocked channel.",
     pinKeepHint: "Leave blank to keep the current PIN.",
   },
@@ -178,8 +180,9 @@ export const modals = {
     description: "Delete {kind} {channel}? This cannot be undone.",
     currentPinLabel: "Current channel PIN",
     pinPlaceholder: "Enter PIN",
-    pinHint: "This channel is PIN-protected. Enter the current PIN to delete it.",
+    pinHint: "This channel is PIN protected. Enter the current PIN to delete it.",
     deleting: "Deleting...",
+    deletedToast: "Channel deleted.",
   },
   leaveServer: {
     title: "Leave Server",
@@ -187,17 +190,20 @@ export const modals = {
     lastMemberWarning:
       "You are the last member in this server. Leaving will permanently delete the server and its invite link.",
     confirm: "Leave Server",
+    leftToast: "Left the server.",
   },
   kickMember: {
     title: "Kick Member",
     description:
       "{nickname} will be removed from the server and will need owner or admin approval to rejoin.",
     confirm: "Kick",
+    kickedToast: "{nickname} was kicked from the server.",
   },
   deleteMessage: {
     title: "Delete Message",
     description: "Are you sure you want to delete this message? This cannot be undone.",
     confirm: "Delete",
+    deletedToast: "Message deleted.",
   },
   rejoin: {
     requestsLabel: "Join Requests",
