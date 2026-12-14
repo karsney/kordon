@@ -57,6 +57,10 @@ export const chat = {
   reactions: {
     countTitleOne: "{count} reaction",
     countTitleOther: "{count} reactions",
+    you: "You",
+    clickToRemove: "Click to remove",
+    addReaction: "Add {emoji} reaction",
+    unknownMember: "Member",
   },
   emoji: {
     addAria: "Add Emoji",

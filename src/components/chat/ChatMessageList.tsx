@@ -386,7 +386,7 @@ export function ChatMessageList({
                       )
                     )}
                     <MessageAttachments messageId={m.id} imageDataUrl={m.imageDataUrl} attachment={m.attachment} onZoomImage={setLightboxImage} />
-                    <ChatReactionsBar reactions={m.reactions} myClientId={you?.clientId} peers={peers} onToggleReaction={(em) => onReactMessage(m.id, em)} />
+                    <ChatReactionsBar reactions={m.reactions} myClientId={you?.clientId} peers={peers} members={members} onToggleReaction={(em) => onReactMessage(m.id, em)} />
                   </div>
                 </div>
               );

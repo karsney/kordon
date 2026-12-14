@@ -59,6 +59,10 @@ export const chat: TranslationDict["chat"] = {
   reactions: {
     countTitleOne: "{count} tepki",
     countTitleOther: "{count} tepki",
+    you: "Siz",
+    clickToRemove: "Kaldırmak için tıklayın",
+    addReaction: "{emoji} tepkisi ekle",
+    unknownMember: "Üye",
   },
   emoji: {
     addAria: "Emoji Ekle",
