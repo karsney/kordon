@@ -180,7 +180,7 @@ export function ChatMessageList({
             </div>
           )
         ) : (
-          <div className={compact ? "flex flex-col gap-3" : "flex flex-col gap-3"}>
+          <div className="flex flex-col">
             {channelMessages.map((m, idx) => {
               const prev = channelMessages[idx - 1];
               const grouped =
@@ -223,7 +223,7 @@ export function ChatMessageList({
                     mentionsMe
                       ? "border-l-2 border-[#f0b232] bg-[#f0b232]/10"
                       : "hover:bg-[#232428]/60"
-                  } ${grouped && !m.replyTo ? "mt-[-8px]" : "mt-1"}`}
+                  } ${idx === 0 ? "" : grouped && !m.replyTo ? "mt-0.5" : "mt-3"}`}
                 >
                   {editingId !== m.id && (
                     <div
@@ -272,7 +272,7 @@ export function ChatMessageList({
                     </div>
                   )}
                   {grouped && !m.replyTo ? (
-                    <div className={`${compact ? "w-8" : "w-10"} shrink-0 text-right text-[10px] leading-6 text-[#80848e] opacity-0 hover:opacity-100`}>
+                    <div className={`${compact ? "w-8" : "w-10"} shrink-0 select-none overflow-hidden whitespace-nowrap pt-0.5 text-right text-[9.5px] leading-5 tabular-nums text-[#80848e] opacity-0 group-hover:opacity-100`}>
                       {formatTime(m.createdAt)}
                     </div>
                   ) : (
