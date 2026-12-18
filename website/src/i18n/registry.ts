@@ -46,3 +46,10 @@ export function getLocalePath(locale: SupportedLocale): string {
   const prefix = LOCALE_META[locale].pathPrefix;
   return prefix === '' ? '/' : `${prefix}/`;
 }
+
+export function getLocalePagePath(locale: SupportedLocale, slug = ''): string {
+  const cleaned = slug.replace(/^\/+|\/+$/g, '');
+  if (!cleaned) return getLocalePath(locale);
+  const prefix = LOCALE_META[locale].pathPrefix;
+  return `${prefix}/${cleaned}/`;
+}

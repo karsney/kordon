@@ -1,0 +1,103 @@
+---
+import BaseLayout from '@/layouts/BaseLayout.astro';
+import { fetchLatestRelease } from '@/config/site';
+import { getLocalePagePath, getLocalePath, getTranslations, type SupportedLocale } from '@/i18n/registry';
+import { getSubpageTranslations } from '@/i18n/subpages';
+
+interface Props {
+  locale: SupportedLocale;
+}
+
+const { locale } = Astro.props;
+const t = getTranslations(locale);
+const copy = getSubpageTranslations(locale).setup;
+const releaseInfo = await fetchLatestRelease();
+const homeUrl = getLocalePath(locale);
+const changelogUrl = getLocalePagePath(locale, 'changelog');
+---
+
+<BaseLayout
+  locale={locale}
+  t={t}
+  releaseInfo={releaseInfo}
+  pageSlug="setup"
+  pageTitle={copy.seoTitle}
+  pageDescription={copy.seoDescription}
+>
+  <section class="border-b border-kordon-border bg-kordon-bg py-16 sm:py-20">
+    <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <div class="inline-flex items-center rounded-full border border-kordon-border bg-kordon-surface px-3 py-1 text-xs font-semibold text-kordon-muted">
+        {copy.badge}
+      </div>
+      <h1 class="mt-5 text-3xl font-bold tracking-tight text-white sm:text-4xl">
+        {copy.title}
+      </h1>
+      <p class="mt-4 max-w-2xl text-base leading-relaxed text-kordon-muted">
+        {copy.subtitle}
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a
+          href={releaseInfo.downloadUrl}
+          class="inline-flex h-11 items-center justify-center rounded-lg bg-kordon-crimson px-5 text-sm font-semibold text-white transition-colors hover:bg-kordon-crimson-hover"
+        >
+          {copy.downloadCta}{releaseInfo.version ? ` v${releaseInfo.version}` : ''}
+        </a>
+        <a
+          href={changelogUrl}
+          class="inline-flex h-11 items-center justify-center rounded-lg border border-kordon-border bg-kordon-surface px-5 text-sm font-semibold text-white transition-colors hover:border-[#32323d] hover:bg-kordon-surface-alt"
+        >
+          {copy.changelogCta}
+        </a>
+      </div>
+    </div>
+  </section>
+
+  <section class="border-b border-kordon-border bg-[#0c0c10] py-16">
+    <div class="mx-auto max-w-4xl space-y-5 px-4 sm:px-6 lg:px-8">
+      {copy.steps.map((step) => (
+        <article class="rounded-2xl border border-kordon-border bg-kordon-surface p-6 sm:p-7">
+          <div class="flex items-start gap-4">
+            <span class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-kordon-crimson/40 bg-kordon-crimson/10 text-sm font-bold text-white">
+              {step.stepNumber}
+            </span>
+            <div class="min-w-0 flex-1">
+              <h2 class="text-lg font-semibold text-white">{step.title}</h2>
+              <p class="mt-2 text-sm leading-relaxed text-kordon-muted">
+                {step.description}
+              </p>
+              <p class="mt-3 rounded-lg border border-kordon-border/80 bg-[#121218] px-3.5 py-2.5 text-xs leading-relaxed text-[#c5c7d0]">
+                {step.tip}
+              </p>
+            </div>
+          </div>
+        </article>
+      ))}
+    </div>
+  </section>
+
+  <section class="py-16">
+    <div class="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8">
+      <h2 class="text-2xl font-bold tracking-tight text-white">
+        {copy.notesTitle}
+      </h2>
+      <div class="mt-6 grid gap-4 sm:grid-cols-2">
+        {copy.notes.map((note) => (
+          <article class="rounded-xl border border-kordon-border bg-kordon-surface p-5">
+            <h3 class="text-sm font-semibold text-white">{note.title}</h3>
+            <p class="mt-2 text-sm leading-relaxed text-kordon-muted">
+              {note.description}
+            </p>
+          </article>
+        ))}
+      </div>
+      <div class="mt-10">
+        <a
+          href={homeUrl}
+          class="text-sm font-semibold text-kordon-muted transition-colors hover:text-white"
+        >
+          {copy.backHomeCta}
+        </a>
+      </div>
+    </div>
+  </section>
+</BaseLayout>

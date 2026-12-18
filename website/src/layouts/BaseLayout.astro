@@ -12,15 +12,25 @@ interface Props {
   locale: SupportedLocale;
   t: SiteTranslations;
   releaseInfo: ReleaseInfo;
+  pageSlug?: string;
+  pageTitle?: string;
+  pageDescription?: string;
 }
 
-const { locale, t, releaseInfo } = Astro.props;
+const { locale, t, releaseInfo, pageSlug = '', pageTitle, pageDescription } = Astro.props;
 ---
 
 <!doctype html>
 <html lang={locale}>
   <head>
-    <SEOHead locale={locale} t={t} releaseInfo={releaseInfo} />
+    <SEOHead
+      locale={locale}
+      t={t}
+      releaseInfo={releaseInfo}
+      pageSlug={pageSlug}
+      pageTitle={pageTitle}
+      pageDescription={pageDescription}
+    />
   </head>
   <body class="bg-kordon-bg text-kordon-text antialiased selection:bg-red-600/30 selection:text-white">
     <a
@@ -35,11 +45,12 @@ const { locale, t, releaseInfo } = Astro.props;
         locale={locale}
         nav={t.nav}
         downloadUrl={releaseInfo.downloadUrl}
+        pageSlug={pageSlug}
       />
       <main id="main-content" class="flex-1">
         <slot />
       </main>
-      <Footer locale={locale} t={t} />
+      <Footer locale={locale} t={t} pageSlug={pageSlug} />
       <SupportDialog client:load support={t.support} />
     </div>
   </body>

@@ -106,6 +106,8 @@ export interface SiteTranslations {
     licenseNote: string;
     analyticsNote: string;
     linksTitle: string;
+    setupGuideLink: string;
+    changelogLink: string;
     releasesLink: string;
     githubLink: string;
     securityLink: string;

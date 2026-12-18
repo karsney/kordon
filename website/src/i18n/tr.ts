@@ -206,6 +206,8 @@ export const tr: SiteTranslations = {
     analyticsNote:
       'Bu web sitesinde anonim ziyaret ölçümü bulunur. Kordon masaüstü uygulamasında takip yoktur.',
     linksTitle: 'Bağlantılar',
+    setupGuideLink: 'Kurulum Rehberi',
+    changelogLink: 'Sürüm Notları',
     releasesLink: 'Sürümler',
     githubLink: 'GitHub',
     securityLink: 'Güvenlik',

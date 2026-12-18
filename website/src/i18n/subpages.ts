@@ -1,0 +1,380 @@
+import type { SupportedLocale } from './registry';
+
+export interface SetupStepDetail {
+  stepNumber: string;
+  title: string;
+  description: string;
+  tip: string;
+}
+
+export interface SetupNote {
+  title: string;
+  description: string;
+}
+
+export interface ChangelogRelease {
+  version: string;
+  date: string;
+  summary: string;
+  highlights: string[];
+}
+
+export interface SubpageTranslations {
+  setup: {
+    seoTitle: string;
+    seoDescription: string;
+    badge: string;
+    title: string;
+    subtitle: string;
+    steps: SetupStepDetail[];
+    notesTitle: string;
+    notes: SetupNote[];
+    downloadCta: string;
+    changelogCta: string;
+    backHomeCta: string;
+  };
+  changelog: {
+    seoTitle: string;
+    seoDescription: string;
+    badge: string;
+    title: string;
+    subtitle: string;
+    latestLabel: string;
+    downloadCta: string;
+    githubReleasesCta: string;
+    setupGuideCta: string;
+    releases: ChangelogRelease[];
+  };
+}
+
+const EN_SUBPAGES: SubpageTranslations = {
+  setup: {
+    seoTitle: 'Setup Guide | Kordon',
+    seoDescription:
+      'Step by step guide to installing Kordon on Windows, launching a free Cloudflare Workers server inside the app, and inviting friends.',
+    badge: 'Setup Guide',
+    title: 'Get your private server running in two minutes',
+    subtitle:
+      'No terminal, no GitHub fork, and no monthly hosting bill. Only the server host completes step 2; friends install Kordon and click your invite link.',
+    steps: [
+      {
+        stepNumber: '1',
+        title: 'Install Kordon on Windows',
+        description:
+          'Download the latest Windows installer and run it on Windows 10 or Windows 11 64 bit. Kordon installs cleanly and updates automatically when new versions ship.',
+        tip: 'Every friend who wants to join installs the same desktop app. No account registration is required.',
+      },
+      {
+        stepNumber: '2',
+        title: 'Deploy a free Cloudflare Workers server',
+        description:
+          'Open Create Server inside Kordon, select Automatic Setup, and paste a Cloudflare API token created with the Edit Cloudflare Workers template. Click deploy and wait a few seconds for the health check to succeed.',
+        tip: 'Your API token stays in memory during deployment and is never written to disk.',
+      },
+      {
+        stepNumber: '3',
+        title: 'Share a single invite link',
+        description:
+          'Choose a server name, add an optional 4 digit room PIN, and copy the generated invite link. When friends click the link, Kordon connects straight to your server.',
+        tip: 'Friends joining with an invite link do not need a Cloudflare account or token.',
+      },
+      {
+        stepNumber: '4',
+        title: 'Configure roles, channels, and stream quality',
+        description:
+          'Create public, admin only, or owner only voice and text channels. Add optional channel PINs and adjust screen share presets up to 1440p at 60 FPS with HDR tone mapping.',
+        tip: 'Server owners can manage roles, transfer ownership, and delete PIN protected channels without entering the channel PIN.',
+      },
+    ],
+    notesTitle: 'Network, privacy, and performance details',
+    notes: [
+      {
+        title: 'Peer to peer media path',
+        description:
+          'Voice, camera, and screen streams flow directly between friends over WebRTC whenever possible, keeping ping low and avoiding central media server costs.',
+      },
+      {
+        title: 'Data stays on the host account',
+        description:
+          'Room metadata, text messages, and file attachments reside inside the server host Cloudflare Workers account. The desktop client contains zero telemetry.',
+      },
+      {
+        title: 'Built for gaming PCs',
+        description:
+          'Hardware accelerated capture uses Windows Graphics Capture and GPU encoding while background throttling lowers idle CPU and memory usage during games.',
+      },
+      {
+        title: 'Clean automatic updates',
+        description:
+          'New releases are cryptographically verified inside the desktop app with built in SHA256 checksums available on every GitHub Release.',
+      },
+    ],
+    downloadCta: 'Download for Windows',
+    changelogCta: 'View Changelog',
+    backHomeCta: 'Back to Home',
+  },
+  changelog: {
+    seoTitle: 'Changelog | Kordon',
+    seoDescription:
+      'Release history and user facing highlights for Kordon desktop voice chat, camera, direct messages, and 2K 60 FPS screen sharing.',
+    badge: 'Changelog',
+    title: 'Release history',
+    subtitle:
+      'Every Kordon update ships through signed GitHub Releases and updates automatically inside the desktop app.',
+    latestLabel: 'Latest',
+    downloadCta: 'Download latest for Windows',
+    githubReleasesCta: 'All GitHub Releases',
+    setupGuideCta: 'Setup Guide',
+    releases: [
+      {
+        version: '1.5.4',
+        date: '2026-12-14',
+        summary: 'Interactive message reaction details popover.',
+        highlights: [
+          'Clicking a message reaction opens a tabbed popover showing who reacted, including offline members.',
+          'Click your own row inside the popover to remove your reaction or add a missing reaction with one click.',
+          'Hovering over a reaction pill continues to display a quick tooltip of member names.',
+        ],
+      },
+      {
+        version: '1.5.3',
+        date: '2026-12-14',
+        summary: 'Chat message spacing fix.',
+        highlights: [
+          'Fixed excessive vertical gaps between consecutive grouped messages when 12 hour timestamps wrapped across two lines.',
+        ],
+      },
+      {
+        version: '1.5.2',
+        date: '2026-12-14',
+        summary: 'Background gaming efficiency and moderation refinements.',
+        highlights: [
+          'Reduced background CPU and memory activity when playing games without interrupting active voice or screen streams.',
+          'Fixed automatic scrolling to the newest message at the 150 message channel history limit.',
+          'Server owners can delete PIN protected channels without typing the channel PIN, with toast confirmations across key actions.',
+        ],
+      },
+      {
+        version: '1.5.1',
+        date: '2026-12-11',
+        summary: 'Voice channel switching reliability fix.',
+        highlights: [
+          'Fixed one way or missing audio when switching directly between voice channels by sending channel membership before peer negotiation.',
+          'Deduplicated concurrent microphone initialization requests.',
+        ],
+      },
+      {
+        version: '1.5.0',
+        date: '2026-12-11',
+        summary: 'Direct messages, stream zoom, and wireless headset recovery.',
+        highlights: [
+          'Added private two participant direct messages inside each server with Cloudflare free tier safeguards.',
+          'Added cursor centered 1x to 4x screen share zoom and pan controls.',
+          'Added automatic microphone and audio recovery after wireless headset disconnects.',
+        ],
+      },
+      {
+        version: '1.4.0',
+        date: '2026-12-06',
+        summary: 'Live camera sharing and hybrid laptop GPU fixes.',
+        highlights: [
+          'Added peer to peer live camera sharing with optional capture card stereo audio and mirror toggle.',
+          'Fixed black screen issues on hybrid laptop GPUs by improving H.264 stream initialization and fallback handling.',
+          'Updated Windows setup installer icons and live release detection on the website.',
+        ],
+      },
+      {
+        version: '1.3.1',
+        date: '2026-12-02',
+        summary: 'GPU accelerated HDR to SDR tone mapping.',
+        highlights: [
+          'Added hardware accelerated D3D11 ACES tone mapping so HDR monitors share accurate colors for SDR viewers.',
+        ],
+      },
+      {
+        version: '1.1.0',
+        date: '2026-12-02',
+        summary: 'One click in app Cloudflare server deployment.',
+        highlights: [
+          'Introduced built in automatic server setup requiring only a Cloudflare API token without GitHub forks or terminal commands.',
+        ],
+      },
+      {
+        version: '1.0.0',
+        date: '2026-12-01',
+        summary: 'First public open source release.',
+        highlights: [
+          'Published Kordon under the MIT license with peer to peer voice, 1440p 60 FPS screen sharing, invite links, and built in auto updates.',
+        ],
+      },
+    ],
+  },
+};
+
+const TR_SUBPAGES: SubpageTranslations = {
+  setup: {
+    seoTitle: 'Kurulum Rehberi | Kordon',
+    seoDescription:
+      'Kordon uygulamasını Windows bilgisayara kurma, uygulama içinden ücretsiz Cloudflare Workers sunucusu açma ve arkadaşlarını davet etme rehberi.',
+    badge: 'Kurulum Rehberi',
+    title: 'Kişisel sunucunu iki dakikada ayağa kaldır',
+    subtitle:
+      'Terminal yok, teknik bilgi şartı yok ve aylık sunucu ücreti yok. İkinci adımı yalnızca sunucuyu açan kişi yapar; arkadaşların uygulamayı kurup davet bağlantısına tıklar.',
+    steps: [
+      {
+        stepNumber: '1',
+        title: 'Kordon uygulamasını Windows için kur',
+        description:
+          'Güncel Windows kurulum dosyasını indirip Windows 10 veya Windows 11 64 bit sisteminde çalıştır. Yeni sürümler çıktığında uygulama kendini otomatik olarak günceller.',
+        tip: 'Katılmak isteyen her arkadaşın aynı masaüstü uygulamasını kurması yeterli. Hesap açma zorunluluğu yok.',
+      },
+      {
+        stepNumber: '2',
+        title: 'Ücretsiz Cloudflare Workers sunucusunu kur',
+        description:
+          'Kordon içinde Sunucu Oluştur ekranından Otomatik Kurulum sekmesini aç, Edit Cloudflare Workers şablonuyla aldığın API anahtarını yapıştır ve dağıt düğmesine bas.',
+        tip: 'API anahtarın yalnızca kurulum sırasında bellekte tutulur, diske asla kaydedilmez.',
+      },
+      {
+        stepNumber: '3',
+        title: 'Tek davet bağlantısını paylaş',
+        description:
+          'Sunucuna bir isim ver, istersen 4 haneli oda PIN kodu ekle ve davet bağlantısını kopyala. Arkadaşların bağlantıya tıkladığında doğrudan sunucuna bağlanır.',
+        tip: 'Davet bağlantısıyla katılan arkadaşlarının Cloudflare hesabı veya anahtarı açması gerekmez.',
+      },
+      {
+        stepNumber: '4',
+        title: 'Rolleri, kanalları ve yayın kalitesini ayarla',
+        description:
+          'Herkese açık, yalnızca yöneticilerin görebileceği veya sadece sahibin görebileceği ses ve metin kanalları oluştur. HDR ton eşleme desteğiyle 1440p 60 FPS ekran paylaş.',
+        tip: 'Sunucu sahibi olarak rolleri yönetebilir, sahipliği devredebilir ve PIN korumalı kanalları şifre girmeden silebilirsin.',
+      },
+    ],
+    notesTitle: 'Ağ, gizlilik ve performans ayrıntıları',
+    notes: [
+      {
+        title: 'Doğrudan eşler arası bağlantı',
+        description:
+          'Ses, kamera ve ekran paylaşımı mümkün olduğunda katılımcılar arasında doğrudan WebRTC ile akar; gecikme düşük kalır ve ek sunucu maliyeti oluşmaz.',
+      },
+      {
+        title: 'Veriler sunucu sahibinin hesabında kalır',
+        description:
+          'Oda bilgileri, yazılı mesajlar ve dosya ekleri sunucuyu kuran kişinin Cloudflare Workers hesabında tutulur. Masaüstü uygulamasında takip kodu yoktur.',
+      },
+      {
+        title: 'Oyun bilgisayarları için optimize',
+        description:
+          'Donanım hızlandırmalı yakalama ve arka planda sakin çalışma modu sayesinde oyun oynarken işlemci ve bellek tüketimi düşük kalır.',
+      },
+      {
+        title: 'Doğrulanmış otomatik güncellemeler',
+        description:
+          'Her yeni sürüm uygulama içinde kriptografik imza kontrolünden geçer ve GitHub Sürümler sayfasında SHA256 doğrulama özetleriyle paylaşılır.',
+      },
+    ],
+    downloadCta: 'Windows için indir',
+    changelogCta: 'Sürüm Notlarını Gör',
+    backHomeCta: 'Ana Sayfaya Dön',
+  },
+  changelog: {
+    seoTitle: 'Sürüm Notları | Kordon',
+    seoDescription:
+      'Kordon masaüstü uygulamasının sesli sohbet, kamera, özel mesaj ve 2K 60 FPS ekran paylaşımı sürüm geçmişi.',
+    badge: 'Sürüm Notları',
+    title: 'Sürüm geçmişi',
+    subtitle:
+      'Her Kordon güncellemesi imzalı GitHub Releases üzerinden yayınlanır ve uygulama içinden otomatik olarak indirilir.',
+    latestLabel: 'Güncel',
+    downloadCta: 'Güncel Windows sürümünü indir',
+    githubReleasesCta: 'Tüm GitHub Sürümleri',
+    setupGuideCta: 'Kurulum Rehberi',
+    releases: [
+      {
+        version: '1.5.4',
+        date: '2026-12-14',
+        summary: 'Etkileşimli mesaj tepkisi detay penceresi.',
+        highlights: [
+          'Bir mesaj tepkisine tıklandığında çevrimdışı üyeler dahil kimlerin tepki verdiğini sekmeli olarak gösteren pencere eklendi.',
+          'Kendi satırına tıklayarak tepkini kaldırabilir veya henüz atmadığın tepkiyi alttaki düğmeyle tek tıkla ekleyebilirsin.',
+          'Fareyle tepkinin üstünde beklendiğinde hızlı isim listesi gösterimi korundu.',
+        ],
+      },
+      {
+        version: '1.5.3',
+        date: '2026-12-14',
+        summary: 'Ardışık sohbet mesajı boşluk düzeltmesi.',
+        highlights: [
+          'Aynı kişiden art arda gelen mesajlarda 12 saat etiketinin iki satıra taşmasından kaynaklanan dikey boşluk giderildi.',
+        ],
+      },
+      {
+        version: '1.5.2',
+        date: '2026-12-14',
+        summary: 'Oyun arka plan performansı ve yönetim iyileştirmeleri.',
+        highlights: [
+          'Oyun oynarken ses ve yayınları kesmeden arka plan işlemci ve bellek kullanımı düşürüldü.',
+          '150 mesaj sınırında otomatik en alta kaydırma sorunu düzeltildi.',
+          'Sunucu sahibinin PIN korumalı kanalları şifre girmeden silebilmesi ve işlem onay bildirimleri eklendi.',
+        ],
+      },
+      {
+        version: '1.5.1',
+        date: '2026-12-11',
+        summary: 'Ses kanalı geçiş kararlılığı düzeltmesi.',
+        highlights: [
+          'Ses kanalları arasında doğrudan geçiş yaparken yaşanan tek yönlü veya eksik ses sorunu giderildi.',
+          'Eş zamanlı mikrofon başlatma istekleri tekilleştirildi.',
+        ],
+      },
+      {
+        version: '1.5.0',
+        date: '2026-12-11',
+        summary: 'Özel mesajlar, yayın yakınlaştırma ve kulaklık ses toparlama.',
+        highlights: [
+          'Sunucu içinde iki katılımcı arasında izole özel mesajlaşma ve ücretsiz plan sınır korumaları eklendi.',
+          'Ekran paylaşımında imleç merkezli 1x ile 4x arası yakınlaştırma ve kaydırma desteği geldi.',
+          'Kablosuz kulaklık bağlantısı kopup geri geldiğinde otomatik mikrofon ve ses toparlama eklendi.',
+        ],
+      },
+      {
+        version: '1.4.0',
+        date: '2026-12-06',
+        summary: 'Canlı kamera paylaşımı ve hibrit dizüstü GPU düzeltmeleri.',
+        highlights: [
+          'Ayna kapatma seçeneği ve isteğe bağlı yakalama kartı stereo sesiyle canlı kamera paylaşımı eklendi.',
+          'Hibrit ekran kartlı dizüstü bilgisayarlarda yaşanan siyah ekran sorunu giderildi.',
+          'Windows kurulum simgesi ve web sitesinde canlı sürüm algılama güncellendi.',
+        ],
+      },
+      {
+        version: '1.3.1',
+        date: '2026-12-02',
+        summary: 'Ekran kartı hızlandırmalı HDR ton eşleme.',
+        highlights: [
+          'HDR monitörlerden yapılan yayınların SDR ekranlarda doğru renklerle görünmesi için D3D11 ACES ton eşleme eklendi.',
+        ],
+      },
+      {
+        version: '1.1.0',
+        date: '2026-12-02',
+        summary: 'Uygulama içinden tek tıkla Cloudflare sunucu kurulumu.',
+        highlights: [
+          'Terminal veya GitHub kopyalama olmadan yalnızca Cloudflare API anahtarıyla otomatik sunucu kurulumu eklendi.',
+        ],
+      },
+      {
+        version: '1.0.0',
+        date: '2026-12-01',
+        summary: 'İlk herkese açık kaynak sürümü.',
+        highlights: [
+          'Kordon; eşler arası sesli sohbet, 1440p 60 FPS ekran paylaşımı, davet bağlantıları ve otomatik güncellemeyle MIT lisansı altında yayınlandı.',
+        ],
+      },
+    ],
+  },
+};
+
+export function getSubpageTranslations(locale: SupportedLocale): SubpageTranslations {
+  return locale === 'tr' ? TR_SUBPAGES : EN_SUBPAGES;
+}

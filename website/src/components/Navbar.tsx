@@ -5,6 +5,7 @@ import { getActiveSupportChannels } from '@/config/support';
 import {
   LOCALE_META,
   SUPPORTED_LOCALES,
+  getLocalePagePath,
   getLocalePath,
   type SupportedLocale,
 } from '@/i18n/registry';
@@ -14,9 +15,10 @@ interface NavbarProps {
   locale: SupportedLocale;
   nav: SiteTranslations['nav'];
   downloadUrl: string;
+  pageSlug?: string;
 }
 
-export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
+export default function Navbar({ locale, nav, downloadUrl, pageSlug = '' }: NavbarProps) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [liveDownloadUrl, setLiveDownloadUrl] = useState(downloadUrl);
   const hasSupportChannels = getActiveSupportChannels().length > 0;
@@ -38,11 +40,12 @@ export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
     window.dispatchEvent(new CustomEvent('kordon:open-support'));
   };
 
+  const homePrefix = pageSlug ? getLocalePath(locale) : '';
   const navLinks = [
-    { href: '#features', label: nav.features },
-    { href: '#showcase', label: nav.showcase },
-    { href: '#self-host', label: nav.selfHost },
-    { href: '#faq', label: nav.faq },
+    { href: `${homePrefix}#features`, label: nav.features },
+    { href: `${homePrefix}#showcase`, label: nav.showcase },
+    { href: `${homePrefix}#self-host`, label: nav.selfHost },
+    { href: `${homePrefix}#faq`, label: nav.faq },
   ];
 
   return (
@@ -88,7 +91,7 @@ export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
               return (
                 <a
                   key={code}
-                  href={getLocalePath(code)}
+                  href={getLocalePagePath(code, pageSlug)}
                   className={`inline-flex h-7 w-9 items-center justify-center rounded-md text-xs font-semibold transition-colors ${
                     active ? 'bg-[#22222a] text-white' : 'text-kordon-muted hover:text-white'
                   }`}
@@ -166,7 +169,7 @@ export default function Navbar({ locale, nav, downloadUrl }: NavbarProps) {
                   return (
                     <a
                       key={code}
-                      href={getLocalePath(code)}
+                      href={getLocalePagePath(code, pageSlug)}
                       className={`inline-flex h-7 w-9 items-center justify-center rounded-md text-xs font-semibold ${
                         active ? 'bg-[#22222a] text-white' : 'text-kordon-muted'
                       }`}

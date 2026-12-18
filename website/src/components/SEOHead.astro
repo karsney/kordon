@@ -3,7 +3,7 @@ import { SITE_CONFIG, type ReleaseInfo } from '@/config/site';
 import {
   LOCALE_META,
   SUPPORTED_LOCALES,
-  getLocalePath,
+  getLocalePagePath,
   type SupportedLocale,
 } from '@/i18n/registry';
 import type { SiteTranslations } from '@/i18n/types';
@@ -12,13 +12,19 @@ interface Props {
   locale: SupportedLocale;
   t: SiteTranslations;
   releaseInfo: ReleaseInfo;
+  pageSlug?: string;
+  pageTitle?: string;
+  pageDescription?: string;
 }
 
-const { locale, t, releaseInfo } = Astro.props;
+const { locale, t, releaseInfo, pageSlug = '', pageTitle, pageDescription } = Astro.props;
 const currentMeta = LOCALE_META[locale];
-const canonicalUrl = new URL(getLocalePath(locale), SITE_CONFIG.siteUrl).toString();
+const resolvedTitle = pageTitle ?? t.seo.title;
+const resolvedDescription = pageDescription ?? t.seo.description;
+const canonicalUrl = new URL(getLocalePagePath(locale, pageSlug), SITE_CONFIG.siteUrl).toString();
 const ogImageUrl = new URL(t.media.ogImage, SITE_CONFIG.siteUrl).toString();
 const alternateLocales = SUPPORTED_LOCALES.filter((code) => code !== locale);
+const includeFaqSchema = !pageSlug;
 
 const softwareSchema = {
   '@context': 'https://schema.org',
@@ -56,8 +62,8 @@ const faqSchema = {
 
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>{t.seo.title}</title>
-<meta name="description" content={t.seo.description} />
+<title>{resolvedTitle}</title>
+<meta name="description" content={resolvedDescription} />
 <meta name="keywords" content={t.seo.keywords} />
 <meta name="robots" content="index, follow, max-image-preview:large" />
 <meta name="theme-color" content="#101014" />
@@ -69,19 +75,19 @@ const faqSchema = {
   <link
     rel="alternate"
     hreflang={LOCALE_META[code].hreflang}
-    href={new URL(getLocalePath(code), SITE_CONFIG.siteUrl).toString()}
+    href={new URL(getLocalePagePath(code, pageSlug), SITE_CONFIG.siteUrl).toString()}
   />
 ))}
 <link
   rel="alternate"
   hreflang="x-default"
-  href={new URL(getLocalePath('en'), SITE_CONFIG.siteUrl).toString()}
+  href={new URL(getLocalePagePath('en', pageSlug), SITE_CONFIG.siteUrl).toString()}
 />
 
 <meta property="og:type" content="website" />
 <meta property="og:site_name" content={SITE_CONFIG.brandName} />
-<meta property="og:title" content={t.seo.title} />
-<meta property="og:description" content={t.seo.description} />
+<meta property="og:title" content={resolvedTitle} />
+<meta property="og:description" content={resolvedDescription} />
 <meta property="og:url" content={canonicalUrl} />
 <meta property="og:image" content={ogImageUrl} />
 <meta property="og:locale" content={currentMeta.ogLocale} />
@@ -90,9 +96,11 @@ const faqSchema = {
 ))}
 
 <meta name="twitter:card" content="summary_large_image" />
-<meta name="twitter:title" content={t.seo.title} />
-<meta name="twitter:description" content={t.seo.description} />
+<meta name="twitter:title" content={resolvedTitle} />
+<meta name="twitter:description" content={resolvedDescription} />
 <meta name="twitter:image" content={ogImageUrl} />
 
 <script type="application/ld+json" set:html={JSON.stringify(softwareSchema)} />
-<script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
+{includeFaqSchema && (
+  <script type="application/ld+json" set:html={JSON.stringify(faqSchema)} />
+)}

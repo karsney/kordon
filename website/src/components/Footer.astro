@@ -4,6 +4,7 @@ import { getActiveSupportChannels } from '@/config/support';
 import {
   LOCALE_META,
   SUPPORTED_LOCALES,
+  getLocalePagePath,
   getLocalePath,
   type SupportedLocale,
 } from '@/i18n/registry';
@@ -12,9 +13,10 @@ import type { SiteTranslations } from '@/i18n/types';
 interface Props {
   locale: SupportedLocale;
   t: SiteTranslations;
+  pageSlug?: string;
 }
 
-const { locale, t } = Astro.props;
+const { locale, t, pageSlug = '' } = Astro.props;
 const hasSupportChannels = getActiveSupportChannels().length > 0;
 ---
 
@@ -45,6 +47,22 @@ const hasSupportChannels = getActiveSupportChannels().length > 0;
           {t.footer.linksTitle}
         </h3>
         <ul class="mt-4 space-y-2.5 text-sm text-kordon-muted">
+          <li>
+            <a
+              href={getLocalePagePath(locale, 'setup')}
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.setupGuideLink}
+            </a>
+          </li>
+          <li>
+            <a
+              href={getLocalePagePath(locale, 'changelog')}
+              class="transition-colors hover:text-white"
+            >
+              {t.footer.changelogLink}
+            </a>
+          </li>
           <li>
             <a
               href={SITE_CONFIG.githubUrl}
@@ -108,7 +126,7 @@ const hasSupportChannels = getActiveSupportChannels().length > 0;
             const active = code === locale;
             return (
               <a
-                href={getLocalePath(code)}
+                href={getLocalePagePath(code, pageSlug)}
                 class={`rounded-lg border px-3 py-1.5 text-xs font-semibold transition-colors ${
                   active
                     ? 'border-[#32323d] bg-[#22222a] text-white'

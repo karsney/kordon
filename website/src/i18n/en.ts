@@ -206,6 +206,8 @@ export const en: SiteTranslations = {
     analyticsNote:
       'This website uses anonymous visit analytics. The Kordon desktop app includes no tracking.',
     linksTitle: 'Links',
+    setupGuideLink: 'Setup Guide',
+    changelogLink: 'Changelog',
     releasesLink: 'Releases',
     githubLink: 'GitHub',
     securityLink: 'Security',

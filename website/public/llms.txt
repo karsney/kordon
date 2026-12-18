@@ -27,6 +27,10 @@ Kordon is a fast, low-overhead Windows desktop voice chat and hardware-accelerat
 
 ## Key guides
 
+- Setup Guide (EN): https://kordon.karzni.com/setup/
+- Setup Guide (TR): https://kordon.karzni.com/tr/setup/
+- Changelog (EN): https://kordon.karzni.com/changelog/
+- Changelog (TR): https://kordon.karzni.com/tr/changelog/
 - English README: https://github.com/karsney/kordon/blob/main/README.md
 - Turkish README: https://github.com/karsney/kordon/blob/main/README.tr.md
 - Setup & troubleshooting guide: https://github.com/karsney/kordon/blob/main/docs/ai-kurulum.md
