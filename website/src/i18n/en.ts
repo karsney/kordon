@@ -40,14 +40,14 @@ export const en: SiteTranslations = {
         icon: 'cpu',
         title: 'Low memory footprint and fast launch',
         description:
-          'Built directly for Windows so the app opens quickly and keeps background memory usage low during gaming.',
+          'Built directly for Windows so the app opens quickly and keeps background memory usage low while you work or play.',
       },
       {
         id: 'screen-share',
         icon: 'monitor',
         title: 'Screen sharing and live camera',
         description:
-          'Stream gameplay cleanly with hardware encoding and stereo audio, or share your camera directly inside voice cards.',
+          'Share your screen or any window cleanly with hardware encoding and stereo audio, or turn on your camera directly inside voice cards.',
       },
       {
         id: 'direct-access',

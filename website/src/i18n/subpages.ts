@@ -99,9 +99,9 @@ const EN_SUBPAGES: SubpageTranslations = {
           'Room metadata, text messages, and file attachments reside inside the server host Cloudflare Workers account. The desktop client contains zero telemetry.',
       },
       {
-        title: 'Built for gaming PCs',
+        title: 'Low background footprint',
         description:
-          'Hardware accelerated capture uses Windows Graphics Capture and GPU encoding while background throttling lowers idle CPU and memory usage during games.',
+          'Hardware accelerated capture uses Windows Graphics Capture and GPU encoding while background throttling lowers idle CPU and memory usage during heavy tasks or games.',
       },
       {
         title: 'Clean automatic updates',
@@ -263,9 +263,9 @@ const TR_SUBPAGES: SubpageTranslations = {
           'Oda bilgileri, yazılı mesajlar ve dosya ekleri sunucuyu kuran kişinin Cloudflare Workers hesabında tutulur. Masaüstü uygulamasında takip kodu yoktur.',
       },
       {
-        title: 'Oyun bilgisayarları için optimize',
+        title: 'Düşük arka plan tüketimi',
         description:
-          'Donanım hızlandırmalı yakalama ve arka planda sakin çalışma modu sayesinde oyun oynarken işlemci ve bellek tüketimi düşük kalır.',
+          'Donanım hızlandırmalı yakalama ve arka planda sakin çalışma modu sayesinde yoğun işler veya oyunlar sırasında işlemci ve bellek tüketimi düşük kalır.',
       },
       {
         title: 'Doğrulanmış otomatik güncellemeler',

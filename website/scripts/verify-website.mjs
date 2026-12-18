@@ -125,7 +125,7 @@ function checkBuiltOutput() {
     'tr/index.html missing localized Turkish <title>'
   );
   assert(
-    trHtml.includes('Arkadaşlarınla konuş, oyununu paylaş.'),
+    trHtml.includes('Arkadaşlarınla konuş, ekranını paylaş.'),
     'tr/index.html missing pre-rendered Turkish heading'
   );
 

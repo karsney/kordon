@@ -24,7 +24,7 @@ export const tr: SiteTranslations = {
   },
   hero: {
     versionPrefix: 'v',
-    title: 'Arkadaşlarınla konuş, oyununu paylaş.',
+    title: 'Arkadaşlarınla konuş, ekranını paylaş.',
     subtitle:
       'Kordon, Windows için hızlı açılan ve düşük kaynak tüketen sesli sohbet uygulaması. Gruptan bir kişi sunucuyu uygulama içinden kurar; diğerleri uygulamayı indirip davet bağlantısıyla katılır.',
     downloadCta: 'Windows için indir',
@@ -40,14 +40,14 @@ export const tr: SiteTranslations = {
         icon: 'cpu',
         title: 'Düşük bellek tüketimi ve hızlı açılış',
         description:
-          'Windows için doğrudan tasarlandığı için hızlı açılır ve oyun sırasında bellekte az yer kaplar.',
+          'Windows için doğrudan tasarlandığı için hızlı açılır ve arka planda bellekte az yer kaplar.',
       },
       {
         id: 'screen-share',
         icon: 'monitor',
         title: 'Ekran paylaşımı ve canlı kamera',
         description:
-          'Oyunları donanım kodlamasıyla ve yayın sesiyle düşük gecikmede paylaş, istersen kamera görüntünü doğrudan ses odasına aç.',
+          'Ekranını ve uygulamalarını donanım kodlamasıyla, yayın sesiyle birlikte düşük gecikmede paylaş; istersen kamera görüntünü doğrudan ses odasına aç.',
       },
       {
         id: 'direct-access',
