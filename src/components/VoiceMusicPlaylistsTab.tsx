@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
+import { toast } from "sonner";
 import {
+  ArrowUpToLine,
   Check,
-  ChevronDown,
   ChevronRight,
   Copy,
   ListMusic,
@@ -14,14 +15,14 @@ import {
 import { useI18n } from "../i18n";
 import type { SavedMusicPlaylist } from "../types/protocol";
 import type { PlaylistFormError, VoiceMusicController } from "../hooks/useVoiceMusic";
-import type { PlaylistTrackMeta } from "../lib/youtubeEmbed";
+import { getYouTubeThumbnailUrl, type PlaylistTrackMeta } from "../lib/youtubeEmbed";
 
 interface VoiceMusicPlaylistsTabProps {
   controller: VoiceMusicController;
   onSwitchToQueue: () => void;
 }
 
-/** Server-saved playlists tab inside the Shared Music drawer. */
+/** Universal server-saved playlists and audio links tab inside the Shared Music drawer. */
 export function VoiceMusicPlaylistsTab({
   controller,
   onSwitchToQueue,
@@ -63,16 +64,18 @@ export function VoiceMusicPlaylistsTab({
   };
 
   const handleToggleExpand = async (pl: SavedMusicPlaylist) => {
+    const listId = pl.listId;
+    if (!listId) return;
     if (expandedId === pl.id) {
       setExpandedId(null);
       return;
     }
     setExpandedId(pl.id);
-    if (tracksByList[pl.listId]) return;
+    if (tracksByList[listId]) return;
     setLoadingId(pl.id);
     try {
-      const items = await controller.fetchPlaylistTracks(pl.listId);
-      setTracksByList((prev) => ({ ...prev, [pl.listId]: items }));
+      const items = await controller.fetchPlaylistTracks(listId);
+      setTracksByList((prev) => ({ ...prev, [listId]: items }));
     } finally {
       setLoadingId((prev) => (prev === pl.id ? null : prev));
     }
@@ -82,6 +85,7 @@ export function VoiceMusicPlaylistsTab({
     try {
       await navigator.clipboard.writeText(pl.url);
       setCopiedId(pl.id);
+      toast.success(t("voice.music.toastLinkCopied"));
       window.setTimeout(() => setCopiedId((prev) => (prev === pl.id ? null : prev)), 1600);
     } catch {
       // ignore clipboard errors
@@ -154,35 +158,46 @@ export function VoiceMusicPlaylistsTab({
       ) : (
         <div className="mt-3 space-y-2">
           {playlists.map((pl) => {
-            const isExpanded = expandedId === pl.id;
+            const expandable = Boolean(pl.listId);
+            const isExpanded = expandable && expandedId === pl.id;
             const isLoading = loadingId === pl.id;
-            const tracks = tracksByList[pl.listId] ?? [];
+            const tracks = pl.listId ? tracksByList[pl.listId] ?? [] : [];
             const canDelete = controller.canDeletePlaylist(pl);
 
             return (
               <div key={pl.id} className="rounded-lg border border-[#242632] bg-[#191a21]">
-                <div className="flex items-center gap-2 p-2.5">
+                {expandable ? (
                   <button
                     type="button"
                     onClick={() => void handleToggleExpand(pl)}
                     aria-label={t("voice.music.expandPlaylistAria")}
-                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
+                    aria-expanded={isExpanded}
+                    className="flex w-full items-center justify-between gap-2 p-2.5 text-left transition-colors hover:bg-[#1f212a]"
                   >
-                    {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-[#f2f3f5]" title={pl.name}>
+                        {pl.name}
+                      </div>
+                      <div className="truncate text-[11px] text-[#7f8494]">
+                        {t("voice.music.addedBy", { name: pl.addedBy })}
+                      </div>
+                    </div>
+                    <ChevronRight
+                      className={`h-4 w-4 shrink-0 text-[#8f95a6] transition-transform duration-150 ${
+                        isExpanded ? "rotate-90" : ""
+                      }`}
+                    />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleToggleExpand(pl)}
-                    className="min-w-0 flex-1 text-left"
-                  >
+                ) : (
+                  <div className="p-2.5">
                     <div className="truncate text-xs font-semibold text-[#f2f3f5]" title={pl.name}>
                       {pl.name}
                     </div>
                     <div className="truncate text-[11px] text-[#7f8494]">
                       {t("voice.music.addedBy", { name: pl.addedBy })}
                     </div>
-                  </button>
-                </div>
+                  </div>
+                )}
 
                 <div className="flex items-center gap-1 border-t border-[#242632] px-2 py-1.5">
                   <button
@@ -226,7 +241,7 @@ export function VoiceMusicPlaylistsTab({
                 </div>
 
                 {isExpanded && (
-                  <div className="max-h-56 space-y-1 overflow-y-auto border-t border-[#242632] p-2">
+                  <div className="max-h-60 space-y-1 overflow-y-auto border-t border-[#242632] p-2">
                     {isLoading ? (
                       <div className="flex items-center justify-center gap-2 py-3 text-[11px] text-[#8f95a6]">
                         <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -240,28 +255,57 @@ export function VoiceMusicPlaylistsTab({
                       tracks.map((track) => (
                         <div
                           key={track.videoId}
-                          className="flex items-center gap-1.5 rounded px-1.5 py-1 hover:bg-[#232530]"
+                          className="flex items-center gap-2 rounded-md p-1 hover:bg-[#232530]"
                         >
-                          <button
-                            type="button"
-                            onClick={() => {
-                              controller.enqueueTrackNow(track);
-                              onSwitchToQueue();
-                            }}
-                            className="min-w-0 flex-1 truncate text-left text-[11px] text-[#d6d9e2] hover:text-white"
-                            title={track.title}
-                          >
-                            {track.title}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => controller.enqueueTrackNext(track)}
-                            aria-label={t("voice.music.playNextAria")}
-                            title={t("voice.music.playNextAria")}
-                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] hover:bg-[#2f3240] hover:text-white"
-                          >
-                            <ListPlus className="h-3 w-3" />
-                          </button>
+                          <img
+                            src={getYouTubeThumbnailUrl(track.videoId)}
+                            alt={track.title}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-8 w-11 shrink-0 rounded object-cover"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-[11px] font-medium text-[#e6e7ec]" title={track.title}>
+                              {track.title}
+                            </div>
+                            {track.author && (
+                              <div className="truncate text-[10px] text-[#8f95a6]" title={track.author}>
+                                {track.author}
+                              </div>
+                            )}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-0.5">
+                            <button
+                              type="button"
+                              onClick={() => controller.enqueueTrackAppend(track)}
+                              aria-label={t("voice.music.addToQueueAria")}
+                              title={t("voice.music.addToQueueAria")}
+                              className="flex h-6 w-6 items-center justify-center rounded text-[#8f95a6] hover:bg-[#2f3240] hover:text-white"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => controller.enqueueTrackNext(track)}
+                              aria-label={t("voice.music.playNextAria")}
+                              title={t("voice.music.playNextAria")}
+                              className="flex h-6 w-6 items-center justify-center rounded text-[#8f95a6] hover:bg-[#2f3240] hover:text-white"
+                            >
+                              <ArrowUpToLine className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                controller.enqueueTrackNow(track);
+                                onSwitchToQueue();
+                              }}
+                              aria-label={t("voice.music.playNowAria")}
+                              title={t("voice.music.playNowAria")}
+                              className="flex h-6 w-6 items-center justify-center rounded text-[#8f95a6] hover:bg-kordon-green hover:text-[#111214]"
+                            >
+                              <Play className="h-3 w-3" />
+                            </button>
+                          </div>
                         </div>
                       ))
                     )}

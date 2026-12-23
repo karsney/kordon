@@ -255,7 +255,7 @@ export default function App() {
                   onKickPeer={requestKickPeer}
                   onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
                   onChangePeerVolume={session.updatePeerVolume} onToggleChannelMute={toggleChannelMute}
-                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel}
+                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel} onOpenMusicPanel={(cid) => { exitDmMode(); if (session.you?.channelId !== cid) void session.selectVoiceChannel(cid); else session.setActiveView({ kind: "voice", channelId: cid }); setShowVoiceChat(false); setShowMusicPanel(true); }}
                 />
                 <ResizeHandle
                   onDelta={(dx) => clampWidth("channelWidth", dx, 200, 340)}

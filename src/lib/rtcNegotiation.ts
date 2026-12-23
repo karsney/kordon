@@ -6,6 +6,7 @@ export interface NegotiableSession {
   pc: RTCPeerConnection;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  handlingSignal?: boolean;
   pendingNegotiation?: boolean;
   pendingIce: RTCIceCandidateInit[];
   expectedScreenStreamId: string | null;
@@ -231,8 +232,10 @@ export async function handleSessionSignal(
         ? preferMediaQualitySdp(payload.sdp.sdp, getTargetBitrateMbps())
         : payload.sdp.sdp,
     };
+    session.handlingSignal = true;
     try {
       if (payload.kind === "offer" && pc.signalingState === "have-local-offer") {
+        session.pendingIce = [];
         await pc.setLocalDescription({ type: "rollback" });
       }
       await pc.setRemoteDescription(new RTCSessionDescription(remoteDesc));
@@ -260,6 +263,8 @@ export async function handleSessionSignal(
       // Yalnız SDP uygulanamadığında toparlanma bildir; ICE adayı hataları
       // SDP sonucundan ayrıdır (aşağıdaki kuyruk boşaltımı).
       return payload.kind === "offer" ? "sdp-failed" : "stale";
+    } finally {
+      session.handlingSignal = false;
     }
 
     // SDP başarıyla uygulandı. Kuyruktaki her aday tek tek denenir: tek bir

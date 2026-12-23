@@ -34,11 +34,14 @@ export interface MusicQueueItemData {
   addedAt: number;
 }
 
+export type SavedPlaylistKind = "youtube-playlist" | "soundcloud" | "audio";
+
 export interface SavedMusicPlaylistData {
   id: string;
   name: string;
   url: string;
-  listId: string;
+  listId?: string;
+  kind?: SavedPlaylistKind;
   addedBy: string;
   addedByClientId: string;
   createdAt: number;
@@ -97,6 +100,9 @@ export interface VoiceMusicActor {
 
 export function parseYouTubeVideoId(raw: unknown): string | null;
 export function parseYouTubePlaylistId(raw: unknown): string | null;
+export function parseSavedPlaylistSource(
+  raw: unknown
+): { kind: SavedPlaylistKind; url: string; listId?: string } | null;
 export function parseMusicSource(raw: unknown): ParsedMusicSource | null;
 export function parseYouTubePlaylistXml(
   xml: string,

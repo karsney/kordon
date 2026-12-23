@@ -211,11 +211,14 @@ export interface MusicQueueItem {
   addedAt: number;
 }
 
+export type SavedPlaylistKind = "youtube-playlist" | "soundcloud" | "audio";
+
 export interface SavedMusicPlaylist {
   id: string;
   name: string;
   url: string;
-  listId: string;
+  listId?: string;
+  kind?: SavedPlaylistKind;
   addedBy: string;
   addedByClientId: string;
   createdAt: number;

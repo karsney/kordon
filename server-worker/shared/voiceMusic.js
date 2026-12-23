@@ -625,7 +625,51 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
 }
 
 /**
- * Pure reducer for lightweight server-saved YouTube playlists.
+ * Detects a valid saved playlist/bookmark source: YouTube/YT Music playlists,
+ * SoundCloud tracks/sets, or direct HTTPS audio/stream links.
+ * @param {unknown} raw
+ * @returns {{ kind: "youtube-playlist" | "soundcloud" | "audio", url: string, listId?: string } | null}
+ */
+export function parseSavedPlaylistSource(raw) {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+
+  const listId = parseYouTubePlaylistId(trimmed);
+  if (listId) {
+    return {
+      kind: "youtube-playlist",
+      listId,
+      url: `https://www.youtube.com/playlist?list=${listId}`,
+    };
+  }
+
+  let parsed;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== "https:") return null;
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "").replace(/^m\./, "");
+
+  if (host === "soundcloud.com") {
+    const segs = parsed.pathname.split("/").filter(Boolean);
+    if (segs.length >= 2) {
+      return { kind: "soundcloud", url: parsed.toString() };
+    }
+    return null;
+  }
+
+  if (DIRECT_AUDIO_EXT_RE.test(parsed.pathname)) {
+    return { kind: "audio", url: parsed.toString() };
+  }
+
+  return null;
+}
+
+/**
+ * Pure reducer for lightweight server-saved playlists and audio links.
  * @param {Array<any> | null | undefined} playlists
  * @param {any} actionMsg
  * @param {{ clientId: string, nickname: string }} actor
@@ -653,19 +697,22 @@ export function applySavedPlaylistAction(
         return { changed: false, playlists: list, error: "INVALID_PLAYLIST_NAME" };
       }
       const rawUrl = typeof actionMsg?.url === "string" ? actionMsg.url.trim() : "";
-      const listId = parseYouTubePlaylistId(rawUrl);
-      if (!listId) {
+      const parsed = parseSavedPlaylistSource(rawUrl);
+      if (!parsed) {
         return { changed: false, playlists: list, error: "INVALID_PLAYLIST_URL" };
       }
-      if (list.some((p) => p.listId === listId)) {
+      const isDup = parsed.listId
+        ? list.some((p) => p.listId === parsed.listId)
+        : list.some((p) => p.url === parsed.url);
+      if (isDup) {
         return { changed: false, playlists: list, error: "PLAYLIST_DUPLICATE" };
       }
-      const safeUrl = `https://www.youtube.com/playlist?list=${listId}`;
       const entry = {
         id: `pl-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
         name,
-        url: safeUrl,
-        listId,
+        url: parsed.url,
+        kind: parsed.kind,
+        ...(parsed.listId ? { listId: parsed.listId } : {}),
         addedBy: sanitizeText(actor?.nickname, 40, "Member"),
         addedByClientId: String(actor?.clientId || ""),
         createdAt: nowMs,

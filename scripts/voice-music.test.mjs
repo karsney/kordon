@@ -10,6 +10,7 @@ import {
   applyVoiceMusicAction,
   computeMusicPosition,
   parseMusicSource,
+  parseSavedPlaylistSource,
   parseYouTubePlaylistHtml,
   parseYouTubePlaylistId,
   parseYouTubePlaylistXml,
@@ -293,6 +294,28 @@ async function run() {
   const overPl = applySavedPlaylistAction(fullPls, { action: "save", name: "Over", url: "https://www.youtube.com/playlist?list=PL999999999999" }, actor, "owner", 62000);
   assert.equal(overPl.changed, false);
   assert.equal(overPl.error, "PLAYLIST_LIMIT_REACHED");
+
+  // 2c. Universal saved playlists (SoundCloud set + direct audio + duplicate check)
+  assert.deepEqual(parseSavedPlaylistSource("https://soundcloud.com/forss/sets/soulhack"), {
+    kind: "soundcloud",
+    url: "https://soundcloud.com/forss/sets/soulhack",
+  });
+  assert.deepEqual(parseSavedPlaylistSource("https://cdn.example.com/live/mix.mp3"), {
+    kind: "audio",
+    url: "https://cdn.example.com/live/mix.mp3",
+  });
+  assert.equal(parseSavedPlaylistSource("http://insecure.example.com/live.mp3"), null);
+  let uniPls = [];
+  let ur = applySavedPlaylistAction(uniPls, { action: "save", name: "SC Set", url: "https://soundcloud.com/forss/sets/soulhack" }, actor, "owner", 63000);
+  assert.equal(ur.changed, true);
+  assert.equal(ur.playlists[0].kind, "soundcloud");
+  uniPls = ur.playlists;
+  const dupSc = applySavedPlaylistAction(uniPls, { action: "save", name: "SC Dup", url: "https://soundcloud.com/forss/sets/soulhack" }, actor, "owner", 63001);
+  assert.equal(dupSc.changed, false);
+  assert.equal(dupSc.error, "PLAYLIST_DUPLICATE");
+  ur = applySavedPlaylistAction(uniPls, { action: "save", name: "Radio", url: "https://cdn.example.com/live/mix.mp3" }, actor, "owner", 63002);
+  assert.equal(ur.changed, true);
+  assert.equal(ur.playlists[1].kind, "audio");
 
   // 3. End-to-end dev-server sync, authorization, and empty-channel auto-cleanup
   const dataFile = path.join(os.tmpdir(), `kordon-music-test-${Date.now()}.json`);

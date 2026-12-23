@@ -35,6 +35,8 @@ export interface PeerSession extends NegotiableSession {
   iceRecoveryTimer: number | null;
   /** Yanıtsız kalan yerel teklif denetimi. */
   offerTimer: number | null;
+  /** Eşzamanlı ilk katılım çakışmasını önleyen erteleme zamanlayıcısı. */
+  initialOfferTimer: number | null;
 }
 
 export type PeerRecoveryKind = "ice" | "offer";
@@ -59,6 +61,7 @@ export interface PeerSessionDeps {
   onH264NeedKeyframe?: (peerId: string) => void;
   onH264Unsupported?: (peerId: string) => void;
   onH264Congestion?: (peerId: string, congested: boolean) => void;
+  enqueueTask?: (peerId: string, fn: () => Promise<void>) => void;
 }
 
 /** Yanıtsız kalan tekliften sonra toparlanmaya geçmeden önce beklenen süre. */
@@ -107,7 +110,7 @@ export function createPeerSession(
     expectedScreenStreamId: null, expectedCameraStreamId: null, voiceStreamId: null,
     voiceSender: null, cameraVideoSender: null, cameraAudioSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
     audioNodes: null, remoteVideoStream: null, remoteCameraStream: null, h264,
-    recovery, recoveryTimer: null, iceRecoveryTimer: null, offerTimer: null,
+    recovery, recoveryTimer: null, iceRecoveryTimer: null, offerTimer: null, initialOfferTimer: null,
   };
 
   pc.ondatachannel = (event) => {
@@ -132,12 +135,13 @@ export function createPeerSession(
     }, OFFER_ANSWER_TIMEOUT_MS);
   };
 
-  const runNegotiation = async () => {
+  const executeNegotiation = async () => {
     if (pc.signalingState === "closed") return;
-    if (session.makingOffer || pc.signalingState !== "stable") {
+    if (session.makingOffer || session.handlingSignal || pc.signalingState !== "stable") {
       session.pendingNegotiation = true;
       return;
     }
+    session.initialOfferTimer = clearTimer(session.initialOfferTimer);
     session.pendingNegotiation = false;
     try {
       session.makingOffer = true;
@@ -145,7 +149,7 @@ export function createPeerSession(
       if (offer.sdp) {
         offer.sdp = preferMediaQualitySdp(offer.sdp, deps.screenConfig()?.bitrateMbps ?? null);
       }
-      if (pc.signalingState !== "stable") {
+      if (pc.signalingState !== "stable" || session.handlingSignal) {
         session.pendingNegotiation = true;
         return;
       }
@@ -164,22 +168,42 @@ export function createPeerSession(
       // Geçici pazarlık hatası; sonraki gerçek değişiklikte yeniden denenir.
     } finally {
       session.makingOffer = false;
-      if (session.pendingNegotiation && pc.signalingState === "stable") {
+      if (session.pendingNegotiation && pc.signalingState === "stable" && !session.handlingSignal) {
         session.pendingNegotiation = false;
-        queueMicrotask(() => { void runNegotiation(); });
+        queueMicrotask(() => { runNegotiation(); });
       }
     }
   };
-  session.runNegotiation = () => { void runNegotiation(); };
+  const runNegotiation = () => {
+    if (deps.enqueueTask) deps.enqueueTask(peerId, executeNegotiation);
+    else void executeNegotiation();
+  };
+  session.runNegotiation = runNegotiation;
 
   pc.onnegotiationneeded = () => {
-    void runNegotiation();
+    // Eşzamanlı ilk katılımda teklif çakışmasını önlemek için büyük clientId
+    // tarafı ilk teklifi kısa süre bekletir; karşı taraf göndermezse devreye girer.
+    if (!pc.localDescription && !pc.remoteDescription && deps.localClientId() > peerId) {
+      if (session.initialOfferTimer === null) {
+        session.initialOfferTimer = window.setTimeout(() => {
+          session.initialOfferTimer = null;
+          if (!pc.localDescription && !pc.remoteDescription && pc.signalingState === "stable") {
+            runNegotiation();
+          }
+        }, 1600);
+      }
+      return;
+    }
+    runNegotiation();
   };
 
   pc.onsignalingstatechange = () => {
-    if (pc.signalingState === "stable" && session.pendingNegotiation && !session.makingOffer) {
+    if (pc.remoteDescription && session.initialOfferTimer !== null) {
+      session.initialOfferTimer = clearTimer(session.initialOfferTimer);
+    }
+    if (pc.signalingState === "stable" && session.pendingNegotiation && !session.makingOffer && !session.handlingSignal) {
       session.pendingNegotiation = false;
-      void runNegotiation();
+      runNegotiation();
     }
   };
 
@@ -457,6 +481,7 @@ export function closePeerSession(session: PeerSession): void {
   session.recoveryTimer = clearTimer(session.recoveryTimer);
   session.iceRecoveryTimer = clearTimer(session.iceRecoveryTimer);
   session.offerTimer = clearTimer(session.offerTimer);
+  session.initialOfferTimer = clearTimer(session.initialOfferTimer);
   session.pc.onnegotiationneeded = null;
   session.pc.onsignalingstatechange = null;
   session.pc.onicecandidate = null;

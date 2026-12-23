@@ -1,8 +1,7 @@
-import { useState, type DragEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
   ArrowUpToLine,
-  ChevronDown,
   ChevronRight,
   GripVertical,
   Music,
@@ -17,7 +16,7 @@ import {
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { MusicQueueItem } from "../types/protocol";
-import type { VoiceMusicController } from "../hooks/useVoiceMusic";
+import type { MusicProgressSnapshot, VoiceMusicController } from "../hooks/useVoiceMusic";
 import { formatMusicTime, getYouTubeThumbnailUrl } from "../lib/youtubeEmbed";
 import { VoiceMusicPlaylistsTab } from "./VoiceMusicPlaylistsTab";
 import { Slider } from "./ui/slider";
@@ -35,6 +34,8 @@ function TrackThumbnail({ item, sizeClass }: { item: MusicQueueItem; sizeClass: 
       <img
         src={thumbUrl}
         alt={item.title}
+        loading="lazy"
+        decoding="async"
         className={`${sizeClass} shrink-0 rounded-md object-cover`}
       />
     );
@@ -44,6 +45,46 @@ function TrackThumbnail({ item, sizeClass }: { item: MusicQueueItem; sizeClass: 
       className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md border border-[#2c2e39] bg-[#22242f] text-[#9aa0ae]`}
     >
       <Music className="h-4 w-4" />
+    </div>
+  );
+}
+
+/** Isolated progress subscriber so ticking time only re-renders this tiny bar. */
+function MusicProgressSection({ controller }: { controller: VoiceMusicController }) {
+  const { t } = useI18n();
+  const [progress, setProgress] = useState<MusicProgressSnapshot>(() => controller.getProgress());
+
+  useEffect(() => controller.subscribeProgress(setProgress), [controller]);
+
+  const isLive = progress.durationSec > 86400;
+  if (isLive) {
+    return (
+      <div className="mt-2.5 flex justify-end">
+        <span className="rounded border border-kordon-green/40 bg-kordon-green/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-kordon-green">
+          {t("voice.music.liveBadge")}
+        </span>
+      </div>
+    );
+  }
+
+  const seekMax = Math.max(progress.durationSec, Math.ceil(progress.positionSec), 1);
+  return (
+    <div className="mt-3 space-y-1">
+      <Slider
+        value={[Math.min(progress.positionSec, seekMax)]}
+        min={0}
+        max={seekMax}
+        step={1}
+        aria-label={t("voice.music.seekAria")}
+        onValueChange={(vals) => {
+          const next = vals[0];
+          if (typeof next === "number") controller.seek(next);
+        }}
+      />
+      <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8f95a6]">
+        <span>{formatMusicTime(progress.positionSec)}</span>
+        <span>{progress.durationSec > 0 ? formatMusicTime(progress.durationSec) : "--:--"}</span>
+      </div>
     </div>
   );
 }
@@ -60,26 +101,15 @@ export function VoiceMusicDrawer({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
+  const queueScrollRef = useRef<HTMLDivElement | null>(null);
 
-  const {
-    activeMusic,
-    savedPlaylists,
-    volume,
-    localMuted,
-    adding,
-    inputError,
-    embedError,
-    durationSec,
-    livePositionSec,
-  } = controller;
+  const { activeMusic, savedPlaylists, volume, localMuted, adding, inputError, embedError } = controller;
 
   const current = activeMusic?.current ?? null;
   const queue = activeMusic?.queue ?? [];
   const history = activeMusic?.history ?? [];
   const totalCount = (current ? 1 : 0) + queue.length;
   const effectiveVolume = deafened || localMuted ? 0 : volume;
-  const isLive = durationSec > 86400;
-  const seekMax = Math.max(durationSec, Math.ceil(livePositionSec), 1);
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -88,10 +118,21 @@ export function VoiceMusicDrawer({
     if (ok) setUrlInput("");
   };
 
+  const handleContainerDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (!dragId) return;
+    const container = queueScrollRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const edge = 48;
+    if (e.clientY - rect.top < edge) container.scrollTop -= 12;
+    else if (rect.bottom - e.clientY < edge) container.scrollTop += 12;
+  };
+
   const handleDragOver = (e: DragEvent<HTMLDivElement>, targetId: string) => {
     if (!dragId || dragId === targetId) return;
     e.preventDefault();
     e.dataTransfer.dropEffect = "move";
+    handleContainerDragOver(e);
     const rect = e.currentTarget.getBoundingClientRect();
     const position = e.clientY - rect.top < rect.height / 2 ? "before" : "after";
     setDropTarget((prev) =>
@@ -192,7 +233,11 @@ export function VoiceMusicDrawer({
             )}
           </form>
 
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
+          <div
+            ref={queueScrollRef}
+            onDragOver={handleContainerDragOver}
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3"
+          >
             {history.length > 0 && (
               <div className="mb-3 rounded-lg border border-[#22242f] bg-[#17181f]">
                 <div className="flex items-center justify-between px-2.5 py-1.5">
@@ -201,7 +246,9 @@ export function VoiceMusicDrawer({
                     onClick={() => setHistoryOpen((prev) => !prev)}
                     className="flex items-center gap-1.5 text-[11px] font-medium text-[#8f95a6] hover:text-[#d6d9e2]"
                   >
-                    {historyOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    <ChevronRight
+                      className={`h-3.5 w-3.5 transition-transform duration-150 ${historyOpen ? "rotate-90" : ""}`}
+                    />
                     <span>{t("voice.music.played")}</span>
                     <span className="tabular-nums text-[#6d7282]">{history.length}</span>
                   </button>
@@ -235,15 +282,8 @@ export function VoiceMusicDrawer({
 
             {current ? (
               <div className="rounded-xl border border-[#2a2c38] bg-[#1a1b22] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-medium text-[#8f95a6]">
-                    {t("voice.music.nowPlaying")}
-                  </span>
-                  {isLive && (
-                    <span className="rounded border border-kordon-green/40 bg-kordon-green/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-kordon-green">
-                      {t("voice.music.liveBadge")}
-                    </span>
-                  )}
+                <div className="text-[11px] font-medium text-[#8f95a6]">
+                  {t("voice.music.nowPlaying")}
                 </div>
 
                 <div className="mt-2.5 flex items-center gap-3">
@@ -277,25 +317,7 @@ export function VoiceMusicDrawer({
                   </div>
                 )}
 
-                {!isLive && (
-                  <div className="mt-3 space-y-1">
-                    <Slider
-                      value={[Math.min(livePositionSec, seekMax)]}
-                      min={0}
-                      max={seekMax}
-                      step={1}
-                      aria-label={t("voice.music.seekAria")}
-                      onValueChange={(vals) => {
-                        const next = vals[0];
-                        if (typeof next === "number") controller.seek(next);
-                      }}
-                    />
-                    <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8f95a6]">
-                      <span>{formatMusicTime(livePositionSec)}</span>
-                      <span>{durationSec > 0 ? formatMusicTime(durationSec) : "--:--"}</span>
-                    </div>
-                  </div>
-                )}
+                <MusicProgressSection controller={controller} />
 
                 <div className="mt-3 flex items-center justify-center gap-2">
                   <button

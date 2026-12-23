@@ -179,15 +179,12 @@ export class RtcEngine implements MediaTransport {
     primePeerAudioPlayback();
     this.mic.setOnTrackEnded(() => this.deviceRecovery.trigger());
     this.deviceRecovery.start(() => this.recoverAudioDevices());
-    const gen = this.voiceJoined ? this.voiceGeneration : ++this.voiceGeneration;
+    const wasJoined = this.voiceJoined;
+    const gen = wasJoined ? this.voiceGeneration : ++this.voiceGeneration;
     this.voiceJoined = true;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
     if (!this.mic.getStream()) {
-      if (!this.micAcquirePromise) {
-        this.micAcquirePromise = this.mic.acquire(this.callbacks.onError).finally(() => {
-          this.micAcquirePromise = null;
-        });
-      }
+      if (!this.micAcquirePromise) this.micAcquirePromise = this.mic.acquire(this.callbacks.onError).finally(() => { this.micAcquirePromise = null; });
       const track = await this.micAcquirePromise;
       if (gen !== this.voiceGeneration) { this.mic.release(); return; }
       const stream = this.mic.getStream();
@@ -198,7 +195,7 @@ export class RtcEngine implements MediaTransport {
       }
     }
     this.startUiMeterTimerIfNeeded();
-    await this.syncPeers(channelPeers, preserveExisting);
+    await this.syncPeers(channelPeers, preserveExisting || wasJoined);
   }
 
   async leaveVoiceChannel(): Promise<void> {
@@ -327,6 +324,7 @@ export class RtcEngine implements MediaTransport {
       onH264Ready: (id) => this.h264Pub.onViewerReady(id), onH264NeedKeyframe: (id) => this.h264Pub.onViewerKeyframeRequest(id),
       onH264Unsupported: (id) => this.h264Pub.onViewerUnsupported(id),
       onH264Congestion: (id, c) => this.adaptive.setDataChannelCongestion(id, c, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps)),
+      enqueueTask: (id, fn) => { const prev = this.signalQueues.get(id) ?? Promise.resolve(); this.signalQueues.set(id, prev.catch(() => {}).then(fn)); },
     }, this.recoveryFor(peerId));
     this.peers.set(peerId, session);
     const camStream = this.camera.getStream();
@@ -405,6 +403,8 @@ export class RtcEngine implements MediaTransport {
   private async processSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
     const gen = this.voiceGeneration;
     if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    if (this.micAcquirePromise) await Promise.race([this.micAcquirePromise.catch(() => null), new Promise((r) => window.setTimeout(r, 2500))]);
+    if (gen !== this.voiceGeneration) return;
     const existing = this.peers.get(fromPeerId);
     const session = existing ?? (await this.createPeer(fromPeerId));
     const result = await this.deliverSignal(session, payload);

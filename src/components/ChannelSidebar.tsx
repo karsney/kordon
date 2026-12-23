@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import {
-  AudioWaveform, Check, ChevronDown, Copy, HeadphoneOff, Headphones,
+  AudioWaveform, Check, ChevronRight, Copy, HeadphoneOff, Headphones,
   Lock, LogOut, Mic, MicOff, MonitorOff, MonitorUp, Pencil, PhoneOff, Plus,
   Settings, Shield, Signal, SlidersHorizontal, Trash2, Video, VideoOff, Volume2,
 } from "lucide-react";
@@ -21,6 +21,7 @@ import { CreateChannelDialog, RenameChannelDialog } from "./ChannelDialogs";
 import { ServerIconModal } from "./ServerIconModal";
 import { ServerSettingsModal } from "./ServerSettingsModal";
 import { VoiceTimerBadge } from "./VoiceTimerBadge";
+import { VoiceMusicSidebarItem } from "./VoiceMusicSidebarItem";
 import { TextChannelList } from "./TextChannelList";
 import { DmList } from "./DmList";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -79,6 +80,7 @@ interface ChannelSidebarProps {
   onChangePeerVolume: (peerId: string, volumePct: number) => void;
   onToggleChannelMute: (channelId: string) => void;
   dmModeActive?: boolean; openDmIds: string[]; onOpenDm: (targetClientId: string) => void; onSelectDm: (dmChannelId: string) => void;
+  onOpenMusicPanel?: (channelId: string) => void;
   onError: (msg: string) => void;
 }
 
@@ -90,7 +92,7 @@ export function ChannelSidebar({
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
   onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onTransferOwnership, onRequestChannelUnlock, onMovePeer,
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
-  onToggleChannelMute, dmModeActive = false, openDmIds, onOpenDm, onSelectDm, onError,
+  onToggleChannelMute, dmModeActive = false, openDmIds, onOpenDm, onSelectDm, onOpenMusicPanel, onError,
 }: ChannelSidebarProps) {
   const { t } = useI18n();
   const [serverMenuOpen, setServerMenuOpen] = useState(false);
@@ -157,7 +159,7 @@ export function ChannelSidebar({
         <PopoverTrigger asChild>
           <button type="button" className="flex h-12 w-full shrink-0 items-center justify-between border-b border-[#282934] px-4 text-left transition-colors hover:bg-[#1e1f28]">
             <span className="truncate font-semibold text-[#f2f3f5]">{room.name}</span>
-            <ChevronDown className="h-4 w-4 shrink-0 text-[#b5bac1]" />
+            <ChevronRight className={`h-4 w-4 shrink-0 text-[#b5bac1] transition-transform duration-150 ${serverMenuOpen ? "rotate-90" : ""}`} />
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-56 p-1.5">
@@ -296,7 +298,7 @@ export function ChannelSidebar({
                     </div>
                   </div>
 
-                  {members.length > 0 && (
+                  {(members.length > 0 || room.voiceMusic?.[ch.id]?.current) && (
                     <div className="mt-0.5 mb-1 flex flex-col gap-0.5 pl-4">
                       {members.map((member) => (
                         <ChannelMemberItem
@@ -314,6 +316,9 @@ export function ChannelSidebar({
                           onDragEnd={stopMemberDrag}
                         />
                       ))}
+                      {room.voiceMusic?.[ch.id]?.current && onOpenMusicPanel && (
+                        <VoiceMusicSidebarItem music={room.voiceMusic[ch.id]} onClick={() => onOpenMusicPanel(ch.id)} />
+                      )}
                     </div>
                   )}
                 </div>

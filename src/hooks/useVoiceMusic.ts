@@ -1,5 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { MAX_MUSIC_QUEUE, MAX_SAVED_PLAYLISTS } from "../../server-worker/shared/voiceMusic.js";
+import { toast } from "sonner";
+import {
+  MAX_MUSIC_QUEUE,
+  MAX_SAVED_PLAYLISTS,
+  parseSavedPlaylistSource,
+} from "../../server-worker/shared/voiceMusic.js";
+import { useI18n } from "../i18n";
 import type {
   ClientToServerMessage,
   RoomSnapshot,
@@ -40,6 +46,11 @@ function saveMusicVolume(volume: number): void {
   }
 }
 
+export interface MusicProgressSnapshot {
+  positionSec: number;
+  durationSec: number;
+}
+
 export type MusicInputError = "invalidUrl" | "queueFull" | null;
 export type PlaylistFormError = "invalidName" | "invalidUrl" | "duplicate" | "limitReached" | null;
 
@@ -60,10 +71,10 @@ export interface VoiceMusicController {
   adding: boolean;
   inputError: MusicInputError;
   embedError: boolean;
-  durationSec: number;
-  livePositionSec: number;
   maxQueue: number;
   maxSavedPlaylists: number;
+  getProgress: () => MusicProgressSnapshot;
+  subscribeProgress: (listener: (snapshot: MusicProgressSnapshot) => void) => () => void;
   setVolume: (next: number) => void;
   toggleMuted: () => void;
   setEmbedError: (value: boolean) => void;
@@ -71,6 +82,7 @@ export interface VoiceMusicController {
   clearInputError: () => void;
   enqueueUrl: (rawUrl: string) => Promise<boolean>;
   playPlaylistUrl: (rawUrl: string, mode: "replace" | "append") => Promise<boolean>;
+  enqueueTrackAppend: (track: PlaylistTrackMeta) => void;
   enqueueTrackNow: (track: PlaylistTrackMeta) => void;
   enqueueTrackNext: (track: PlaylistTrackMeta) => void;
   play: () => void;
@@ -97,13 +109,15 @@ export function useVoiceMusic({
   serverUrl,
   sendSignalMessage,
 }: UseVoiceMusicOptions): VoiceMusicController {
+  const { t } = useI18n();
   const [volume, setVolumeState] = useState<number>(() => loadMusicVolume());
   const [localMuted, setLocalMuted] = useState(false);
   const [adding, setAdding] = useState(false);
   const [inputError, setInputError] = useState<MusicInputError>(null);
   const [embedError, setEmbedError] = useState(false);
-  const [durationSec, setDurationSec] = useState(0);
-  const [livePositionSec, setLivePositionSec] = useState(0);
+
+  const progressRef = useRef<MusicProgressSnapshot>({ positionSec: 0, durationSec: 0 });
+  const progressListenersRef = useRef(new Set<(snapshot: MusicProgressSnapshot) => void>());
 
   const channelIdRef = useRef<string | null>(channelId);
   channelIdRef.current = channelId;
@@ -121,11 +135,26 @@ export function useVoiceMusic({
     return Boolean(member?.isOwner || member?.role === "owner" || member?.role === "admin");
   }, [currentClientId, room]);
 
+  const notifyProgress = useCallback(() => {
+    const snap = progressRef.current;
+    for (const listener of progressListenersRef.current) listener(snap);
+  }, []);
+
   useEffect(() => {
     setEmbedError(false);
-    setDurationSec(0);
-    setLivePositionSec(activeMusic?.positionSec ?? 0);
-  }, [activeItemId, channelId]);
+    progressRef.current = { positionSec: activeMusic?.positionSec ?? 0, durationSec: 0 };
+    notifyProgress();
+  }, [activeItemId, channelId, notifyProgress]);
+
+  const getProgress = useCallback(() => progressRef.current, []);
+
+  const subscribeProgress = useCallback((listener: (snapshot: MusicProgressSnapshot) => void) => {
+    progressListenersRef.current.add(listener);
+    listener(progressRef.current);
+    return () => {
+      progressListenersRef.current.delete(listener);
+    };
+  }, []);
 
   const setVolume = useCallback((next: number) => {
     const clamped = Math.max(0, Math.min(100, Math.round(next)));
@@ -137,9 +166,13 @@ export function useVoiceMusic({
   const toggleMuted = useCallback(() => setLocalMuted((prev) => !prev), []);
 
   const setPlayerProgress = useCallback((positionSec: number, nextDurationSec: number) => {
-    if (Number.isFinite(positionSec) && positionSec >= 0) setLivePositionSec(positionSec);
-    if (Number.isFinite(nextDurationSec) && nextDurationSec > 0) setDurationSec(nextDurationSec);
-  }, []);
+    const prev = progressRef.current;
+    const pos = Number.isFinite(positionSec) && positionSec >= 0 ? positionSec : prev.positionSec;
+    const dur = Number.isFinite(nextDurationSec) && nextDurationSec > 0 ? nextDurationSec : prev.durationSec;
+    if (pos === prev.positionSec && dur === prev.durationSec) return;
+    progressRef.current = { positionSec: pos, durationSec: dur };
+    notifyProgress();
+  }, [notifyProgress]);
 
   const clearInputError = useCallback(() => setInputError(null), []);
 
@@ -184,6 +217,7 @@ export function useVoiceMusic({
                 ]
               : listItems;
             sendAction({ action: "enqueue-batch", items: ordered }, requestChannelId);
+            toast.success(t("voice.music.toastPlaylistAdded", { count: ordered.length }));
             return true;
           }
         }
@@ -200,6 +234,7 @@ export function useVoiceMusic({
             { action: "enqueue", videoId: singleSource.videoId, title: meta.title, author: meta.author },
             requestChannelId
           );
+          toast.success(t("voice.music.toastTrackAdded"));
           return true;
         }
 
@@ -216,6 +251,7 @@ export function useVoiceMusic({
             },
             requestChannelId
           );
+          toast.success(t("voice.music.toastTrackAdded"));
           return true;
         }
 
@@ -229,6 +265,7 @@ export function useVoiceMusic({
             },
             requestChannelId
           );
+          toast.success(t("voice.music.toastTrackAdded"));
           return true;
         }
 
@@ -238,15 +275,15 @@ export function useVoiceMusic({
         setAdding(false);
       }
     },
-    [activeMusic, sendAction, serverUrl]
+    [activeMusic, sendAction, serverUrl, t]
   );
 
   const playPlaylistUrl = useCallback(
     async (rawUrl: string, mode: "replace" | "append"): Promise<boolean> => {
       const requestChannelId = channelIdRef.current;
       if (!requestChannelId) return false;
-      const listId = parseYouTubePlaylistId(rawUrl.trim());
-      if (!listId) {
+      const parsed = parseSavedPlaylistSource(rawUrl.trim());
+      if (!parsed) {
         setInputError("invalidUrl");
         return false;
       }
@@ -257,22 +294,69 @@ export function useVoiceMusic({
       setInputError(null);
       setAdding(true);
       try {
-        const { items } = await fetchYouTubePlaylist(serverUrl, listId);
-        if (channelIdRef.current !== requestChannelId) return false;
-        if (items.length === 0) {
-          setInputError("invalidUrl");
-          return false;
+        if (parsed.kind === "youtube-playlist" && parsed.listId) {
+          const { items } = await fetchYouTubePlaylist(serverUrl, parsed.listId);
+          if (channelIdRef.current !== requestChannelId) return false;
+          if (items.length === 0) {
+            setInputError("invalidUrl");
+            return false;
+          }
+          sendAction(
+            { action: mode === "replace" ? "replace-batch" : "enqueue-batch", items },
+            requestChannelId
+          );
+          toast.success(
+            mode === "replace"
+              ? t("voice.music.toastPlaylistPlaying", { count: items.length })
+              : t("voice.music.toastPlaylistAdded", { count: items.length })
+          );
+          return true;
         }
-        sendAction(
-          { action: mode === "replace" ? "replace-batch" : "enqueue-batch", items },
-          requestChannelId
-        );
+
+        if (parsed.kind === "soundcloud") {
+          const meta = await fetchSoundCloudMeta(parsed.url);
+          if (channelIdRef.current !== requestChannelId) return false;
+          const item = {
+            provider: "soundcloud" as const,
+            sourceUrl: parsed.url,
+            title: meta.title,
+            author: meta.author,
+            thumbnailUrl: meta.thumbnailUrl,
+          };
+          if (mode === "replace") sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
+          else sendAction({ action: "enqueue", ...item }, requestChannelId);
+          toast.success(mode === "replace" ? t("voice.music.toastTrackPlaying") : t("voice.music.toastTrackAdded"));
+          return true;
+        }
+
+        const item = {
+          provider: "audio" as const,
+          sourceUrl: parsed.url,
+          title: deriveAudioTitle(parsed.url),
+          author: new URL(parsed.url).hostname,
+        };
+        if (mode === "replace") sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
+        else sendAction({ action: "enqueue", ...item }, requestChannelId);
+        toast.success(mode === "replace" ? t("voice.music.toastTrackPlaying") : t("voice.music.toastTrackAdded"));
         return true;
       } finally {
         setAdding(false);
       }
     },
-    [activeMusic, sendAction, serverUrl]
+    [activeMusic, sendAction, serverUrl, t]
+  );
+
+  const enqueueTrackAppend = useCallback(
+    (track: PlaylistTrackMeta) => {
+      sendAction({
+        action: "enqueue",
+        videoId: track.videoId,
+        title: track.title,
+        author: track.author,
+      });
+      toast.success(t("voice.music.toastTrackAdded"));
+    },
+    [sendAction, t]
   );
 
   const enqueueTrackNow = useCallback(
@@ -281,8 +365,9 @@ export function useVoiceMusic({
         action: "replace-batch",
         items: [{ provider: "youtube", videoId: track.videoId, title: track.title, author: track.author }],
       });
+      toast.success(t("voice.music.toastTrackPlaying"));
     },
-    [sendAction]
+    [sendAction, t]
   );
 
   const enqueueTrackNext = useCallback(
@@ -293,8 +378,9 @@ export function useVoiceMusic({
         title: track.title,
         author: track.author,
       });
+      toast.success(t("voice.music.toastMovedNext"));
     },
-    [sendAction]
+    [sendAction, t]
   );
 
   const play = useCallback(() => sendAction({ action: "play" }), [sendAction]);
@@ -302,16 +388,23 @@ export function useVoiceMusic({
   const seek = useCallback(
     (positionSec: number) => {
       const clamped = Math.max(0, positionSec);
-      setLivePositionSec(clamped);
+      progressRef.current = { ...progressRef.current, positionSec: clamped };
+      notifyProgress();
       sendAction({ action: "seek", positionSec: clamped });
     },
-    [sendAction]
+    [notifyProgress, sendAction]
   );
   const skip = useCallback(() => {
     sendAction({ action: "skip", expectedItemId: activeItemId ?? undefined });
   }, [activeItemId, sendAction]);
   const jumpToItem = useCallback((itemId: string) => sendAction({ action: "jump", itemId }), [sendAction]);
-  const playNextItem = useCallback((itemId: string) => sendAction({ action: "play-next", itemId }), [sendAction]);
+  const playNextItem = useCallback(
+    (itemId: string) => {
+      sendAction({ action: "play-next", itemId });
+      toast.success(t("voice.music.toastMovedNext"));
+    },
+    [sendAction, t]
+  );
   const reorderQueue = useCallback(
     (itemId: string, targetItemId: string, position: "before" | "after") => {
       sendAction({ action: "reorder", itemId, targetItemId, position });
@@ -319,29 +412,40 @@ export function useVoiceMusic({
     [sendAction]
   );
   const removeItem = useCallback((itemId: string) => sendAction({ action: "remove", itemId }), [sendAction]);
-  const clear = useCallback(() => sendAction({ action: "clear" }), [sendAction]);
-  const clearHistory = useCallback(() => sendAction({ action: "clear-history" }), [sendAction]);
+  const clear = useCallback(() => {
+    sendAction({ action: "clear" });
+    toast.success(t("voice.music.toastQueueCleared"));
+  }, [sendAction, t]);
+  const clearHistory = useCallback(() => {
+    sendAction({ action: "clear-history" });
+    toast.success(t("voice.music.toastHistoryCleared"));
+  }, [sendAction, t]);
   const reportEnded = useCallback((itemId: string) => sendAction({ action: "ended", itemId }), [sendAction]);
 
   const savePlaylist = useCallback(
     (rawName: string, rawUrl: string): PlaylistFormError => {
       const name = rawName.trim().slice(0, 80);
       if (!name) return "invalidName";
-      const listId = parseYouTubePlaylistId(rawUrl.trim());
-      if (!listId) return "invalidUrl";
+      const parsed = parseSavedPlaylistSource(rawUrl.trim());
+      if (!parsed) return "invalidUrl";
       if (savedPlaylists.length >= MAX_SAVED_PLAYLISTS) return "limitReached";
-      if (savedPlaylists.some((p) => p.listId === listId)) return "duplicate";
+      const isDup = parsed.listId
+        ? savedPlaylists.some((p) => p.listId === parsed.listId)
+        : savedPlaylists.some((p) => p.url === parsed.url);
+      if (isDup) return "duplicate";
       sendSignalMessage({ type: "music-playlist", action: "save", name, url: rawUrl.trim() });
+      toast.success(t("voice.music.toastPlaylistSaved"));
       return null;
     },
-    [savedPlaylists, sendSignalMessage]
+    [savedPlaylists, sendSignalMessage, t]
   );
 
   const deletePlaylist = useCallback(
     (id: string) => {
       sendSignalMessage({ type: "music-playlist", action: "delete", id });
+      toast.success(t("voice.music.toastPlaylistDeleted"));
     },
-    [sendSignalMessage]
+    [sendSignalMessage, t]
   );
 
   const canDeletePlaylist = useCallback(
@@ -369,10 +473,10 @@ export function useVoiceMusic({
     adding,
     inputError,
     embedError,
-    durationSec,
-    livePositionSec,
     maxQueue: MAX_MUSIC_QUEUE,
     maxSavedPlaylists: MAX_SAVED_PLAYLISTS,
+    getProgress,
+    subscribeProgress,
     setVolume,
     toggleMuted,
     setEmbedError,
@@ -380,6 +484,7 @@ export function useVoiceMusic({
     clearInputError,
     enqueueUrl,
     playPlaylistUrl,
+    enqueueTrackAppend,
     enqueueTrackNow,
     enqueueTrackNext,
     play,
