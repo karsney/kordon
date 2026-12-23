@@ -127,6 +127,17 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.5',
+        date: '2026-12-24',
+        summary: 'Sidebar Music profile card, optically centered note icon, global right-click paste menu, and 1% scroll-wheel sliders.',
+        highlights: [
+          'Clicking the Music row under a voice channel now opens a profile-style control card with track artwork, quick playback buttons, personal music volume, and a link to the full panel.',
+          'Optically centered the Music note icon inside the voice control bar and sidebar badge.',
+          'Added a global right-click Cut, Copy, Paste, and Select All menu across all text inputs and textareas.',
+          'Upgraded volume sliders everywhere to 1% precision with mouse-wheel adjustment and single-click focus.',
+        ],
+      },
+      {
         version: '1.6.4',
         date: '2026-12-24',
         summary: 'Background gaming optimizations, broader voice audio reliability, and smooth queue drag scroll.',
@@ -343,6 +354,17 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.5',
+        date: '2026-12-24',
+        summary: 'Soldaki Müzik profil kartı, optik ortalanmış müzik simgesi, genel sağ tık menüsü ve %1 tekerlek destekli ses çarkları.',
+        highlights: [
+          'Ses kanalı altındaki Müzik satırına tıklayınca artık çalan şarkı kapağı, hızlı oynatma düğmeleri, kişisel müzik ses ayarı ve tam panel kısayolu içeren bir profil kartı açılıyor.',
+          'Alt çubuktaki ve sol listedeki müzik nota simgesi görsel ağırlık merkezine göre tam ortalandı.',
+          'Uygulamadaki tüm yazı ve bağlantı kutularına sağ tıkla kes, kopyala, yapıştır ve tümünü seç menüsü eklendi.',
+          'Arkadaş, yayın, bildirim ve müzik ses çarklarının tamamı %1 hassasiyete, tek tıkla odaklanmaya ve fare tekerleğiyle ayara geçirildi.',
+        ],
+      },
       {
         version: '1.6.4',
         date: '2026-12-24',
