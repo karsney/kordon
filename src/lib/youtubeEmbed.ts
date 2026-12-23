@@ -111,29 +111,35 @@ export async function fetchSoundCloudMeta(sourceUrl: string): Promise<TrackMeta>
   }
 }
 
+export interface PlaylistFetchResult {
+  items: PlaylistTrackMeta[];
+  source: "html" | "rss";
+}
+
 export async function fetchYouTubePlaylist(
   serverUrl: string,
   playlistId: string
-): Promise<PlaylistTrackMeta[]> {
+): Promise<PlaylistFetchResult> {
   const base = serverHttpBase(String(serverUrl || "").trim()).replace(/\/+$/, "");
-  if (!base.startsWith("http")) return [];
+  if (!base.startsWith("http")) return { items: [], source: "rss" };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`${base}/api/music/playlist?list=${encodeURIComponent(playlistId)}`, {
       signal: controller.signal,
     });
-    if (!res.ok) return [];
-    const data = (await res.json()) as { items?: unknown };
-    if (!Array.isArray(data.items)) return [];
-    return data.items.filter(
+    if (!res.ok) return { items: [], source: "rss" };
+    const data = (await res.json()) as { items?: unknown; source?: unknown };
+    if (!Array.isArray(data.items)) return { items: [], source: "rss" };
+    const items = data.items.filter(
       (item): item is PlaylistTrackMeta =>
         Boolean(item) &&
         typeof (item as PlaylistTrackMeta).videoId === "string" &&
         typeof (item as PlaylistTrackMeta).title === "string"
     );
+    return { items, source: data.source === "html" ? "html" : "rss" };
   } catch {
-    return [];
+    return { items: [], source: "rss" };
   } finally {
     clearTimeout(timer);
   }

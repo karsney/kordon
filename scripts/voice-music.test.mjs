@@ -5,9 +5,12 @@ import path from "node:path";
 import { createKordonDevServer } from "../server-dev/dev-server.mjs";
 import {
   MAX_MUSIC_QUEUE,
+  MAX_SAVED_PLAYLISTS,
+  applySavedPlaylistAction,
   applyVoiceMusicAction,
   computeMusicPosition,
   parseMusicSource,
+  parseYouTubePlaylistHtml,
   parseYouTubePlaylistId,
   parseYouTubePlaylistXml,
   parseYouTubeVideoId,
@@ -104,6 +107,18 @@ async function run() {
   assert.equal(parsedFeed[0].title, "Song & Title");
   assert.equal(parsedFeed[1].author, 'Artist "Two"');
 
+  // 1c. HTML playlist parser (dedup, unicode unescape, runs & simpleText, cap)
+  const sampleHtml = [
+    '{"playlistVideoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Track \\u0026 One"}]},"shortBylineText":{"runs":[{"text":"Ch \\"A\\""}]}}}',
+    '{"playlistVideoRenderer":{"videoId":"dQw4w9WgXcQ","title":{"runs":[{"text":"Duplicate"}]}}}',
+    '{"playlistVideoRenderer":{"videoId":"M7lc1UVf-VE","title":{"simpleText":"Simple \\/ Two"}}}',
+  ].join("");
+  const parsedHtml = parseYouTubePlaylistHtml(sampleHtml, 10);
+  assert.equal(parsedHtml.length, 2);
+  assert.equal(parsedHtml[0].title, "Track & One");
+  assert.equal(parsedHtml[0].author, 'Ch "A"');
+  assert.equal(parsedHtml[1].title, "Simple / Two");
+
   // 2. Pure reducer checks
   const actor = { clientId: "u1", nickname: "Alice" };
   let r = applyVoiceMusicAction(null, "vc-genel", { action: "enqueue", url: "https://youtu.be/dQw4w9WgXcQ", title: "Track One", author: "Artist A" }, actor, 1000);
@@ -163,10 +178,17 @@ async function run() {
   // Clear
   r = applyVoiceMusicAction(state, "vc-genel", { action: "clear" }, actor, 30300);
   assert.equal(r.changed, true);
+  assert.equal(r.state.current, null);
+  assert.equal(r.state.queue.length, 0);
+  assert.ok(r.state.history.length >= 1, "clear should preserve played history");
+
+  // Clear history when idle removes state completely
+  r = applyVoiceMusicAction(r.state, "vc-genel", { action: "clear-history" }, actor, 30350);
+  assert.equal(r.changed, true);
   assert.equal(r.state, null);
 
-  // Batch enqueue (playlist) with cap enforcement
-  const batchItems = Array.from({ length: 30 }, (_, i) => ({
+  // Batch enqueue (playlist) with cap enforcement (MAX_MUSIC_QUEUE = 100)
+  const batchItems = Array.from({ length: 120 }, (_, i) => ({
     videoId: `plv${String(i).padStart(8, "0")}`,
     title: `Playlist Track ${i + 1}`,
     author: "List",
@@ -175,6 +197,102 @@ async function run() {
   assert.equal(r.changed, true);
   assert.equal(r.state.current.title, "Playlist Track 1");
   assert.equal(r.state.queue.length, MAX_MUSIC_QUEUE);
+
+  // Skip expectedItemId race guard + history preservation when queue empties
+  let st = applyVoiceMusicAction(null, "vc-genel", { action: "enqueue", videoId: "aaa11111111", title: "A" }, actor, 50000).state;
+  st = applyVoiceMusicAction(st, "vc-genel", { action: "enqueue", videoId: "bbb22222222", title: "B" }, actor, 50001).state;
+  st = applyVoiceMusicAction(st, "vc-genel", { action: "enqueue", videoId: "ccc33333333", title: "C" }, actor, 50002).state;
+
+  const staleSkip = applyVoiceMusicAction(st, "vc-genel", { action: "skip", expectedItemId: "wrong-id" }, actor, 50010);
+  assert.equal(staleSkip.changed, false);
+
+  const okSkip = applyVoiceMusicAction(st, "vc-genel", { action: "skip", expectedItemId: st.current.id }, actor, 50011);
+  assert.equal(okSkip.changed, true);
+  assert.equal(okSkip.state.current.title, "B");
+  assert.equal(okSkip.state.history.length, 1);
+  assert.equal(okSkip.state.history[0].title, "A");
+  st = okSkip.state;
+
+  // Reorder race-safe ID move (C before B's next item / moving queue items)
+  st = applyVoiceMusicAction(st, "vc-genel", { action: "enqueue", videoId: "ddd44444444", title: "D" }, actor, 50012).state;
+  const cId = st.queue[0].id;
+  const dId = st.queue[1].id;
+  const reordered = applyVoiceMusicAction(st, "vc-genel", { action: "reorder", itemId: dId, targetItemId: cId, position: "before" }, actor, 50013);
+  assert.equal(reordered.changed, true);
+  assert.equal(reordered.state.queue[0].title, "D");
+  assert.equal(reordered.state.queue[1].title, "C");
+  st = reordered.state;
+
+  // Play-next moves queued item to index 0
+  const movedNext = applyVoiceMusicAction(st, "vc-genel", { action: "play-next", itemId: cId }, actor, 50014);
+  assert.equal(movedNext.changed, true);
+  assert.equal(movedNext.state.queue[0].title, "C");
+  st = movedNext.state;
+
+  // Play-next with new track inserts at index 0
+  const insertedNext = applyVoiceMusicAction(st, "vc-genel", { action: "play-next", videoId: "eee55555555", title: "E" }, actor, 50015);
+  assert.equal(insertedNext.changed, true);
+  assert.equal(insertedNext.state.queue[0].title, "E");
+  st = insertedNext.state;
+
+  // Jump backward from history mints a fresh ID so stale ended cannot skip it
+  const oldHistId = st.history[0].id;
+  const jumpedBack = applyVoiceMusicAction(st, "vc-genel", { action: "jump", itemId: oldHistId }, actor, 50016);
+  assert.equal(jumpedBack.changed, true);
+  assert.equal(jumpedBack.state.current.title, "A");
+  assert.notEqual(jumpedBack.state.current.id, oldHistId);
+  const staleEndedOnReplay = applyVoiceMusicAction(jumpedBack.state, "vc-genel", { action: "ended", itemId: oldHistId }, actor, 50017);
+  assert.equal(staleEndedOnReplay.changed, false);
+  st = jumpedBack.state;
+
+  // Jump on current restarts at 0
+  const restarted = applyVoiceMusicAction(st, "vc-genel", { action: "jump", itemId: st.current.id }, actor, 50020);
+  assert.equal(restarted.changed, true);
+  assert.equal(restarted.state.positionSec, 0);
+
+  // Replace-batch swaps queue while preserving current in history
+  const replaced = applyVoiceMusicAction(st, "vc-genel", { action: "replace-batch", items: [{ videoId: "fff66666666", title: "New1" }, { videoId: "ggg77777777", title: "New2" }] }, actor, 50030);
+  assert.equal(replaced.changed, true);
+  assert.equal(replaced.state.current.title, "New1");
+  assert.equal(replaced.state.queue.length, 1);
+  assert.equal(replaced.state.history.at(-1).title, "A");
+
+  // Skipping last item preserves history with current: null
+  let lastSt = applyVoiceMusicAction(replaced.state, "vc-genel", { action: "skip" }, actor, 50031).state;
+  lastSt = applyVoiceMusicAction(lastSt, "vc-genel", { action: "skip" }, actor, 50032).state;
+  assert.equal(lastSt.current, null);
+  assert.equal(lastSt.queue.length, 0);
+  assert.ok(lastSt.history.length >= 2);
+
+  // 2b. Saved playlists reducer (save, duplicate, cap, rename/delete auth)
+  const peerActor = { clientId: "u2", nickname: "Bob" };
+  let pls = [];
+  let pr = applySavedPlaylistAction(pls, { action: "save", name: "Roadtrip", url: "https://music.youtube.com/playlist?list=PL11111111111" }, peerActor, "member", 60000);
+  assert.equal(pr.changed, true);
+  assert.equal(pr.playlists.length, 1);
+  pls = pr.playlists;
+
+  const dupPl = applySavedPlaylistAction(pls, { action: "save", name: "Dup", url: "https://www.youtube.com/playlist?list=PL11111111111" }, actor, "owner", 60001);
+  assert.equal(dupPl.changed, false);
+  assert.equal(dupPl.error, "PLAYLIST_DUPLICATE");
+
+  const thirdPartyDel = applySavedPlaylistAction(pls, { action: "delete", id: pls[0].id }, { clientId: "u3", nickname: "Eve" }, "member", 60002);
+  assert.equal(thirdPartyDel.changed, false);
+  assert.equal(thirdPartyDel.error, "FORBIDDEN");
+
+  const adminDel = applySavedPlaylistAction(pls, { action: "delete", id: pls[0].id }, actor, "admin", 60003);
+  assert.equal(adminDel.changed, true);
+  assert.equal(adminDel.playlists.length, 0);
+
+  let fullPls = [];
+  for (let i = 0; i < MAX_SAVED_PLAYLISTS; i += 1) {
+    const res = applySavedPlaylistAction(fullPls, { action: "save", name: `L${i}`, url: `https://www.youtube.com/playlist?list=PL${String(i).padStart(12, "0")}` }, actor, "owner", 61000 + i);
+    assert.equal(res.changed, true);
+    fullPls = res.playlists;
+  }
+  const overPl = applySavedPlaylistAction(fullPls, { action: "save", name: "Over", url: "https://www.youtube.com/playlist?list=PL999999999999" }, actor, "owner", 62000);
+  assert.equal(overPl.changed, false);
+  assert.equal(overPl.error, "PLAYLIST_LIMIT_REACHED");
 
   // 3. End-to-end dev-server sync, authorization, and empty-channel auto-cleanup
   const dataFile = path.join(os.tmpdir(), `kordon-music-test-${Date.now()}.json`);
@@ -225,6 +343,23 @@ async function run() {
     const s3 = await c3.nextOfType("room-snapshot");
     assert.equal(s3.snapshot.voiceMusic?.[vcId]?.current?.title, "Sync Song");
     c3.close();
+
+    // Save & delete playlist syncs via music-playlists-updated
+    c1.send({ type: "music-playlist", action: "save", name: "Chill", url: "https://www.youtube.com/playlist?list=PL1234567890AB" });
+    const pl1 = await c1.nextOfType("music-playlists-updated");
+    const pl2 = await c2.nextOfType("music-playlists-updated");
+    assert.equal(pl1.playlists.length, 1);
+    assert.equal(pl2.playlists[0].name, "Chill");
+
+    // Non-creator member cannot delete owner's saved playlist
+    c2.send({ type: "music-playlist", action: "delete", id: pl1.playlists[0].id });
+    const forbidErr = await c2.nextOfType("error");
+    assert.equal(forbidErr.code, "FORBIDDEN");
+
+    // Owner deletes saved playlist
+    c1.send({ type: "music-playlist", action: "delete", id: pl1.playlists[0].id });
+    const plDel = await c2.nextOfType("music-playlists-updated");
+    assert.equal(plDel.playlists.length, 0);
 
     // Leaving voice until channel is empty clears music automatically
     c1.send({ type: "join-channel", channelId: null });

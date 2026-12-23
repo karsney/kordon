@@ -42,8 +42,12 @@ import {
 } from "../shared/sessionResume.js";
 import {
   MAX_MUSIC_QUEUE,
+  applySavedPlaylistAction,
   applyVoiceMusicAction,
+  parseYouTubePlaylistHtml,
   parseYouTubePlaylistXml,
+  type SavedMusicPlaylistData,
+  type SavedPlaylistActionInput,
   type VoiceMusicActionInput,
   type VoiceMusicStateData,
 } from "../shared/voiceMusic.js";
@@ -196,6 +200,7 @@ interface PersistedRoom {
   channels: ChannelInfo[];
   members?: RoomMember[];
   messages: ChatMessage[];
+  musicPlaylists?: SavedMusicPlaylistData[];
 }
 
 /**
@@ -1637,6 +1642,25 @@ export class RoomHub extends DurableObject<Env> {
         break;
       }
 
+      case "music-playlist": {
+        const result = applySavedPlaylistAction(
+          room.musicPlaylists,
+          msg as unknown as SavedPlaylistActionInput,
+          { clientId: peer.clientId, nickname: peer.nickname },
+          roleOf(room, peer.clientId),
+          Date.now()
+        );
+        if (result.error) {
+          ws.send(JSON.stringify({ type: "error", code: result.error, message: result.error }));
+          return;
+        }
+        if (!result.changed) return;
+        room.musicPlaylists = result.playlists;
+        await this.saveRoom(room);
+        this.broadcast({ type: "music-playlists-updated", playlists: result.playlists });
+        break;
+      }
+
       case "voice-state": {
         peer.muted = Boolean(msg.muted);
         peer.deafened = Boolean(msg.deafened);
@@ -2616,19 +2640,42 @@ export default {
         });
       }
       try {
-        const feedResp = await fetch(
-          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
-          { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
-        );
-        if (!feedResp.ok) {
-          return new Response(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }), {
-            status: 502,
-            headers: { "Content-Type": "application/json", ...corsHeaders() },
-          });
+        let items: Array<{ provider: "youtube"; videoId: string; title: string; author: string }> = [];
+        let source: "html" | "rss" = "html";
+        try {
+          const htmlResp = await fetch(
+            `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+            {
+              headers: {
+                "Accept-Language": "en-US,en;q=0.9",
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              },
+            }
+          );
+          if (htmlResp.ok) {
+            const html = (await htmlResp.text()).slice(0, 2_000_000);
+            items = parseYouTubePlaylistHtml(html, MAX_MUSIC_QUEUE);
+          }
+        } catch {
+          items = [];
         }
-        const xml = await feedResp.text();
-        const items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
-        return new Response(JSON.stringify({ items }), {
+        if (items.length === 0) {
+          source = "rss";
+          const feedResp = await fetch(
+            `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
+            { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
+          );
+          if (!feedResp.ok) {
+            return new Response(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }), {
+              status: 502,
+              headers: { "Content-Type": "application/json", ...corsHeaders() },
+            });
+          }
+          const xml = await feedResp.text();
+          items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
+        }
+        return new Response(JSON.stringify({ items, source }), {
           status: 200,
           headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=120", ...corsHeaders() },
         });

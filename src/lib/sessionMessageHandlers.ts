@@ -263,3 +263,10 @@ export function applyVoiceMusicMessage(
   else delete nextMusic[msg.channelId];
   return { ...prev, voiceMusic: nextMusic };
 }
+
+export function applyMusicPlaylistsMessage(
+  prev: RoomSnapshot | null,
+  msg: Extract<ServerToClientMessage, { type: "music-playlists-updated" }>
+): RoomSnapshot | null {
+  return prev ? { ...prev, musicPlaylists: msg.playlists } : prev;
+}

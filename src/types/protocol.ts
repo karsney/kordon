@@ -211,9 +211,20 @@ export interface MusicQueueItem {
   addedAt: number;
 }
 
+export interface SavedMusicPlaylist {
+  id: string;
+  name: string;
+  url: string;
+  listId: string;
+  addedBy: string;
+  addedByClientId: string;
+  createdAt: number;
+}
+
 export interface VoiceMusicState {
   current: MusicQueueItem | null;
   queue: MusicQueueItem[];
+  history?: MusicQueueItem[];
   playing: boolean;
   positionSec: number;
   updatedAt: number;
@@ -232,6 +243,7 @@ export interface RoomSnapshot {
   rejoinRequests?: RejoinRequest[];
   messages: ChatMessage[];
   voiceMusic?: Record<string, VoiceMusicState>;
+  musicPlaylists?: SavedMusicPlaylist[];
 }
 
 export interface IceServerConfig {
@@ -323,7 +335,21 @@ export type ClientToServerMessage =
   | {
       type: "music-action";
       channelId: string;
-      action: "enqueue" | "enqueue-batch" | "play" | "pause" | "seek" | "skip" | "remove" | "clear" | "ended";
+      action:
+        | "enqueue"
+        | "enqueue-batch"
+        | "replace-batch"
+        | "play"
+        | "pause"
+        | "seek"
+        | "skip"
+        | "jump"
+        | "play-next"
+        | "reorder"
+        | "remove"
+        | "clear"
+        | "clear-history"
+        | "ended";
       videoId?: string;
       url?: string;
       sourceUrl?: string;
@@ -340,6 +366,16 @@ export type ClientToServerMessage =
       }>;
       positionSec?: number;
       itemId?: string;
+      expectedItemId?: string;
+      targetItemId?: string;
+      position?: "before" | "after";
+    }
+  | {
+      type: "music-playlist";
+      action: "save" | "rename" | "delete";
+      id?: string;
+      name?: string;
+      url?: string;
     }
   | { type: "ping"; ts: number };
 
@@ -363,6 +399,7 @@ export type ServerToClientMessage =
   | { type: "chat-deleted"; messageId: string }
   | { type: "peer-typing"; channelId: string; clientId: string; nickname: string }
   | { type: "music-updated"; channelId: string; state: VoiceMusicState | null }
+  | { type: "music-playlists-updated"; playlists: SavedMusicPlaylist[] }
   | { type: "stream-watch-request"; viewerId: string }
   | { type: "stream-unwatch-request"; viewerId: string }
   | {

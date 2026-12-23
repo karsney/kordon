@@ -13,7 +13,7 @@ import { applyProfileBackup, type ProfileBackup } from "../lib/profileBackup";
 import { parseInviteInput } from "../lib/inviteCode";
 import { applyOptimisticChatEdit, applyOwnershipTransfer, buildHelloForServer, helloIdentity, mergeChannelMessages, patchRoomAndSaved, streamInfoOf } from "../lib/sessionHelpers";
 import {
-  applyVoiceMusicMessage, handleRejoinPendingMessage, handleRejoinRejected, handleRejoinRequestsUpdated,
+  applyMusicPlaylistsMessage, applyVoiceMusicMessage, handleRejoinPendingMessage, handleRejoinRejected, handleRejoinRequestsUpdated,
   handleRoomSnapshotMessage, handleServerErrorMessage, type PendingRejoinState, type SessionMessageContext,
 } from "../lib/sessionMessageHandlers";
 import { handlePeerJoined, handlePeerLeft, handlePeerResumed, handlePeerUpdated, type PeerMessageContext } from "../lib/sessionPeerHandlers";
@@ -315,6 +315,7 @@ export function useKordonSession() {
       case "chat-updated": setRoom((prev) => prev ? { ...prev, messages: prev.messages.map((m) => (m.id === msg.message.id ? msg.message : m)) } : prev); break;
       case "chat-deleted": setRoom((prev) => prev ? { ...prev, messages: prev.messages.filter((m) => m.id !== msg.messageId) } : prev); break;
       case "music-updated": setRoom((prev) => applyVoiceMusicMessage(prev, msg)); break;
+      case "music-playlists-updated": setRoom((prev) => applyMusicPlaylistsMessage(prev, msg)); break;
       case "peer-typing":
         markTyping(msg.channelId, msg.clientId, msg.nickname);
         break;

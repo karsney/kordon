@@ -1,4 +1,6 @@
-export const MAX_MUSIC_QUEUE = 25;
+export const MAX_MUSIC_QUEUE = 100;
+export const MAX_MUSIC_HISTORY = 50;
+export const MAX_SAVED_PLAYLISTS = 10;
 export const MAX_MUSIC_DURATION_SEC = 86400;
 
 const VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
@@ -137,6 +139,89 @@ export function parseYouTubePlaylistXml(xml, maxItems = MAX_MUSIC_QUEUE) {
   return items;
 }
 
+function unescapeJsonString(str) {
+  return String(str || "").replace(
+    /\\u([0-9a-fA-F]{4})|\\(["\\/bfnrt])/g,
+    (_, hex, esc) => {
+      if (hex) return String.fromCharCode(parseInt(hex, 16));
+      switch (esc) {
+        case '"':
+          return '"';
+        case "\\":
+          return "\\";
+        case "/":
+          return "/";
+        case "b":
+          return "\b";
+        case "f":
+          return "\f";
+        case "n":
+          return "\n";
+        case "r":
+          return "\r";
+        case "t":
+          return "\t";
+        default:
+          return esc;
+      }
+    }
+  );
+}
+
+/**
+ * Parses YouTube playlist HTML `playlistVideoRenderer` blocks into normalized
+ * track metadata items using bounded string scanning (never JSON.parse on full HTML).
+ * @param {string} html
+ * @param {number} [maxItems]
+ * @returns {Array<{ provider: "youtube", videoId: string, title: string, author: string }>}
+ */
+export function parseYouTubePlaylistHtml(html, maxItems = MAX_MUSIC_QUEUE) {
+  if (typeof html !== "string" || !html) return [];
+  const limit = Math.max(1, Math.min(MAX_MUSIC_QUEUE, Number(maxItems) || MAX_MUSIC_QUEUE));
+  const items = [];
+  const seen = new Set();
+  const marker = '"playlistVideoRenderer":{';
+  let cursor = 0;
+
+  while (items.length < limit) {
+    const start = html.indexOf(marker, cursor);
+    if (start === -1) break;
+    const blockEnd = Math.min(html.length, start + 4096);
+    const nextMarker = html.indexOf(marker, start + marker.length);
+    const sliceEnd = nextMarker !== -1 && nextMarker < blockEnd ? nextMarker : blockEnd;
+    const block = html.slice(start, sliceEnd);
+    cursor = start + marker.length;
+
+    const vidMatch = block.match(/"videoId":"([A-Za-z0-9_-]{11})"/);
+    if (!vidMatch) continue;
+    const videoId = vidMatch[1];
+    if (seen.has(videoId)) continue;
+    seen.add(videoId);
+
+    const titleRunsMatch = block.match(/"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/);
+    const titleSimpleMatch = !titleRunsMatch
+      ? block.match(/"title":\{"simpleText":"((?:\\.|[^"\\])*)"/)
+      : null;
+    const rawTitle = titleRunsMatch
+      ? unescapeJsonString(titleRunsMatch[1])
+      : titleSimpleMatch
+        ? unescapeJsonString(titleSimpleMatch[1])
+        : "";
+
+    const bylineMatch = block.match(/"shortBylineText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/);
+    const rawAuthor = bylineMatch ? unescapeJsonString(bylineMatch[1]) : "";
+
+    items.push({
+      provider: "youtube",
+      videoId,
+      title: sanitizeText(rawTitle, 120, `YouTube (${videoId})`),
+      author: sanitizeText(rawAuthor, 80, ""),
+    });
+  }
+
+  return items;
+}
+
 /**
  * Computes the current playback position in seconds at `nowMs`.
  * @param {{ playing: boolean, positionSec: number, updatedAt: number } | null | undefined} state
@@ -203,13 +288,36 @@ function buildQueueItem(input, actor, nowMs, index = 0) {
   };
 }
 
+function getHistory(state) {
+  return Array.isArray(state?.history) ? state.history : [];
+}
+
+function pushHistory(prevHistory, item) {
+  const base = Array.isArray(prevHistory) ? prevHistory : [];
+  if (!item) return base;
+  const next = [...base, item];
+  return next.length > MAX_MUSIC_HISTORY ? next.slice(next.length - MAX_MUSIC_HISTORY) : next;
+}
+
 function advanceQueue(currentState, nowMs) {
   const queue = Array.isArray(currentState?.queue) ? currentState.queue : [];
-  if (queue.length === 0) return null;
+  const nextHistory = pushHistory(getHistory(currentState), currentState?.current);
+  if (queue.length === 0) {
+    if (nextHistory.length === 0) return null;
+    return {
+      current: null,
+      queue: [],
+      history: nextHistory,
+      playing: false,
+      positionSec: 0,
+      updatedAt: nowMs,
+    };
+  }
   const [nextItem, ...rest] = queue;
   return {
     current: nextItem,
     queue: rest,
+    history: nextHistory,
     playing: true,
     positionSec: 0,
     updatedAt: nowMs,
@@ -238,13 +346,14 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
       if (!item) {
         return { changed: false, state: base, error: "INVALID_MUSIC_URL" };
       }
+      const history = getHistory(base);
       if (!base?.current) {
         return {
           changed: true,
-          state: { current: item, queue: [], playing: true, positionSec: 0, updatedAt: nowMs },
+          state: { current: item, queue: [], history, playing: true, positionSec: 0, updatedAt: nowMs },
         };
       }
-      return { changed: true, state: { ...base, queue: [...existingQueue, item] } };
+      return { changed: true, state: { ...base, queue: [...existingQueue, item], history } };
     }
 
     case "enqueue-batch": {
@@ -261,6 +370,7 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
         return { changed: false, state: base, error: "INVALID_MUSIC_URL" };
       }
       const existingQueue = Array.isArray(base?.queue) ? base.queue : [];
+      const history = getHistory(base);
       if (base?.current) {
         const available = Math.max(0, MAX_MUSIC_QUEUE - existingQueue.length);
         if (available === 0) {
@@ -268,7 +378,7 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
         }
         return {
           changed: true,
-          state: { ...base, queue: [...existingQueue, ...valid.slice(0, available)] },
+          state: { ...base, queue: [...existingQueue, ...valid.slice(0, available)], history },
         };
       }
       const [first, ...rest] = valid;
@@ -277,6 +387,35 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
         state: {
           current: first,
           queue: rest.slice(0, MAX_MUSIC_QUEUE),
+          history,
+          playing: true,
+          positionSec: 0,
+          updatedAt: nowMs,
+        },
+      };
+    }
+
+    case "replace-batch": {
+      const rawItems = Array.isArray(actionMsg?.items) ? actionMsg.items : [];
+      if (rawItems.length === 0) {
+        return { changed: false, state: base, error: "INVALID_MUSIC_URL" };
+      }
+      const valid = [];
+      for (let i = 0; i < rawItems.length; i += 1) {
+        const built = buildQueueItem(rawItems[i], actor, nowMs, i);
+        if (built) valid.push(built);
+      }
+      if (valid.length === 0) {
+        return { changed: false, state: base, error: "INVALID_MUSIC_URL" };
+      }
+      const nextHistory = pushHistory(getHistory(base), base?.current);
+      const [first, ...rest] = valid;
+      return {
+        changed: true,
+        state: {
+          current: first,
+          queue: rest.slice(0, MAX_MUSIC_QUEUE),
+          history: nextHistory,
           playing: true,
           positionSec: 0,
           updatedAt: nowMs,
@@ -311,6 +450,10 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
 
     case "skip": {
       if (!base?.current) return { changed: false, state: base };
+      const expectedItemId = typeof actionMsg?.expectedItemId === "string" ? actionMsg.expectedItemId : "";
+      if (expectedItemId && base.current.id !== expectedItemId) {
+        return { changed: false, state: base };
+      }
       return { changed: true, state: advanceQueue(base, nowMs) };
     }
 
@@ -320,6 +463,112 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
         return { changed: false, state: base };
       }
       return { changed: true, state: advanceQueue(base, nowMs) };
+    }
+
+    case "jump": {
+      if (!base) return { changed: false, state: base };
+      const itemId = String(actionMsg?.itemId || "");
+      if (!itemId) return { changed: false, state: base };
+
+      if (base.current?.id === itemId) {
+        return {
+          changed: true,
+          state: { ...base, playing: true, positionSec: 0, updatedAt: nowMs },
+        };
+      }
+
+      const existingQueue = Array.isArray(base.queue) ? base.queue : [];
+      const qIdx = existingQueue.findIndex((item) => item.id === itemId);
+      if (qIdx !== -1) {
+        const target = existingQueue[qIdx];
+        const nextQueue = existingQueue.filter((item) => item.id !== itemId);
+        const nextHistory = pushHistory(getHistory(base), base.current);
+        return {
+          changed: true,
+          state: {
+            current: target,
+            queue: nextQueue,
+            history: nextHistory,
+            playing: true,
+            positionSec: 0,
+            updatedAt: nowMs,
+          },
+        };
+      }
+
+      const existingHistory = getHistory(base);
+      const hIdx = existingHistory.findIndex((item) => item.id === itemId);
+      if (hIdx !== -1) {
+        const target = existingHistory[hIdx];
+        const replayed = { ...target, id: makeItemId(nowMs, 0) };
+        const filteredHistory = existingHistory.filter((_, idx) => idx !== hIdx);
+        const nextHistory = pushHistory(filteredHistory, base.current);
+        return {
+          changed: true,
+          state: {
+            current: replayed,
+            queue: existingQueue,
+            history: nextHistory,
+            playing: true,
+            positionSec: 0,
+            updatedAt: nowMs,
+          },
+        };
+      }
+
+      return { changed: false, state: base };
+    }
+
+    case "play-next": {
+      const existingQueue = Array.isArray(base?.queue) ? base.queue : [];
+      const history = getHistory(base);
+      const itemId = typeof actionMsg?.itemId === "string" ? actionMsg.itemId : "";
+      if (itemId) {
+        const idx = existingQueue.findIndex((item) => item.id === itemId);
+        if (idx === -1) return { changed: false, state: base };
+        if (idx === 0) return { changed: false, state: base };
+        const target = existingQueue[idx];
+        const nextQueue = [target, ...existingQueue.filter((_, i) => i !== idx)];
+        return { changed: true, state: { ...base, queue: nextQueue, history } };
+      }
+
+      const built = buildQueueItem(actionMsg, actor, nowMs, 0);
+      if (!built) {
+        return { changed: false, state: base, error: "INVALID_MUSIC_URL" };
+      }
+      if (!base?.current) {
+        return {
+          changed: true,
+          state: { current: built, queue: [], history, playing: true, positionSec: 0, updatedAt: nowMs },
+        };
+      }
+      const nextQueue = [built, ...existingQueue].slice(0, MAX_MUSIC_QUEUE);
+      return { changed: true, state: { ...base, queue: nextQueue, history } };
+    }
+
+    case "reorder": {
+      if (!base) return { changed: false, state: base };
+      const itemId = String(actionMsg?.itemId || "");
+      const targetItemId = String(actionMsg?.targetItemId || "");
+      const position = actionMsg?.position === "after" ? "after" : "before";
+      if (!itemId || !targetItemId || itemId === targetItemId) {
+        return { changed: false, state: base };
+      }
+      const existingQueue = Array.isArray(base.queue) ? base.queue : [];
+      const fromIdx = existingQueue.findIndex((item) => item.id === itemId);
+      const targetIdx = existingQueue.findIndex((item) => item.id === targetItemId);
+      if (fromIdx === -1 || targetIdx === -1) {
+        return { changed: false, state: base };
+      }
+      const moving = existingQueue[fromIdx];
+      const without = existingQueue.filter((_, i) => i !== fromIdx);
+      const newTargetIdx = without.findIndex((item) => item.id === targetItemId);
+      const insertAt = position === "after" ? newTargetIdx + 1 : newTargetIdx;
+      const nextQueue = [...without.slice(0, insertAt), moving, ...without.slice(insertAt)];
+      if (nextQueue.every((item, i) => item.id === existingQueue[i].id)) {
+        return { changed: false, state: base };
+      }
+      return { changed: true, state: { ...base, queue: nextQueue } };
     }
 
     case "remove": {
@@ -337,12 +586,122 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
       return { changed: true, state: { ...base, queue: nextQueue } };
     }
 
+    case "clear-history": {
+      if (!base) return { changed: false, state: null };
+      const history = getHistory(base);
+      if (history.length === 0) return { changed: false, state: base };
+      const existingQueue = Array.isArray(base.queue) ? base.queue : [];
+      if (!base.current && existingQueue.length === 0) {
+        return { changed: true, state: null };
+      }
+      return { changed: true, state: { ...base, history: [] } };
+    }
+
     case "clear": {
       if (!base) return { changed: false, state: null };
-      return { changed: true, state: null };
+      const history = getHistory(base);
+      if (!base.current && (!Array.isArray(base.queue) || base.queue.length === 0)) {
+        return { changed: false, state: base };
+      }
+      if (history.length === 0) {
+        return { changed: true, state: null };
+      }
+      return {
+        changed: true,
+        state: {
+          current: null,
+          queue: [],
+          history,
+          playing: false,
+          positionSec: 0,
+          updatedAt: nowMs,
+        },
+      };
     }
 
     default:
       return { changed: false, state: base, error: "INVALID_MUSIC_ACTION" };
+  }
+}
+
+/**
+ * Pure reducer for lightweight server-saved YouTube playlists.
+ * @param {Array<any> | null | undefined} playlists
+ * @param {any} actionMsg
+ * @param {{ clientId: string, nickname: string }} actor
+ * @param {"owner" | "admin" | "member"} callerRole
+ * @param {number} [nowMs]
+ */
+export function applySavedPlaylistAction(
+  playlists,
+  actionMsg,
+  actor,
+  callerRole,
+  nowMs = Date.now()
+) {
+  const list = Array.isArray(playlists) ? playlists : [];
+  const action = String(actionMsg?.action || "").trim();
+  const isMod = callerRole === "owner" || callerRole === "admin";
+
+  switch (action) {
+    case "save": {
+      if (list.length >= MAX_SAVED_PLAYLISTS) {
+        return { changed: false, playlists: list, error: "PLAYLIST_LIMIT_REACHED" };
+      }
+      const name = sanitizeText(actionMsg?.name, 80, "");
+      if (!name) {
+        return { changed: false, playlists: list, error: "INVALID_PLAYLIST_NAME" };
+      }
+      const rawUrl = typeof actionMsg?.url === "string" ? actionMsg.url.trim() : "";
+      const listId = parseYouTubePlaylistId(rawUrl);
+      if (!listId) {
+        return { changed: false, playlists: list, error: "INVALID_PLAYLIST_URL" };
+      }
+      if (list.some((p) => p.listId === listId)) {
+        return { changed: false, playlists: list, error: "PLAYLIST_DUPLICATE" };
+      }
+      const safeUrl = `https://www.youtube.com/playlist?list=${listId}`;
+      const entry = {
+        id: `pl-${nowMs.toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        url: safeUrl,
+        listId,
+        addedBy: sanitizeText(actor?.nickname, 40, "Member"),
+        addedByClientId: String(actor?.clientId || ""),
+        createdAt: nowMs,
+      };
+      return { changed: true, playlists: [...list, entry] };
+    }
+
+    case "rename": {
+      const id = String(actionMsg?.id || "");
+      const target = list.find((p) => p.id === id);
+      if (!target) return { changed: false, playlists: list };
+      if (!isMod && target.addedByClientId !== actor?.clientId) {
+        return { changed: false, playlists: list, error: "FORBIDDEN" };
+      }
+      const name = sanitizeText(actionMsg?.name, 80, "");
+      if (!name) {
+        return { changed: false, playlists: list, error: "INVALID_PLAYLIST_NAME" };
+      }
+      if (target.name === name) return { changed: false, playlists: list };
+      return {
+        changed: true,
+        playlists: list.map((p) => (p.id === id ? { ...p, name } : p)),
+      };
+    }
+
+    case "delete": {
+      const id = String(actionMsg?.id || "");
+      const target = list.find((p) => p.id === id);
+      if (!target) return { changed: false, playlists: list };
+      if (!isMod && target.addedByClientId !== actor?.clientId) {
+        return { changed: false, playlists: list, error: "FORBIDDEN" };
+      }
+      return { changed: true, playlists: list.filter((p) => p.id !== id) };
+    }
+
+    default:
+      return { changed: false, playlists: list, error: "INVALID_PLAYLIST_ACTION" };
   }
 }

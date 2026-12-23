@@ -118,19 +118,18 @@ export function VoiceControlBar({
         <button
           type="button"
           onClick={onToggleMusicPanel}
-          className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
+          className={`flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
             showMusicPanel
               ? "bg-white text-[#111214]"
-              : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
+              : musicPlaying
+                ? "bg-kordon-green text-[#111214]"
+                : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
           }`}
           aria-label={t("voice.music.openAria")}
           aria-pressed={showMusicPanel}
           title={t("voice.music.title")}
         >
           <Music className="h-5 w-5" />
-          {musicPlaying && (
-            <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-[#111214] bg-kordon-green" />
-          )}
         </button>
       )}
 

@@ -1,6 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useState, type DragEvent, type FormEvent } from "react";
 import {
   AlertTriangle,
+  ArrowUpToLine,
+  ChevronDown,
+  ChevronRight,
+  GripVertical,
   Music,
   Pause,
   Play,
@@ -15,6 +19,7 @@ import { useI18n } from "../i18n";
 import type { MusicQueueItem } from "../types/protocol";
 import type { VoiceMusicController } from "../hooks/useVoiceMusic";
 import { formatMusicTime, getYouTubeThumbnailUrl } from "../lib/youtubeEmbed";
+import { VoiceMusicPlaylistsTab } from "./VoiceMusicPlaylistsTab";
 import { Slider } from "./ui/slider";
 
 interface VoiceMusicDrawerProps {
@@ -43,16 +48,22 @@ function TrackThumbnail({ item, sizeClass }: { item: MusicQueueItem; sizeClass: 
   );
 }
 
-/** Right-side synchronized voice-room music player and queue drawer. */
+/** Right-side synchronized voice-room music player, queue, history, and playlists drawer. */
 export function VoiceMusicDrawer({
   controller,
   deafened = false,
   onClose,
 }: VoiceMusicDrawerProps) {
   const { t } = useI18n();
+  const [tab, setTab] = useState<"queue" | "playlists">("queue");
   const [urlInput, setUrlInput] = useState("");
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
+
   const {
     activeMusic,
+    savedPlaylists,
     volume,
     localMuted,
     adding,
@@ -64,6 +75,7 @@ export function VoiceMusicDrawer({
 
   const current = activeMusic?.current ?? null;
   const queue = activeMusic?.queue ?? [];
+  const history = activeMusic?.history ?? [];
   const totalCount = (current ? 1 : 0) + queue.length;
   const effectiveVolume = deafened || localMuted ? 0 : volume;
   const isLive = durationSec > 86400;
@@ -74,6 +86,28 @@ export function VoiceMusicDrawer({
     if (!urlInput.trim() || adding) return;
     const ok = await controller.enqueueUrl(urlInput);
     if (ok) setUrlInput("");
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+    if (!dragId || dragId === targetId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position = e.clientY - rect.top < rect.height / 2 ? "before" : "after";
+    setDropTarget((prev) =>
+      prev && prev.id === targetId && prev.position === position ? prev : { id: targetId, position }
+    );
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>, targetId: string) => {
+    e.preventDefault();
+    if (dragId && dragId !== targetId) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const position = e.clientY - rect.top < rect.height / 2 ? "before" : "after";
+      controller.reorderQueue(dragId, targetId, position);
+    }
+    setDragId(null);
+    setDropTarget(null);
   };
 
   return (
@@ -101,174 +135,291 @@ export function VoiceMusicDrawer({
         </button>
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="shrink-0 border-b border-[#262833] px-3.5 py-3">
-        <div className="flex items-stretch gap-2">
-          <input
-            type="text"
-            value={urlInput}
-            onChange={(e) => {
-              setUrlInput(e.target.value);
-              if (inputError) controller.clearInputError();
-            }}
-            placeholder={t("voice.music.urlPlaceholder")}
-            aria-label={t("voice.music.urlPlaceholder")}
-            className="box-border h-9 min-w-0 flex-1 rounded-md border border-[#2c2e39] bg-[#1c1e26] px-2.5 text-xs text-white placeholder-[#7f8494] focus:border-kordon-red focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={adding || !urlInput.trim()}
-            className="box-border inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-md bg-kordon-red px-3 text-xs font-semibold leading-none text-white transition-colors hover:bg-[#c92a2a] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus className="h-3.5 w-3.5 shrink-0" />
-            <span>{t("voice.music.addButton")}</span>
-          </button>
-        </div>
-        {inputError && (
-          <p className="mt-1.5 text-[11px] text-[#f87171]">
-            {inputError === "queueFull" ? t("voice.music.queueFull") : t("voice.music.invalidUrl")}
-          </p>
-        )}
-      </form>
+      <div className="grid shrink-0 grid-cols-2 gap-1 border-b border-[#262833] bg-[#121318] p-1.5">
+        <button
+          type="button"
+          onClick={() => setTab("queue")}
+          className={`rounded-md py-1.5 text-xs font-medium transition-colors ${
+            tab === "queue" ? "bg-[#262833] text-white" : "text-[#8f95a6] hover:text-[#d6d9e2]"
+          }`}
+        >
+          {t("voice.music.tabQueue")}
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab("playlists")}
+          className={`inline-flex items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-medium transition-colors ${
+            tab === "playlists" ? "bg-[#262833] text-white" : "text-[#8f95a6] hover:text-[#d6d9e2]"
+          }`}
+        >
+          <span>{t("voice.music.tabPlaylists")}</span>
+          {savedPlaylists.length > 0 && (
+            <span className="tabular-nums text-[10px] text-[#9aa0ae]">{savedPlaylists.length}</span>
+          )}
+        </button>
+      </div>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
-        {current ? (
-          <div className="rounded-xl border border-[#2a2c38] bg-[#1a1b22] p-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-medium text-[#8f95a6]">
-                {t("voice.music.nowPlaying")}
-              </span>
-              {isLive && (
-                <span className="rounded border border-kordon-green/40 bg-kordon-green/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-kordon-green">
-                  {t("voice.music.liveBadge")}
-                </span>
-              )}
+      {tab === "playlists" ? (
+        <VoiceMusicPlaylistsTab controller={controller} onSwitchToQueue={() => setTab("queue")} />
+      ) : (
+        <>
+          <form onSubmit={(e) => void handleSubmit(e)} className="shrink-0 border-b border-[#262833] px-3.5 py-3">
+            <div className="flex items-stretch gap-2">
+              <input
+                type="text"
+                value={urlInput}
+                onChange={(e) => {
+                  setUrlInput(e.target.value);
+                  if (inputError) controller.clearInputError();
+                }}
+                placeholder={t("voice.music.urlPlaceholder")}
+                aria-label={t("voice.music.urlPlaceholder")}
+                className="box-border h-9 min-w-0 flex-1 rounded-md border border-[#2c2e39] bg-[#1c1e26] px-2.5 text-xs text-white placeholder-[#7f8494] focus:border-kordon-red focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={adding || !urlInput.trim()}
+                className="box-border inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-md bg-kordon-red px-3.5 text-xs font-semibold leading-none text-white transition-colors hover:bg-[#c92a2a] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Plus className="h-3.5 w-3.5 shrink-0" />
+                <span>{t("voice.music.addButton")}</span>
+              </button>
             </div>
-
-            <div className="mt-2.5 flex items-center gap-3">
-              <TrackThumbnail item={current} sizeClass="h-14 w-20" />
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-sm font-semibold text-white" title={current.title}>
-                  {current.title}
-                </div>
-                {current.author && (
-                  <div className="truncate text-xs text-[#a5a9b8]">{current.author}</div>
-                )}
-                <div className="mt-0.5 truncate text-[11px] text-[#7f8494]">
-                  {t("voice.music.addedBy", { name: current.addedByName })}
-                </div>
-              </div>
-            </div>
-
-            {embedError && (
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#5c3d2e] bg-[#2a1d17] px-2.5 py-2 text-[11px] text-[#f5b995]">
-                <span className="flex min-w-0 items-center gap-1.5">
-                  <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                  <span className="truncate">{t("voice.music.embedBlocked")}</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={controller.skip}
-                  className="shrink-0 font-semibold text-white hover:underline"
-                >
-                  {t("voice.music.skipAria")}
-                </button>
-              </div>
+            {inputError && (
+              <p className="mt-1.5 text-[11px] text-[#f87171]">
+                {inputError === "queueFull" ? t("voice.music.queueFull") : t("voice.music.invalidUrl")}
+              </p>
             )}
+          </form>
 
-            {!isLive && (
-              <div className="mt-3 space-y-1">
-                <Slider
-                  value={[Math.min(livePositionSec, seekMax)]}
-                  min={0}
-                  max={seekMax}
-                  step={1}
-                  aria-label={t("voice.music.seekAria")}
-                  onValueChange={(vals) => {
-                    const next = vals[0];
-                    if (typeof next === "number") controller.seek(next);
-                  }}
-                />
-                <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8f95a6]">
-                  <span>{formatMusicTime(livePositionSec)}</span>
-                  <span>{durationSec > 0 ? formatMusicTime(durationSec) : "--:--"}</span>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={activeMusic?.playing ? controller.pause : controller.play}
-                aria-label={activeMusic?.playing ? t("voice.music.pauseAria") : t("voice.music.playAria")}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111214] transition-colors hover:bg-[#e5e7eb]"
-              >
-                {activeMusic?.playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 pl-0.5" />}
-              </button>
-              <button
-                type="button"
-                onClick={controller.skip}
-                aria-label={t("voice.music.skipAria")}
-                title={t("voice.music.skipAria")}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-[#343746]"
-              >
-                <SkipForward className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                onClick={controller.clear}
-                aria-label={t("voice.music.clearAria")}
-                title={t("voice.music.clearAria")}
-                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#a5a9b8] transition-colors hover:bg-kordon-red hover:text-white"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
-            <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1e2029] text-[#8f95a6]">
-              <Music className="h-5 w-5" />
-            </div>
-            <p className="mt-3 text-sm font-semibold text-[#e6e7ec]">{t("voice.music.emptyTitle")}</p>
-            <p className="mt-1 text-xs leading-relaxed text-[#8f95a6]">{t("voice.music.emptyHint")}</p>
-          </div>
-        )}
-
-        {queue.length > 0 && (
-          <div className="mt-4">
-            <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#8f95a6]">
-              <span>{t("voice.music.upNext")}</span>
-              <span className="tabular-nums">{queue.length}</span>
-            </div>
-            <div className="space-y-1.5">
-              {queue.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex items-center gap-2.5 rounded-lg border border-[#242632] bg-[#191a21] p-2"
-                >
-                  <TrackThumbnail item={item} sizeClass="h-10 w-14" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-xs font-medium text-[#f2f3f5]" title={item.title}>
-                      {item.title}
-                    </div>
-                    <div className="truncate text-[11px] text-[#8f95a6]">
-                      {t("voice.music.addedBy", { name: item.addedByName })}
-                    </div>
-                  </div>
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
+            {history.length > 0 && (
+              <div className="mb-3 rounded-lg border border-[#22242f] bg-[#17181f]">
+                <div className="flex items-center justify-between px-2.5 py-1.5">
                   <button
                     type="button"
-                    onClick={() => controller.removeItem(item.id)}
-                    aria-label={t("voice.music.removeAria")}
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
+                    onClick={() => setHistoryOpen((prev) => !prev)}
+                    className="flex items-center gap-1.5 text-[11px] font-medium text-[#8f95a6] hover:text-[#d6d9e2]"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    {historyOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    <span>{t("voice.music.played")}</span>
+                    <span className="tabular-nums text-[#6d7282]">{history.length}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={controller.clearHistory}
+                    className="text-[11px] text-[#7f8494] transition-colors hover:text-[#f87171]"
+                  >
+                    {t("voice.music.clearHistory")}
                   </button>
                 </div>
-              ))}
-            </div>
+                {historyOpen && (
+                  <div className="max-h-40 space-y-1 overflow-y-auto border-t border-[#22242f] p-1.5">
+                    {history.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => controller.jumpToItem(item.id)}
+                        className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left opacity-55 transition-opacity hover:bg-[#232530] hover:opacity-100"
+                      >
+                        <TrackThumbnail item={item} sizeClass="h-7 w-10" />
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-[#c5c7d0]" title={item.title}>
+                          {item.title}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {current ? (
+              <div className="rounded-xl border border-[#2a2c38] bg-[#1a1b22] p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[11px] font-medium text-[#8f95a6]">
+                    {t("voice.music.nowPlaying")}
+                  </span>
+                  {isLive && (
+                    <span className="rounded border border-kordon-green/40 bg-kordon-green/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-kordon-green">
+                      {t("voice.music.liveBadge")}
+                    </span>
+                  )}
+                </div>
+
+                <div className="mt-2.5 flex items-center gap-3">
+                  <TrackThumbnail item={current} sizeClass="h-14 w-20" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm font-semibold text-white" title={current.title}>
+                      {current.title}
+                    </div>
+                    {current.author && (
+                      <div className="truncate text-xs text-[#a5a9b8]">{current.author}</div>
+                    )}
+                    <div className="mt-0.5 truncate text-[11px] text-[#7f8494]">
+                      {t("voice.music.addedBy", { name: current.addedByName })}
+                    </div>
+                  </div>
+                </div>
+
+                {embedError && (
+                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#5c3d2e] bg-[#2a1d17] px-2.5 py-2 text-[11px] text-[#f5b995]">
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{t("voice.music.embedBlocked")}</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={controller.skip}
+                      className="shrink-0 font-semibold text-white hover:underline"
+                    >
+                      {t("voice.music.skipAria")}
+                    </button>
+                  </div>
+                )}
+
+                {!isLive && (
+                  <div className="mt-3 space-y-1">
+                    <Slider
+                      value={[Math.min(livePositionSec, seekMax)]}
+                      min={0}
+                      max={seekMax}
+                      step={1}
+                      aria-label={t("voice.music.seekAria")}
+                      onValueChange={(vals) => {
+                        const next = vals[0];
+                        if (typeof next === "number") controller.seek(next);
+                      }}
+                    />
+                    <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8f95a6]">
+                      <span>{formatMusicTime(livePositionSec)}</span>
+                      <span>{durationSec > 0 ? formatMusicTime(durationSec) : "--:--"}</span>
+                    </div>
+                  </div>
+                )}
+
+                <div className="mt-3 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={activeMusic?.playing ? controller.pause : controller.play}
+                    aria-label={activeMusic?.playing ? t("voice.music.pauseAria") : t("voice.music.playAria")}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111214] transition-colors hover:bg-[#e5e7eb]"
+                  >
+                    {activeMusic?.playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 pl-0.5" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={controller.skip}
+                    aria-label={t("voice.music.skipAria")}
+                    title={t("voice.music.skipAria")}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-[#343746]"
+                  >
+                    <SkipForward className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={controller.clear}
+                    aria-label={t("voice.music.clearAria")}
+                    title={t("voice.music.clearAria")}
+                    className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#a5a9b8] transition-colors hover:bg-kordon-red hover:text-white"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
+                <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1e2029] text-[#8f95a6]">
+                  <Music className="h-5 w-5" />
+                </div>
+                <p className="mt-3 text-sm font-semibold text-[#e6e7ec]">{t("voice.music.emptyTitle")}</p>
+                <p className="mt-1 text-xs leading-relaxed text-[#8f95a6]">{t("voice.music.emptyHint")}</p>
+              </div>
+            )}
+
+            {queue.length > 0 && (
+              <div className="mt-4">
+                <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#8f95a6]">
+                  <span>{t("voice.music.upNext")}</span>
+                  <span className="tabular-nums">{queue.length}</span>
+                </div>
+                <div className="space-y-1.5">
+                  {queue.map((item, idx) => {
+                    const isDragging = dragId === item.id;
+                    const dropBefore = dropTarget?.id === item.id && dropTarget.position === "before";
+                    const dropAfter = dropTarget?.id === item.id && dropTarget.position === "after";
+                    return (
+                      <div
+                        key={item.id}
+                        draggable
+                        onDragStart={(e) => {
+                          setDragId(item.id);
+                          e.dataTransfer.effectAllowed = "move";
+                          e.dataTransfer.setData("text/plain", item.id);
+                        }}
+                        onDragOver={(e) => handleDragOver(e, item.id)}
+                        onDragLeave={() => {
+                          setDropTarget((prev) => (prev?.id === item.id ? null : prev));
+                        }}
+                        onDrop={(e) => handleDrop(e, item.id)}
+                        onDragEnd={() => {
+                          setDragId(null);
+                          setDropTarget(null);
+                        }}
+                        className={`flex items-center gap-1.5 rounded-lg border bg-[#191a21] p-1.5 transition-opacity ${
+                          isDragging ? "border-[#3c3f4f] opacity-50" : "border-[#242632]"
+                        } ${dropBefore ? "border-t-2 border-t-kordon-green" : ""} ${
+                          dropAfter ? "border-b-2 border-b-kordon-green" : ""
+                        }`}
+                      >
+                        <span
+                          aria-label={t("voice.music.dragAria")}
+                          className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-[#6d7282] active:cursor-grabbing"
+                        >
+                          <GripVertical className="h-3.5 w-3.5" />
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => controller.jumpToItem(item.id)}
+                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                        >
+                          <TrackThumbnail item={item} sizeClass="h-9 w-12" />
+                          <div className="min-w-0 flex-1">
+                            <div className="truncate text-xs font-medium text-[#f2f3f5]" title={item.title}>
+                              {item.title}
+                            </div>
+                            <div className="truncate text-[11px] text-[#8f95a6]">
+                              {t("voice.music.addedBy", { name: item.addedByName })}
+                            </div>
+                          </div>
+                        </button>
+                        {idx > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => controller.playNextItem(item.id)}
+                            aria-label={t("voice.music.playNextAria")}
+                            title={t("voice.music.playNextAria")}
+                            className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
+                          >
+                            <ArrowUpToLine className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => controller.removeItem(item.id)}
+                          aria-label={t("voice.music.removeAria")}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
 
       <div className="shrink-0 border-t border-[#262833] bg-[#111216] px-3.5 py-2.5">
         <div className="flex items-center gap-2.5">

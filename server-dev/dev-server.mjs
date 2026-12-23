@@ -44,7 +44,9 @@ import {
 } from "../server-worker/shared/sessionResume.js";
 import {
   MAX_MUSIC_QUEUE,
+  applySavedPlaylistAction,
   applyVoiceMusicAction,
+  parseYouTubePlaylistHtml,
   parseYouTubePlaylistXml,
 } from "../server-worker/shared/voiceMusic.js";
 
@@ -803,19 +805,42 @@ export function createKordonDevServer(options = {}) {
         return;
       }
       try {
-        const feedResp = await fetch(
-          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
-          { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
-        );
-        if (!feedResp.ok) {
-          res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
-          res.end(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }));
-          return;
+        let items = [];
+        let source = "html";
+        try {
+          const htmlResp = await fetch(
+            `https://www.youtube.com/playlist?list=${encodeURIComponent(listId)}`,
+            {
+              headers: {
+                "Accept-Language": "en-US,en;q=0.9",
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              },
+            }
+          );
+          if (htmlResp.ok) {
+            const html = (await htmlResp.text()).slice(0, 2_000_000);
+            items = parseYouTubePlaylistHtml(html, MAX_MUSIC_QUEUE);
+          }
+        } catch {
+          items = [];
         }
-        const xml = await feedResp.text();
-        const items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
+        if (items.length === 0) {
+          source = "rss";
+          const feedResp = await fetch(
+            `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
+            { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
+          );
+          if (!feedResp.ok) {
+            res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
+            res.end(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }));
+            return;
+          }
+          const xml = await feedResp.text();
+          items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
+        }
         res.writeHead(200, { "Content-Type": "application/json", ...corsHeaders() });
-        res.end(JSON.stringify({ items }));
+        res.end(JSON.stringify({ items, source }));
       } catch {
         res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
         res.end(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }));
@@ -1207,6 +1232,24 @@ export function createKordonDevServer(options = {}) {
           if (result.state) map.set(channelId, result.state);
           else map.delete(channelId);
           broadcastMusic(joinedRoomId, channelId, result.state);
+          break;
+        }
+        case "music-playlist": {
+          const result = applySavedPlaylistAction(
+            room.musicPlaylists,
+            msg,
+            { clientId: peer.clientId, nickname: peer.nickname },
+            roleOf(room, peer.clientId),
+            Date.now()
+          );
+          if (result.error) {
+            sendJson(socket, { type: "error", code: result.error, message: result.error });
+            return;
+          }
+          if (!result.changed) return;
+          room.musicPlaylists = result.playlists;
+          persist();
+          broadcastRoom(joinedRoomId, { type: "music-playlists-updated", playlists: result.playlists });
           break;
         }
         case "voice-state":

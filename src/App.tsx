@@ -49,7 +49,7 @@ export default function App() {
   const [showVoiceChat, setShowVoiceChat] = useState(false);
   const [showMusicPanel, setShowMusicPanel] = useState(false);
   const activeRoomServerUrl = session.savedRooms.find((r) => r.roomId === session.room?.roomId)?.serverUrl || session.settings.serverUrl;
-  const voiceMusic = useVoiceMusic({ room: session.room, channelId: session.you?.channelId ?? null, serverUrl: activeRoomServerUrl, sendSignalMessage: session.sendSignalMessage });
+  const voiceMusic = useVoiceMusic({ room: session.room, channelId: session.you?.channelId ?? null, currentClientId: session.you?.clientId ?? null, serverUrl: activeRoomServerUrl, sendSignalMessage: session.sendSignalMessage });
   const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
   const layoutRef = useRef(layoutWidths);
   layoutRef.current = layoutWidths;
