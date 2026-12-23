@@ -127,6 +127,16 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.0',
+        date: '2026-12-23',
+        summary: 'Synchronized shared voice room music player and playlist queue.',
+        highlights: [
+          'Added a Shared Music panel inside voice channels so everyone in the room listens in sync with shared play, pause, seek, and skip controls.',
+          'Supports YouTube videos, YouTube playlists, SoundCloud tracks, and direct HTTPS audio links, with an aligned Live badge for continuous streams.',
+          'Each listener controls their own music volume independently, and queues clear automatically when the voice channel becomes empty.',
+        ],
+      },
+      {
         version: '1.5.4',
         date: '2026-12-14',
         summary: 'Interactive message reaction details popover.',
@@ -290,6 +300,16 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.0',
+        date: '2026-12-23',
+        summary: 'Ses kanallarında senkron Ortak Müzik çalar ve playlist sırası.',
+        highlights: [
+          'Ses odalarına herkesin aynı saniyede dinleyip birlikte kontrol edebildiği Ortak Müzik paneli eklendi.',
+          'YouTube videoları, YouTube oynatma listeleri, SoundCloud parçaları ve doğrudan HTTPS ses bağlantıları destekleniyor.',
+          'Her katılımcı kendi müzik sesini bağımsız ayarlar; ses kanalı boşalınca sıra kendiliğinden temizlenir.',
+        ],
+      },
       {
         version: '1.5.4',
         date: '2026-12-14',
