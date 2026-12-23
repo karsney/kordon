@@ -178,6 +178,7 @@ export const voice: TranslationDict["voice"] = {
     loadingTracks: "Şarkılar yükleniyor...",
     playlistEmptyTracks: "Bu listede şarkı bulunamadı.",
     botLabel: "Müzik",
+    openPanelButton: "Müzik Panelini Aç",
     addToQueueAria: "Sıraya ekle",
     playNowAria: "Şimdi çal",
     toastTrackAdded: "Sıraya eklendi",

@@ -129,7 +129,7 @@ export function VoiceControlBar({
           aria-pressed={showMusicPanel}
           title={t("voice.music.title")}
         >
-          <Music className="h-5 w-5" />
+          <Music className="h-5 w-5 -translate-x-[1px]" />
         </button>
       )}
 

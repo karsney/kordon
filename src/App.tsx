@@ -12,7 +12,7 @@ import { useChannelMutes } from "./hooks/useChannelMutes";
 import { useDirectMessages } from "./hooks/useDirectMessages";
 import { useVoiceMusic } from "./hooks/useVoiceMusic";
 import { VoiceMusicEngine } from "./components/VoiceMusicEngine";
-import { VoiceMusicDrawer } from "./components/VoiceMusicDrawer";
+import { VoiceMusicDrawer } from "./components/VoiceMusicDrawer"; import { GlobalInputContextMenu } from "./components/GlobalInputContextMenu";
 import { Titlebar } from "./components/Titlebar";
 import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen";
 import { ServerRail } from "./components/ServerRail";
@@ -255,7 +255,7 @@ export default function App() {
                   onKickPeer={requestKickPeer}
                   onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
                   onChangePeerVolume={session.updatePeerVolume} onToggleChannelMute={toggleChannelMute}
-                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel} onOpenMusicPanel={(cid) => { exitDmMode(); if (session.you?.channelId !== cid) void session.selectVoiceChannel(cid); else session.setActiveView({ kind: "voice", channelId: cid }); setShowVoiceChat(false); setShowMusicPanel(true); }}
+                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel} musicController={voiceMusic} onOpenMusicPanel={(cid) => { exitDmMode(); if (session.you?.channelId !== cid) void session.selectVoiceChannel(cid); else session.setActiveView({ kind: "voice", channelId: cid }); setShowVoiceChat(false); setShowMusicPanel(true); }}
                 />
                 <ResizeHandle
                   onDelta={(dx) => clampWidth("channelWidth", dx, 200, 340)}
@@ -535,7 +535,7 @@ export default function App() {
         onOpenServerGuide={() => setServerGuideOpen(true)}
       />
 
-      <KordonToaster />
+      <KordonToaster /><GlobalInputContextMenu />
       <VoiceMusicEngine music={voiceMusic.activeMusic} volume={voiceMusic.volume} muted={Boolean(session.you?.deafened || voiceMusic.localMuted)} onProgress={voiceMusic.setPlayerProgress} onEmbedError={voiceMusic.setEmbedError} onEnded={voiceMusic.reportEnded} />
       </div>
     </I18nProvider>

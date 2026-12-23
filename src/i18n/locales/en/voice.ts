@@ -176,6 +176,7 @@ export const voice = {
     loadingTracks: "Loading tracks...",
     playlistEmptyTracks: "No tracks found in this playlist.",
     botLabel: "Music",
+    openPanelButton: "Open Music Panel",
     addToQueueAria: "Add to queue",
     playNowAria: "Play now",
     toastTrackAdded: "Added to queue",

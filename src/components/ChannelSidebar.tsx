@@ -22,6 +22,7 @@ import { ServerIconModal } from "./ServerIconModal";
 import { ServerSettingsModal } from "./ServerSettingsModal";
 import { VoiceTimerBadge } from "./VoiceTimerBadge";
 import { VoiceMusicSidebarItem } from "./VoiceMusicSidebarItem";
+import type { VoiceMusicController } from "../hooks/useVoiceMusic";
 import { TextChannelList } from "./TextChannelList";
 import { DmList } from "./DmList";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
@@ -80,7 +81,7 @@ interface ChannelSidebarProps {
   onChangePeerVolume: (peerId: string, volumePct: number) => void;
   onToggleChannelMute: (channelId: string) => void;
   dmModeActive?: boolean; openDmIds: string[]; onOpenDm: (targetClientId: string) => void; onSelectDm: (dmChannelId: string) => void;
-  onOpenMusicPanel?: (channelId: string) => void;
+  musicController?: VoiceMusicController; onOpenMusicPanel?: (channelId: string) => void;
   onError: (msg: string) => void;
 }
 
@@ -92,7 +93,7 @@ export function ChannelSidebar({
   onChangePresenceStatus, onCreateChannel, onUpdateChannel, onDeleteChannel,
   onUpdateRoomName, onUpdateRoomIcon, onUpdateRoomPin, onSetMemberRole, onTransferOwnership, onRequestChannelUnlock, onMovePeer,
   onRotateInvite, onLeaveServer, onKickPeer, onDisconnectVoice, onChangePeerVolume,
-  onToggleChannelMute, dmModeActive = false, openDmIds, onOpenDm, onSelectDm, onOpenMusicPanel, onError,
+  onToggleChannelMute, dmModeActive = false, openDmIds, onOpenDm, onSelectDm, musicController, onOpenMusicPanel, onError,
 }: ChannelSidebarProps) {
   const { t } = useI18n();
   const [serverMenuOpen, setServerMenuOpen] = useState(false);
@@ -317,7 +318,7 @@ export function ChannelSidebar({
                         />
                       ))}
                       {room.voiceMusic?.[ch.id]?.current && onOpenMusicPanel && (
-                        <VoiceMusicSidebarItem music={room.voiceMusic[ch.id]} onClick={() => onOpenMusicPanel(ch.id)} />
+                        <VoiceMusicSidebarItem music={room.voiceMusic[ch.id]} isInChannel={joined} deafened={Boolean(you?.deafened)} controller={musicController} onOpenPanel={() => onOpenMusicPanel(ch.id)} />
                       )}
                     </div>
                   )}

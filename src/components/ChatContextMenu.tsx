@@ -71,7 +71,7 @@ export function buildMessageContextItems(opts: MessageContextOpts): ContextMenuI
 }
 
 export function buildInputContextItems(
-  inputEl: HTMLInputElement,
+  inputEl: HTMLInputElement | HTMLTextAreaElement,
   onChangeValue: (next: string) => void,
   onPasteImage?: (file: File) => void
 ): ContextMenuItem[] {

@@ -186,7 +186,7 @@ export function UserProfilePopover({
                         <Slider
                           min={APP_CONFIG.audio.minPeerVolumePct}
                           max={APP_CONFIG.audio.maxPeerVolumePct}
-                          step={5}
+                          step={1}
                           value={[volumePct]}
                           onValueChange={([v]) => onChangeVolume(peer.clientId, v)}
                         />
