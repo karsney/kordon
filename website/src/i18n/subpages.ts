@@ -127,6 +127,15 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.1',
+        date: '2026-12-24',
+        summary: 'Playlist link loading fix and Shared Music layout polish.',
+        highlights: [
+          'Fixed YouTube and YouTube Music playlist links failing to load by converting WebSocket server addresses to HTTPS before fetching playlist tracks.',
+          'Shortened the link placeholder and empty-state hint, removed the extra caption under the volume slider, and aligned the Add button cleanly.',
+        ],
+      },
+      {
         version: '1.6.0',
         date: '2026-12-23',
         summary: 'Synchronized shared voice room music player and playlist queue.',
@@ -300,6 +309,15 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.1',
+        date: '2026-12-24',
+        summary: 'Playlist bağlantısı yükleme düzeltmesi ve Ortak Müzik düzen cilası.',
+        highlights: [
+          'YouTube ve YouTube Music oynatma listelerinin yüklenmemesi sorunu, sunucu adresi HTTPS biçimine çevrilerek düzeltildi.',
+          'Bağlantı kutusundaki uzun yazı ve boş durum metni sadeleştirildi, ses barının altındaki ekstra yazı kaldırıldı ve Ekle düğmesi hizalandı.',
+        ],
+      },
       {
         version: '1.6.0',
         date: '2026-12-23',
