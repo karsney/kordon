@@ -10,6 +10,9 @@ import { useChannelDeleteFlow } from "./hooks/useChannelDeleteFlow";
 import { useChannelPinPrompt } from "./hooks/useChannelPinPrompt";
 import { useChannelMutes } from "./hooks/useChannelMutes";
 import { useDirectMessages } from "./hooks/useDirectMessages";
+import { useVoiceMusic } from "./hooks/useVoiceMusic";
+import { VoiceMusicEngine } from "./components/VoiceMusicEngine";
+import { VoiceMusicDrawer } from "./components/VoiceMusicDrawer";
 import { Titlebar } from "./components/Titlebar";
 import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen";
 import { ServerRail } from "./components/ServerRail";
@@ -44,6 +47,8 @@ export default function App() {
   const [deleteMessageConfirmId, setDeleteMessageConfirmId] = useState<string | null>(null);
   const [showMembers, setShowMembers] = useState(true);
   const [showVoiceChat, setShowVoiceChat] = useState(false);
+  const [showMusicPanel, setShowMusicPanel] = useState(false);
+  const voiceMusic = useVoiceMusic({ room: session.room, channelId: session.you?.channelId ?? null, serverUrl: session.settings.serverUrl, sendSignalMessage: session.sendSignalMessage });
   const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
   const layoutRef = useRef(layoutWidths);
   layoutRef.current = layoutWidths;
@@ -276,6 +281,8 @@ export default function App() {
                       streamStats={session.streamStats}
                       watchedPeerIds={session.watchedPeerIds}
                       showSideChat={showVoiceChat}
+                      showMusicPanel={showMusicPanel}
+                      musicPlaying={Boolean(voiceMusic.activeMusic?.current && voiceMusic.activeMusic.playing)}
                       reconnecting={
                         session.status !== "connected" && Boolean(session.you?.channelId)
                       }
@@ -299,8 +306,12 @@ export default function App() {
                         session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })
                       }
                       onOpenSettings={() => setSettingsOpen(true)}
-                      onToggleSideChat={() => setShowVoiceChat((v) => !v)}
+                      onToggleSideChat={() => setShowVoiceChat((v) => { if (!v) setShowMusicPanel(false); return !v; })}
+                      onToggleMusicPanel={() => setShowMusicPanel((v) => { if (!v) setShowVoiceChat(false); return !v; })}
                     />
+                    {showMusicPanel && (
+                      <VoiceMusicDrawer controller={voiceMusic} deafened={Boolean(session.you?.deafened)} onClose={() => setShowMusicPanel(false)} />
+                    )}
                     {showVoiceChat && activeTextChannel && (
                       <>
                         <ResizeHandle
@@ -524,6 +535,7 @@ export default function App() {
       />
 
       <KordonToaster />
+      <VoiceMusicEngine music={voiceMusic.activeMusic} volume={voiceMusic.volume} muted={Boolean(session.you?.deafened || voiceMusic.localMuted)} onProgress={voiceMusic.setPlayerProgress} onEmbedError={voiceMusic.setEmbedError} onEnded={voiceMusic.reportEnded} />
       </div>
     </I18nProvider>
   );

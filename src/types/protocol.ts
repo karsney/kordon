@@ -196,6 +196,29 @@ export interface RejoinRequest {
   requestedAt: number;
 }
 
+export type MusicProvider = "youtube" | "soundcloud" | "audio";
+
+export interface MusicQueueItem {
+  id: string;
+  provider?: MusicProvider;
+  videoId: string;
+  sourceUrl?: string;
+  thumbnailUrl?: string;
+  title: string;
+  author: string;
+  addedById: string;
+  addedByName: string;
+  addedAt: number;
+}
+
+export interface VoiceMusicState {
+  current: MusicQueueItem | null;
+  queue: MusicQueueItem[];
+  playing: boolean;
+  positionSec: number;
+  updatedAt: number;
+}
+
 export interface RoomSnapshot {
   roomId: string;
   name: string;
@@ -208,6 +231,7 @@ export interface RoomSnapshot {
   members?: RoomMember[];
   rejoinRequests?: RejoinRequest[];
   messages: ChatMessage[];
+  voiceMusic?: Record<string, VoiceMusicState>;
 }
 
 export interface IceServerConfig {
@@ -296,6 +320,27 @@ export type ClientToServerMessage =
   | { type: "rejoin-decision"; targetClientId: string; approve: boolean }
   | { type: "leave-room" }
   | { type: "typing"; channelId: string }
+  | {
+      type: "music-action";
+      channelId: string;
+      action: "enqueue" | "enqueue-batch" | "play" | "pause" | "seek" | "skip" | "remove" | "clear" | "ended";
+      videoId?: string;
+      url?: string;
+      sourceUrl?: string;
+      thumbnailUrl?: string;
+      title?: string;
+      author?: string;
+      items?: Array<{
+        provider?: MusicProvider;
+        videoId?: string;
+        sourceUrl?: string;
+        thumbnailUrl?: string;
+        title?: string;
+        author?: string;
+      }>;
+      positionSec?: number;
+      itemId?: string;
+    }
   | { type: "ping"; ts: number };
 
 export type ServerToClientMessage =
@@ -317,6 +362,7 @@ export type ServerToClientMessage =
   | { type: "chat-updated"; message: ChatMessage }
   | { type: "chat-deleted"; messageId: string }
   | { type: "peer-typing"; channelId: string; clientId: string; nickname: string }
+  | { type: "music-updated"; channelId: string; state: VoiceMusicState | null }
   | { type: "stream-watch-request"; viewerId: string }
   | { type: "stream-unwatch-request"; viewerId: string }
   | {

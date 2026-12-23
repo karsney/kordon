@@ -252,3 +252,14 @@ export function handleRejoinRejected(
   ctx.teardownSession(true);
   toast.error(ctx.translateSession("modals.rejoin.rejectedToast", { roomName: msg.roomName }));
 }
+
+export function applyVoiceMusicMessage(
+  prev: RoomSnapshot | null,
+  msg: Extract<ServerToClientMessage, { type: "music-updated" }>
+): RoomSnapshot | null {
+  if (!prev) return prev;
+  const nextMusic = { ...(prev.voiceMusic ?? {}) };
+  if (msg.state) nextMusic[msg.channelId] = msg.state;
+  else delete nextMusic[msg.channelId];
+  return { ...prev, voiceMusic: nextMusic };
+}

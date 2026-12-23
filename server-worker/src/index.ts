@@ -40,6 +40,13 @@ import {
   isKickedReconnectBlocked,
   shouldMarkStreamPending,
 } from "../shared/sessionResume.js";
+import {
+  MAX_MUSIC_QUEUE,
+  applyVoiceMusicAction,
+  parseYouTubePlaylistXml,
+  type VoiceMusicActionInput,
+  type VoiceMusicStateData,
+} from "../shared/voiceMusic.js";
 
 interface Env {
   ROOM_HUB: DurableObjectNamespace<RoomHub>;
@@ -452,6 +459,7 @@ export class RoomHub extends DurableObject<Env> {
   private cachedMemberSecrets: Record<string, string> | null = null;
   private cachedRoomTokenKey: string | null = null;
   private cachedUploadLimits: Record<string, UploadLimitEntry> | null = null;
+  private musicByChannel = new Map<string, VoiceMusicStateData>();
   private pinAttemptChain: Promise<unknown> = Promise.resolve();
 
   private getAttachment(ws: WebSocket): SocketAttachment {
@@ -917,9 +925,52 @@ export class RoomHub extends DurableObject<Env> {
 
   private async syncVoiceTimersAfterLeave(): Promise<void> {
     const room = await this.loadRoom();
-    if (room && syncVoiceTimers(room, await this.peersForTimers())) {
+    if (!room) return;
+    const peers = await this.peersForTimers();
+    if (syncVoiceTimers(room, peers)) {
       await this.saveRoom(room);
       this.broadcastChannels(room);
+    }
+    this.pruneAllEmptyChannelMusic(room, peers);
+  }
+
+  private projectMusicFor(
+    room: PersistedRoom,
+    clientId: string
+  ): Record<string, VoiceMusicStateData> | undefined {
+    const role = roleOf(room, clientId);
+    const out: Record<string, VoiceMusicStateData> = {};
+    for (const [channelId, state] of this.musicByChannel.entries()) {
+      const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+      if (!ch || !canSeeChannel(role, ch.minRole)) continue;
+      out[channelId] = state;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  }
+
+  private broadcastMusic(
+    room: PersistedRoom,
+    channelId: string,
+    state: VoiceMusicStateData | null
+  ): void {
+    const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+    if (!ch) return;
+    const msg = JSON.stringify({ type: "music-updated", channelId, state });
+    for (const [sock, p] of this.getActiveSockets()) {
+      if (!canSeeChannel(roleOf(room, p.clientId), ch.minRole)) continue;
+      try {
+        sock.send(msg);
+      } catch {
+        // ignore closed sockets
+      }
+    }
+  }
+
+  private pruneAllEmptyChannelMusic(room: PersistedRoom, activePeers: PeerState[]): void {
+    for (const channelId of Array.from(this.musicByChannel.keys())) {
+      if (activePeers.some((p) => p.channelId === channelId)) continue;
+      this.musicByChannel.delete(channelId);
+      this.broadcastMusic(room, channelId, null);
     }
   }
 
@@ -1213,12 +1264,14 @@ export class RoomHub extends DurableObject<Env> {
     const rejoinRequests = isModerator
       ? this.rejoinRequestsList(await this.loadRejoinRequests())
       : undefined;
+    const voiceMusic = this.projectMusicFor(room, clientId);
     const snapshot = {
       ...safeRoom,
       channels: projectChannelsFor(room, clientId),
       messages: room.messages.filter((m) => accessibleIds.has(m.channelId) || isDmParticipant(m.channelId, clientId)),
       hasPin: Boolean(pin),
       peers: timerPeers,
+      ...(voiceMusic ? { voiceMusic } : {}),
       ...(isModerator ? { rejoinRequests } : {}),
     };
     ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken }));
@@ -1538,6 +1591,7 @@ export class RoomHub extends DurableObject<Env> {
             return;
           }
         }
+        const prevChannelId = peer.channelId;
         peer.channelId = channelId;
         if (channelId) {
           // Acik katilim: onceki yetkili kesme kaydi artik gecerli degil.
@@ -1549,10 +1603,37 @@ export class RoomHub extends DurableObject<Env> {
           peer.streamInfo = undefined;
         }
         this.setPeer(ws, peer);
-        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
+        const timerPeers = await this.peersForTimers();
+        const timersChanged = syncVoiceTimers(room, timerPeers);
         if (timersChanged) await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer });
         if (timersChanged) this.broadcastChannels(room);
+        if (prevChannelId && prevChannelId !== channelId) {
+          this.pruneAllEmptyChannelMusic(room, timerPeers);
+        }
+        break;
+      }
+
+      case "music-action": {
+        const channelId = String(msg.channelId || "");
+        if (!channelId || peer.channelId !== channelId) return;
+        const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+        if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        const result = applyVoiceMusicAction(
+          this.musicByChannel.get(channelId),
+          channelId,
+          msg as unknown as VoiceMusicActionInput,
+          { clientId: peer.clientId, nickname: peer.nickname },
+          Date.now()
+        );
+        if (result.error) {
+          ws.send(JSON.stringify({ type: "error", code: result.error, message: result.error, channelId }));
+          return;
+        }
+        if (!result.changed) return;
+        if (result.state) this.musicByChannel.set(channelId, result.state);
+        else this.musicByChannel.delete(channelId);
+        this.broadcastMusic(room, channelId, result.state);
         break;
       }
 
@@ -2190,11 +2271,13 @@ export class RoomHub extends DurableObject<Env> {
         this.setPeer(target[0], target[1]);
         await this.blockVoiceRestore(targetId);
         this.broadcast({ type: "peer-updated", peer: target[1] });
-        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
+        const timerPeers = await this.peersForTimers();
+        const timersChanged = syncVoiceTimers(room, timerPeers);
         if (timersChanged) {
           await this.saveRoom(room);
           this.broadcastChannels(room);
         }
+        this.pruneAllEmptyChannelMusic(room, timerPeers);
         break;
       }
 
@@ -2208,12 +2291,17 @@ export class RoomHub extends DurableObject<Env> {
         if (!targetCh || !target || !target[1].channelId) return;
         if (targetId !== peer.clientId && roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
         if (!canAccessChannel(room, target[1].clientId, targetCh)) return;
+        const prevChannelId = target[1].channelId;
         target[1].channelId = targetCh.id;
         this.setPeer(target[0], target[1]);
-        const timersChanged = syncVoiceTimers(room, await this.peersForTimers());
+        const timerPeers = await this.peersForTimers();
+        const timersChanged = syncVoiceTimers(room, timerPeers);
         if (timersChanged) await this.saveRoom(room);
         this.broadcast({ type: "peer-updated", peer: target[1] });
         if (timersChanged) this.broadcastChannels(room);
+        if (prevChannelId && prevChannelId !== targetCh.id) {
+          this.pruneAllEmptyChannelMusic(room, timerPeers);
+        }
         break;
       }
 
@@ -2388,6 +2476,7 @@ export class RoomHub extends DurableObject<Env> {
           this.cachedMemberSecrets = null;
           this.cachedRoomTokenKey = null;
           this.cachedPendingLeaves = null;
+          this.musicByChannel.clear();
           this.cachedVoiceRestoreBlocked = null;
           this.cachedPinLimits = null;
           this.cachedUploadLimits = null;
@@ -2516,6 +2605,39 @@ export default {
       return hub.fetch(`https://kordon.internal/attachment/${encodeURIComponent(attId)}`, {
         headers,
       });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/music/playlist") {
+      const listId = String(url.searchParams.get("list") || "").trim();
+      if (!/^[A-Za-z0-9_-]{10,64}$/.test(listId)) {
+        return new Response(JSON.stringify({ error: "INVALID_PLAYLIST_ID", items: [] }), {
+          status: 400,
+          headers: { "Content-Type": "application/json", ...corsHeaders() },
+        });
+      }
+      try {
+        const feedResp = await fetch(
+          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
+          { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
+        );
+        if (!feedResp.ok) {
+          return new Response(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }), {
+            status: 502,
+            headers: { "Content-Type": "application/json", ...corsHeaders() },
+          });
+        }
+        const xml = await feedResp.text();
+        const items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
+        return new Response(JSON.stringify({ items }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=120", ...corsHeaders() },
+        });
+      } catch {
+        return new Response(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }), {
+          status: 502,
+          headers: { "Content-Type": "application/json", ...corsHeaders() },
+        });
+      }
     }
 
     if (url.pathname === "/api/ice-servers") {

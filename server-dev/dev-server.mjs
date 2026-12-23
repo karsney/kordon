@@ -42,6 +42,11 @@ import {
   isKickedReconnectBlocked,
   shouldMarkStreamPending,
 } from "../server-worker/shared/sessionResume.js";
+import {
+  MAX_MUSIC_QUEUE,
+  applyVoiceMusicAction,
+  parseYouTubePlaylistXml,
+} from "../server-worker/shared/voiceMusic.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DEFAULT_DATA_FILE = path.join(__dirname, ".data.json");
@@ -325,6 +330,7 @@ export function createKordonDevServer(options = {}) {
   const voiceRestoreBlockedSet = new Set();
   const roomMemberSecrets = new Map();
   const roomTokenKeys = new Map();
+  const roomMusic = new Map();
   const roomAttachments = new Map();
   const roomUploadLimits = new Map();
   let pinLimits = createPinLimitState();
@@ -477,12 +483,58 @@ export function createKordonDevServer(options = {}) {
     }
   };
 
+  const getRoomMusicMap = (roomId) => {
+    let map = roomMusic.get(roomId);
+    if (!map) {
+      map = new Map();
+      roomMusic.set(roomId, map);
+    }
+    return map;
+  };
+
+  const projectMusicFor = (room, clientId) => {
+    const map = roomMusic.get(room.roomId);
+    if (!map || map.size === 0) return undefined;
+    const role = roleOf(room, clientId);
+    const out = {};
+    for (const [channelId, musicState] of map.entries()) {
+      const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+      if (!ch || !canSeeChannel(role, ch.minRole)) continue;
+      out[channelId] = musicState;
+    }
+    return Object.keys(out).length > 0 ? out : undefined;
+  };
+
+  const broadcastMusic = (roomId, channelId, musicState) => {
+    const rm = state.rooms[roomId];
+    const map = activeRooms.get(roomId);
+    if (!rm || !map) return;
+    const ch = rm.channels.find((c) => c.id === channelId && c.kind === "voice");
+    if (!ch) return;
+    for (const [sock, p] of map.entries()) {
+      if (!canSeeChannel(roleOf(rm, p.clientId), ch.minRole)) continue;
+      sendJson(sock, { type: "music-updated", channelId, state: musicState });
+    }
+  };
+
+  const pruneAllEmptyChannelMusic = (roomId) => {
+    const map = roomMusic.get(roomId);
+    if (!map || map.size === 0) return;
+    const peers = roomPeers(roomId);
+    for (const channelId of Array.from(map.keys())) {
+      if (peers.some((p) => p.channelId === channelId)) continue;
+      map.delete(channelId);
+      broadcastMusic(roomId, channelId, null);
+    }
+  };
+
   const syncVoiceTimersForRoom = (roomId) => {
     const rm = state.rooms[roomId];
     if (rm && syncVoiceTimers(rm, roomPeers(roomId))) {
       persist();
       broadcastChannelsForRoom(roomId);
     }
+    pruneAllEmptyChannelMusic(roomId);
   };
 
   const admitPeer = async (socket, room, opts, setJoinedRoomId) => {
@@ -571,12 +623,14 @@ export function createKordonDevServer(options = {}) {
     const accessibleIds = new Set(room.channels.filter((c) => canAccessChannel(room, clientId, c)).map((c) => c.id));
     const { pin, adminIds: _admins, ...safeRoom } = room;
     const isModerator = role === "owner" || role === "admin";
+    const voiceMusic = projectMusicFor(room, clientId);
     const snapshot = {
       ...safeRoom,
       channels: projectChannelsFor(room, clientId),
       messages: room.messages.filter((m) => accessibleIds.has(m.channelId) || isDmParticipant(m.channelId, clientId)),
       hasPin: Boolean(pin),
       peers: roomPeers(room.roomId),
+      ...(voiceMusic ? { voiceMusic } : {}),
       ...(isModerator ? { rejoinRequests: rejoinRequestsListFor(room.roomId) } : {}),
     };
     sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken });
@@ -738,6 +792,34 @@ export function createKordonDevServer(options = {}) {
         ...corsHeaders(),
       });
       res.end(Buffer.from(stored.bytes));
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/music/playlist") {
+      const listId = String(url.searchParams.get("list") || "").trim();
+      if (!/^[A-Za-z0-9_-]{10,64}$/.test(listId)) {
+        res.writeHead(400, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ error: "INVALID_PLAYLIST_ID", items: [] }));
+        return;
+      }
+      try {
+        const feedResp = await fetch(
+          `https://www.youtube.com/feeds/videos.xml?playlist_id=${encodeURIComponent(listId)}`,
+          { headers: { Accept: "application/atom+xml, application/xml, text/xml" } }
+        );
+        if (!feedResp.ok) {
+          res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
+          res.end(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }));
+          return;
+        }
+        const xml = await feedResp.text();
+        const items = parseYouTubePlaylistXml(xml, MAX_MUSIC_QUEUE);
+        res.writeHead(200, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ items }));
+      } catch {
+        res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ error: "PLAYLIST_FETCH_FAILED", items: [] }));
+      }
       return;
     }
 
@@ -1086,6 +1168,7 @@ export function createKordonDevServer(options = {}) {
               return;
             }
           }
+          const prevChannelId = peer.channelId;
           peer.channelId = cid;
           if (cid) {
             // Açık katılım: önceki yetkili kesme kaydı artık geçerli değil.
@@ -1100,6 +1183,30 @@ export function createKordonDevServer(options = {}) {
           if (timersChanged) persist();
           broadcastRoom(joinedRoomId, { type: "peer-updated", peer });
           if (timersChanged) broadcastChannels(joinedRoomId);
+          if (prevChannelId && prevChannelId !== cid) pruneAllEmptyChannelMusic(joinedRoomId);
+          break;
+        }
+        case "music-action": {
+          const channelId = String(msg.channelId || "");
+          if (!channelId || peer.channelId !== channelId) return;
+          const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+          if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+          const map = getRoomMusicMap(joinedRoomId);
+          const result = applyVoiceMusicAction(
+            map.get(channelId),
+            channelId,
+            msg,
+            { clientId: peer.clientId, nickname: peer.nickname },
+            Date.now()
+          );
+          if (result.error) {
+            sendJson(socket, { type: "error", code: result.error, message: result.error, channelId });
+            return;
+          }
+          if (!result.changed) return;
+          if (result.state) map.set(channelId, result.state);
+          else map.delete(channelId);
+          broadcastMusic(joinedRoomId, channelId, result.state);
           break;
         }
         case "voice-state":
@@ -1605,6 +1712,7 @@ export function createKordonDevServer(options = {}) {
             persist();
             broadcastChannels(joinedRoomId);
           }
+          pruneAllEmptyChannelMusic(joinedRoomId);
           break;
         }
         case "move-peer": {
@@ -1616,11 +1724,13 @@ export function createKordonDevServer(options = {}) {
           if (!targetCh || !target || !target[1].channelId) return;
           if (targetId !== peer.clientId && roleRank(callerRole) <= roleRank(roleOf(room, targetId))) return;
           if (!canAccessChannel(room, target[1].clientId, targetCh)) return;
+          const prevChannelId = target[1].channelId;
           target[1].channelId = targetCh.id;
           const timersChanged = syncVoiceTimers(room, roomPeers(joinedRoomId));
           if (timersChanged) persist();
           broadcastRoom(joinedRoomId, { type: "peer-updated", peer: target[1] });
           if (timersChanged) broadcastChannels(joinedRoomId);
+          if (prevChannelId && prevChannelId !== targetCh.id) pruneAllEmptyChannelMusic(joinedRoomId);
           break;
         }
         case "rotate-invite": {
@@ -1807,6 +1917,7 @@ export function createKordonDevServer(options = {}) {
             roomTokenKeys.delete(rid);
             roomAttachments.delete(rid);
             roomUploadLimits.delete(rid);
+            roomMusic.delete(rid);
             persist();
             break;
           }
@@ -1857,6 +1968,7 @@ export function createKordonDevServer(options = {}) {
           } else if (timersChanged) {
             broadcastChannels(rid);
           }
+          pruneAllEmptyChannelMusic(rid);
           broadcastRoom(rid, {
             type: "members-updated",
             members: room.members,

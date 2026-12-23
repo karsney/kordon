@@ -32,6 +32,8 @@ interface VoiceStageViewProps {
   streamStats?: StreamStatsSnapshot;
   watchedPeerIds: string[];
   showSideChat?: boolean;
+  showMusicPanel?: boolean;
+  musicPlaying?: boolean;
   hasUnreadChat?: boolean;
   /** Sinyal bağlantısı gerçekten koptu; kanal ve medya niyeti korunuyor. */
   reconnecting?: boolean;
@@ -51,6 +53,7 @@ interface VoiceStageViewProps {
   onDisconnectVoice: (peerId: string) => void;
   onOpenSettings: () => void;
   onToggleSideChat?: () => void;
+  onToggleMusicPanel?: () => void;
 }
 
 export function VoiceStageView({
@@ -71,6 +74,8 @@ export function VoiceStageView({
   streamStats,
   watchedPeerIds,
   showSideChat,
+  showMusicPanel,
+  musicPlaying,
   hasUnreadChat,
   reconnecting = false,
   onToggleMute,
@@ -89,6 +94,7 @@ export function VoiceStageView({
   onDisconnectVoice,
   onOpenSettings,
   onToggleSideChat,
+  onToggleMusicPanel,
 }: VoiceStageViewProps) {
   const { t } = useI18n();
   const [gridMode, setGridMode] = useState<"single" | "multi">("multi");
@@ -324,12 +330,15 @@ export function VoiceStageView({
         localCameraOn={localCameraOn}
         localStreaming={localStreaming}
         hasActiveWatches={activeWatchedIds.length > 0}
+        showMusicPanel={showMusicPanel}
+        musicPlaying={musicPlaying}
         onToggleMute={onToggleMute}
         onToggleDeafen={onToggleDeafen}
         onToggleCamera={onToggleCamera}
         onOpenShareModal={onOpenShareModal}
         onStopStream={onStopStream}
         onStopAllWatches={() => watchedPeerIds.forEach(onUnwatchPeer)}
+        onToggleMusicPanel={onToggleMusicPanel}
         onLeaveVoice={onLeaveVoice}
       />
     </div>

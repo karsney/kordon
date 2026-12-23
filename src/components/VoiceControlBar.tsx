@@ -6,6 +6,7 @@ import {
   MicOff,
   MonitorOff,
   MonitorUp,
+  Music,
   PhoneOff,
   SlidersHorizontal,
   Video,
@@ -19,12 +20,15 @@ interface VoiceControlBarProps {
   localCameraOn: boolean;
   localStreaming: boolean;
   hasActiveWatches: boolean;
+  showMusicPanel?: boolean;
+  musicPlaying?: boolean;
   onToggleMute: () => void;
   onToggleDeafen: () => void;
   onToggleCamera: () => void;
   onOpenShareModal: () => void;
   onStopStream: () => void;
   onStopAllWatches: () => void;
+  onToggleMusicPanel?: () => void;
   onLeaveVoice: () => void;
 }
 
@@ -34,12 +38,15 @@ export function VoiceControlBar({
   localCameraOn,
   localStreaming,
   hasActiveWatches,
+  showMusicPanel = false,
+  musicPlaying = false,
   onToggleMute,
   onToggleDeafen,
   onToggleCamera,
   onOpenShareModal,
   onStopStream,
   onStopAllWatches,
+  onToggleMusicPanel,
   onLeaveVoice,
 }: VoiceControlBarProps) {
   const { t } = useI18n();
@@ -106,6 +113,26 @@ export function VoiceControlBar({
       >
         {localStreaming ? <MonitorOff className="h-5 w-5" /> : <MonitorUp className="h-5 w-5" />}
       </button>
+
+      {onToggleMusicPanel && (
+        <button
+          type="button"
+          onClick={onToggleMusicPanel}
+          className={`relative flex h-12 w-12 items-center justify-center rounded-full transition-colors ${
+            showMusicPanel
+              ? "bg-white text-[#111214]"
+              : "bg-[#2b2d31] text-[#f2f3f5] hover:bg-[#3a3c42]"
+          }`}
+          aria-label={t("voice.music.openAria")}
+          aria-pressed={showMusicPanel}
+          title={t("voice.music.title")}
+        >
+          <Music className="h-5 w-5" />
+          {musicPlaying && (
+            <span className="absolute right-2 top-2 h-2.5 w-2.5 rounded-full border-2 border-[#111214] bg-kordon-green" />
+          )}
+        </button>
+      )}
 
       {hasActiveWatches && (
         <button
