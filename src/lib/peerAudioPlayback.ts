@@ -16,7 +16,13 @@ let gestureHooked = false;
 
 function getSharedAudioContext(): AudioContext {
   if (!sharedAudioCtx || sharedAudioCtx.state === "closed") {
-    sharedAudioCtx = new AudioContext();
+    const ctx = new AudioContext();
+    ctx.onstatechange = () => {
+      if (ctx.state === "suspended" && activeNodes.size > 0) {
+        void ctx.resume().catch(() => {});
+      }
+    };
+    sharedAudioCtx = ctx;
   }
   if (sharedAudioCtx.state === "suspended") {
     void sharedAudioCtx.resume().catch(() => {});

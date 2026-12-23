@@ -102,6 +102,36 @@ export function VoiceMusicDrawer({
   const [dragId, setDragId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{ id: string; position: "before" | "after" } | null>(null);
   const queueScrollRef = useRef<HTMLDivElement | null>(null);
+  const dragScrollRafRef = useRef<number | null>(null);
+  const dragScrollSpeedRef = useRef<number>(0);
+
+  const stopDragScroll = () => {
+    dragScrollSpeedRef.current = 0;
+    if (dragScrollRafRef.current !== null) {
+      window.cancelAnimationFrame(dragScrollRafRef.current);
+      dragScrollRafRef.current = null;
+    }
+  };
+
+  const ensureDragScrollLoop = () => {
+    if (dragScrollRafRef.current !== null) return;
+    const step = () => {
+      const container = queueScrollRef.current;
+      const speed = dragScrollSpeedRef.current;
+      if (!container || speed === 0) {
+        dragScrollRafRef.current = null;
+        return;
+      }
+      container.scrollTop += speed;
+      dragScrollRafRef.current = window.requestAnimationFrame(step);
+    };
+    dragScrollRafRef.current = window.requestAnimationFrame(step);
+  };
+
+  useEffect(() => {
+    if (!dragId) stopDragScroll();
+    return () => stopDragScroll();
+  }, [dragId]);
 
   const { activeMusic, savedPlaylists, volume, localMuted, adding, inputError, embedError } = controller;
 
@@ -123,9 +153,20 @@ export function VoiceMusicDrawer({
     const container = queueScrollRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
-    const edge = 48;
-    if (e.clientY - rect.top < edge) container.scrollTop -= 12;
-    else if (rect.bottom - e.clientY < edge) container.scrollTop += 12;
+    const edge = 56;
+    const topDist = e.clientY - rect.top;
+    const bottomDist = rect.bottom - e.clientY;
+    if (topDist < edge) {
+      const ratio = Math.max(0, Math.min(1, (edge - topDist) / edge));
+      dragScrollSpeedRef.current = -(0.8 + ratio * 2.8);
+      ensureDragScrollLoop();
+    } else if (bottomDist < edge) {
+      const ratio = Math.max(0, Math.min(1, (edge - bottomDist) / edge));
+      dragScrollSpeedRef.current = 0.8 + ratio * 2.8;
+      ensureDragScrollLoop();
+    } else {
+      dragScrollSpeedRef.current = 0;
+    }
   };
 
   const handleDragOver = (e: DragEvent<HTMLDivElement>, targetId: string) => {
@@ -147,6 +188,7 @@ export function VoiceMusicDrawer({
       const position = e.clientY - rect.top < rect.height / 2 ? "before" : "after";
       controller.reorderQueue(dragId, targetId, position);
     }
+    stopDragScroll();
     setDragId(null);
     setDropTarget(null);
   };
@@ -236,6 +278,11 @@ export function VoiceMusicDrawer({
           <div
             ref={queueScrollRef}
             onDragOver={handleContainerDragOver}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                dragScrollSpeedRef.current = 0;
+              }
+            }}
             className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3"
           >
             {history.length > 0 && (
@@ -370,69 +417,79 @@ export function VoiceMusicDrawer({
                     const dropBefore = dropTarget?.id === item.id && dropTarget.position === "before";
                     const dropAfter = dropTarget?.id === item.id && dropTarget.position === "after";
                     return (
-                      <div
-                        key={item.id}
-                        draggable
-                        onDragStart={(e) => {
-                          setDragId(item.id);
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData("text/plain", item.id);
-                        }}
-                        onDragOver={(e) => handleDragOver(e, item.id)}
-                        onDragLeave={() => {
-                          setDropTarget((prev) => (prev?.id === item.id ? null : prev));
-                        }}
-                        onDrop={(e) => handleDrop(e, item.id)}
-                        onDragEnd={() => {
-                          setDragId(null);
-                          setDropTarget(null);
-                        }}
-                        className={`flex items-center gap-1.5 rounded-lg border bg-[#191a21] p-1.5 transition-opacity ${
-                          isDragging ? "border-[#3c3f4f] opacity-50" : "border-[#242632]"
-                        } ${dropBefore ? "border-t-2 border-t-kordon-green" : ""} ${
-                          dropAfter ? "border-b-2 border-b-kordon-green" : ""
-                        }`}
-                      >
-                        <span
-                          aria-label={t("voice.music.dragAria")}
-                          className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-[#6d7282] active:cursor-grabbing"
+                      <div key={item.id} className="relative">
+                        {dropBefore && (
+                          <div className="pointer-events-none absolute -top-1 left-1 right-1 z-10 h-0.5 rounded-full bg-kordon-green" />
+                        )}
+                        <div
+                          draggable
+                          onDragStart={(e) => {
+                            setDragId(item.id);
+                            e.dataTransfer.effectAllowed = "move";
+                            e.dataTransfer.setData("text/plain", item.id);
+                          }}
+                          onDragOver={(e) => handleDragOver(e, item.id)}
+                          onDragLeave={() => {
+                            setDropTarget((prev) => (prev?.id === item.id ? null : prev));
+                          }}
+                          onDrop={(e) => handleDrop(e, item.id)}
+                          onDragEnd={() => {
+                            stopDragScroll();
+                            setDragId(null);
+                            setDropTarget(null);
+                          }}
+                          className={`flex items-center gap-1.5 rounded-lg border p-1.5 transition-colors ${
+                            isDragging
+                              ? "border-[#3c3f4f] bg-[#191a21] opacity-45"
+                              : dropBefore || dropAfter
+                                ? "border-[#343746] bg-[#222532]"
+                                : "border-[#242632] bg-[#191a21]"
+                          }`}
                         >
-                          <GripVertical className="h-3.5 w-3.5" />
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => controller.jumpToItem(item.id)}
-                          className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                        >
-                          <TrackThumbnail item={item} sizeClass="h-9 w-12" />
-                          <div className="min-w-0 flex-1">
-                            <div className="truncate text-xs font-medium text-[#f2f3f5]" title={item.title}>
-                              {item.title}
-                            </div>
-                            <div className="truncate text-[11px] text-[#8f95a6]">
-                              {t("voice.music.addedBy", { name: item.addedByName })}
-                            </div>
-                          </div>
-                        </button>
-                        {idx > 0 && (
+                          <span
+                            aria-label={t("voice.music.dragAria")}
+                            className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-[#6d7282] active:cursor-grabbing"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
                           <button
                             type="button"
-                            onClick={() => controller.playNextItem(item.id)}
-                            aria-label={t("voice.music.playNextAria")}
-                            title={t("voice.music.playNextAria")}
+                            onClick={() => controller.jumpToItem(item.id)}
+                            className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                          >
+                            <TrackThumbnail item={item} sizeClass="h-9 w-12" />
+                            <div className="min-w-0 flex-1">
+                              <div className="truncate text-xs font-medium text-[#f2f3f5]" title={item.title}>
+                                {item.title}
+                              </div>
+                              <div className="truncate text-[11px] text-[#8f95a6]">
+                                {t("voice.music.addedBy", { name: item.addedByName })}
+                              </div>
+                            </div>
+                          </button>
+                          {idx > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => controller.playNextItem(item.id)}
+                              aria-label={t("voice.music.playNextAria")}
+                              title={t("voice.music.playNextAria")}
+                              className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
+                            >
+                              <ArrowUpToLine className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => controller.removeItem(item.id)}
+                            aria-label={t("voice.music.removeAria")}
                             className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
                           >
-                            <ArrowUpToLine className="h-3.5 w-3.5" />
+                            <X className="h-3.5 w-3.5" />
                           </button>
+                        </div>
+                        {dropAfter && (
+                          <div className="pointer-events-none absolute -bottom-1 left-1 right-1 z-10 h-0.5 rounded-full bg-kordon-green" />
                         )}
-                        <button
-                          type="button"
-                          onClick={() => controller.removeItem(item.id)}
-                          aria-label={t("voice.music.removeAria")}
-                          className="flex h-6 w-6 shrink-0 items-center justify-center rounded text-[#8f95a6] transition-colors hover:bg-[#262833] hover:text-white"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
                       </div>
                     );
                   })}

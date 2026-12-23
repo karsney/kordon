@@ -217,6 +217,7 @@ export function createPeerSession(
     session.recoveryTimer = clearTimer(session.recoveryTimer);
     session.offerTimer = clearTimer(session.offerTimer);
     session.recovery.markHealthy();
+    if (session.audioNodes) resumePeerAudioNode(session.audioNodes);
     deps.onConnectionIssue(peerId, false);
   };
 

@@ -62,7 +62,7 @@ export function formatGameActivityDetail(
 const isTauriEnv =
   typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-const POLL_INTERVAL_MS = 10_000;
+const POLL_INTERVAL_MS = 15_000;
 
 interface DetectedGamePayload {
   name: string;

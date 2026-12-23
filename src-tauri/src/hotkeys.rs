@@ -68,11 +68,24 @@ pub fn start_poller(app: AppHandle, shared: SharedHotkeys) {
         let mut was_deafen = false;
 
         loop {
-            std::thread::sleep(Duration::from_millis(12));
             let cfg = match shared.lock() {
                 Ok(guard) => guard.clone(),
-                Err(_) => continue,
+                Err(_) => {
+                    std::thread::sleep(Duration::from_millis(100));
+                    continue;
+                }
             };
+
+            let has_ptt = cfg.ptt_enabled && cfg.ptt_vk.is_some();
+            let has_toggle = cfg.mute_vk.is_some() || cfg.deafen_vk.is_some();
+            let sleep_ms = if has_ptt {
+                12
+            } else if has_toggle {
+                25
+            } else {
+                250
+            };
+            std::thread::sleep(Duration::from_millis(sleep_ms));
 
             if cfg.ptt_enabled {
                 if let Some(vk) = cfg.ptt_vk {

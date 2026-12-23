@@ -170,6 +170,10 @@ mod win_impl {
 }
 
 #[tauri::command]
-pub fn detect_game_activity() -> Option<DetectedGame> {
-    win_impl::scan_running_game().map(|(name, detail)| DetectedGame { name, detail })
+pub async fn detect_game_activity() -> Result<Option<DetectedGame>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        win_impl::scan_running_game().map(|(name, detail)| DetectedGame { name, detail })
+    })
+    .await
+    .map_err(|err| err.to_string())
 }

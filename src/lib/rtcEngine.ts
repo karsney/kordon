@@ -268,7 +268,7 @@ export class RtcEngine implements MediaTransport {
         this.lastSpeaking = speaking; this.callbacks.onSpeakingChange(speaking);
       }
       this.meterTickCount += 1;
-      if (this.meterTickCount % pingEvery === 0) void this.pollVoicePing();
+      if (this.meterTickCount % pingEvery === 0 && (this.windowFocused || this.screenConfig)) void this.pollVoicePing();
     }, ms);
   }
 
