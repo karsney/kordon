@@ -127,6 +127,18 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.3',
+        date: '2026-12-24',
+        summary: 'Voice late-joiner fix, zero-lag Shared Music, universal saved playlists, and UI polish.',
+        highlights: [
+          'Fixed one-way or missing voice audio when joining active multi-person voice channels by serializing negotiation per peer and avoiding simultaneous offer collisions.',
+          'Eliminated background lag during music playback by updating only the drawer progress bar and lazy-loading track thumbnails.',
+          'Made saved playlists universal so YouTube playlists, SoundCloud links, and direct HTTPS audio streams can all be saved and played.',
+          'Added track thumbnails and artist names in expanded playlists with explicit Add to queue, Play next, and Play now buttons.',
+          'Added drag auto-scroll in the music queue, a clickable Music row under active voice channels, standardized toast feedback, and animated chevrons.',
+        ],
+      },
+      {
         version: '1.6.2',
         date: '2026-12-24',
         summary: 'Full YouTube playlists, played history, drag-and-drop queue, and saved server playlists.',
@@ -321,6 +333,18 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.3',
+        date: '2026-12-24',
+        summary: 'Sonradan katılımda ses düzeltmesi, sıfır kasma Ortak Müzik, evrensel listeler ve arayüz cilası.',
+        highlights: [
+          'Çok kişili aktif ses odalarına sonradan katılınca yaşanan tek yönlü veya eksik ses sorunu, eş zamanlı teklif çakışmaları önlenerek ve müzakere sıralanarak düzeltildi.',
+          'Müzik çalarken ana ekranın her saniye yenilenmesi kaldırıldı; yalnızca açık olan ilerleme çubuğu güncellenir ve küçük görseller tembel yüklenir.',
+          'Kayıtlı listeler evrensel hale getirildi; YouTube listeleri, SoundCloud bağlantıları ve doğrudan HTTPS ses yayınları birlikte kaydedilip çalınabilir.',
+          'Açılan liste parçalarında küçük kapak görseli ve sanatçı adı gösterilir; satıra tıklayınca doğrudan çalmak yerine sıraya ekle, sıradaki yap ve şimdi çal düğmeleri kullanılır.',
+          'Sırada sürüklerken üst ve alt kenarda otomatik kaydırma, aktif ses kanalı altında tıklanabilir Müzik satırı, sağ alt toast bildirimleri ve animasyonlu açılma okları eklendi.',
+        ],
+      },
       {
         version: '1.6.2',
         date: '2026-12-24',
