@@ -127,6 +127,16 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.4',
+        date: '2026-12-24',
+        summary: 'Background gaming optimizations, broader voice audio reliability, and smooth queue drag scroll.',
+        highlights: [
+          'Reduced background CPU and GPU load during fullscreen games with adaptive hotkey polling, non-blocking game detection, paused unfocused timers, and skipped idle connection stats.',
+          'Improved voice audio reliability across any room size and background joins by resuming peer playback when connections recover and keeping shared audio contexts active.',
+          'Smoothed Shared Music queue auto-scrolling during drag-and-drop with proportional speed and a clearer green drop indicator bar.',
+        ],
+      },
+      {
         version: '1.6.3',
         date: '2026-12-24',
         summary: 'Voice late-joiner fix, zero-lag Shared Music, universal saved playlists, and UI polish.',
@@ -333,6 +343,16 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.4',
+        date: '2026-12-24',
+        summary: 'Arka plan oyun optimizasyonları, daha dayanıklı ses devamlılığı ve akıcı sürükleme kaydırması.',
+        highlights: [
+          'Oyun sırasında arka plan işlemci ve ekran kartı yükü azaltıldı: kısayol yoklaması uyarlamalı hale getirildi, oyun algılama ana hattı bloklamadan daha seyrek çalışıyor, odak dışıyken oda süresi sayacı duruyor ve ekran paylaşmıyorken boşta bağlantı sorguları atlanıyor.',
+          'Oda büyüklüğünden bağımsız olarak arka planda veya yeniden bağlantılarda sesin takılmadan devam etmesi için uzak oynatıcı ve ortak ses bağlamı otomatik sürdürülüyor.',
+          'Müzik sırasında kenara sürüklerken oluşan sert sıçrama yerine yumuşak ve kontrollü hızda otomatik kaydırma ile belirgin yeşil hedef çizgisi eklendi.',
+        ],
+      },
       {
         version: '1.6.3',
         date: '2026-12-24',
