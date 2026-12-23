@@ -4,6 +4,7 @@ import {
   parseYouTubeVideoId,
   type MusicProvider,
 } from "../../server-worker/shared/voiceMusic.js";
+import { serverHttpBase } from "./fileAttachment";
 
 export { parseMusicSource, parseYouTubePlaylistId, parseYouTubeVideoId };
 export type { MusicProvider };
@@ -114,7 +115,7 @@ export async function fetchYouTubePlaylist(
   serverUrl: string,
   playlistId: string
 ): Promise<PlaylistTrackMeta[]> {
-  const base = String(serverUrl || "").trim().replace(/\/+$/, "");
+  const base = serverHttpBase(String(serverUrl || "").trim()).replace(/\/+$/, "");
   if (!base.startsWith("http")) return [];
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 5000);

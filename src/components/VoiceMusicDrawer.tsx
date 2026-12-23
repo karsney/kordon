@@ -101,8 +101,8 @@ export function VoiceMusicDrawer({
         </button>
       </div>
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="shrink-0 border-b border-[#262833] p-3">
-        <div className="flex items-center gap-2">
+      <form onSubmit={(e) => void handleSubmit(e)} className="shrink-0 border-b border-[#262833] px-3.5 py-3">
+        <div className="flex items-stretch gap-2">
           <input
             type="text"
             value={urlInput}
@@ -112,14 +112,14 @@ export function VoiceMusicDrawer({
             }}
             placeholder={t("voice.music.urlPlaceholder")}
             aria-label={t("voice.music.urlPlaceholder")}
-            className="h-9 min-w-0 flex-1 rounded-md border border-[#2c2e39] bg-[#1c1e26] px-2.5 text-xs text-white placeholder-[#7f8494] focus:border-kordon-red focus:outline-none"
+            className="box-border h-9 min-w-0 flex-1 rounded-md border border-[#2c2e39] bg-[#1c1e26] px-2.5 text-xs text-white placeholder-[#7f8494] focus:border-kordon-red focus:outline-none"
           />
           <button
             type="submit"
             disabled={adding || !urlInput.trim()}
-            className="inline-flex h-9 shrink-0 items-center gap-1 rounded-md bg-kordon-red px-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#c92a2a] disabled:cursor-not-allowed disabled:opacity-50"
+            className="box-border inline-flex h-9 shrink-0 items-center justify-center gap-1 rounded-md bg-kordon-red px-3 text-xs font-semibold leading-none text-white transition-colors hover:bg-[#c92a2a] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5 shrink-0" />
             <span>{t("voice.music.addButton")}</span>
           </button>
         </div>
@@ -130,7 +130,7 @@ export function VoiceMusicDrawer({
         )}
       </form>
 
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
         {current ? (
           <div className="rounded-xl border border-[#2a2c38] bg-[#1a1b22] p-3">
             <div className="flex items-center justify-between gap-2">
@@ -270,7 +270,7 @@ export function VoiceMusicDrawer({
         )}
       </div>
 
-      <div className="shrink-0 border-t border-[#262833] bg-[#111216] p-3">
+      <div className="shrink-0 border-t border-[#262833] bg-[#111216] px-3.5 py-2.5">
         <div className="flex items-center gap-2.5">
           <button
             type="button"
@@ -295,7 +295,6 @@ export function VoiceMusicDrawer({
             {effectiveVolume}%
           </span>
         </div>
-        <p className="mt-1 text-[10px] text-[#7f8494]">{t("voice.music.personalVolumeHint")}</p>
       </div>
     </aside>
   );
