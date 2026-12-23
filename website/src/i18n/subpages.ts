@@ -127,6 +127,18 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.2',
+        date: '2026-12-24',
+        summary: 'Full YouTube playlists, played history, drag-and-drop queue, and saved server playlists.',
+        highlights: [
+          'Loaded full YouTube playlists up to 100 tracks with automatic RSS fallback instead of the previous 15-song cap.',
+          'Added a collapsible Played history above Now Playing so finished and skipped tracks stay dimmed and can be clicked to replay.',
+          'Added click-to-jump playback across the queue and history, Play Next promotion, and drag-and-drop queue reordering.',
+          'Added a shared Playlists tab to save up to 10 YouTube playlists per server, browse tracks, play all, add to queue, copy links, or delete your own lists.',
+          'Updated the Music button in the voice control bar to match camera and screen share styling without a corner badge.',
+        ],
+      },
+      {
         version: '1.6.1',
         date: '2026-12-24',
         summary: 'Playlist link loading fix and Shared Music layout polish.',
@@ -309,6 +321,18 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.2',
+        date: '2026-12-24',
+        summary: 'Tam YouTube listeleri, geçilenler geçmişi, sürükle bırak sıra ve kayıtlı sunucu listeleri.',
+        highlights: [
+          'YouTube oynatma listeleri artık önceki 15 şarkı sınırı yerine 100 şarkıya kadar tam olarak yükleniyor.',
+          'Şimdi Çalıyor kartının üstüne açılıp kapanabilen Geçilenler bölümü eklendi; biten veya geçilen şarkılar soluk görünür ve tıklayınca tekrar çalar.',
+          'Hem sırada hem geçmişte tıklanan şarkıya geçiş, sıradaki yapma ve sürükleyip bırakarak sıra düzenleme eklendi.',
+          'Ortak Müzik paneline herkesin ortak görebileceği Listeler sekmesi eklendi; sunucu başına 10 YouTube listesi kaydedilebilir, tek tek şarkı seçilebilir ve kendi eklediğin listeler silinebilir.',
+          'Alt kontrol çubuğundaki müzik düğmesi köşe noktası olmadan kamera ve ekran paylaşımı düğmeleriyle uyumlu hale getirildi.',
+        ],
+      },
       {
         version: '1.6.1',
         date: '2026-12-24',
