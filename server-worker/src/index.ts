@@ -466,7 +466,7 @@ export class RoomHub extends DurableObject<Env> {
   private cachedMemberSecrets: Record<string, string> | null = null;
   private cachedRoomTokenKey: string | null = null;
   private cachedUploadLimits: Record<string, UploadLimitEntry> | null = null;
-  private musicByChannel = new Map<string, VoiceMusicStateData>();
+  private cachedMusicByChannel: Map<string, VoiceMusicStateData> | null = null;
   private pinAttemptChain: Promise<unknown> = Promise.resolve();
 
   private getAttachment(ws: WebSocket): SocketAttachment {
@@ -930,6 +930,28 @@ export class RoomHub extends DurableObject<Env> {
     await this.syncVoiceTimersAfterLeave();
   }
 
+  private async loadMusicMap(): Promise<Map<string, VoiceMusicStateData>> {
+    if (this.cachedMusicByChannel) return this.cachedMusicByChannel;
+    const raw = await this.ctx.storage.get<Record<string, VoiceMusicStateData>>("voice-music");
+    const map = new Map<string, VoiceMusicStateData>();
+    if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+      for (const [k, v] of Object.entries(raw)) {
+        if (v && typeof v === "object") map.set(k, v);
+      }
+    }
+    this.cachedMusicByChannel = map;
+    return map;
+  }
+
+  private async saveMusicMap(map: Map<string, VoiceMusicStateData>): Promise<void> {
+    this.cachedMusicByChannel = map;
+    if (map.size === 0) {
+      await this.ctx.storage.delete("voice-music");
+      return;
+    }
+    await this.ctx.storage.put("voice-music", Object.fromEntries(map.entries()));
+  }
+
   private async syncVoiceTimersAfterLeave(): Promise<void> {
     const room = await this.loadRoom();
     if (!room) return;
@@ -938,16 +960,17 @@ export class RoomHub extends DurableObject<Env> {
       await this.saveRoom(room);
       this.broadcastChannels(room);
     }
-    this.pruneAllEmptyChannelMusic(room, peers);
+    await this.pruneAllEmptyChannelMusic(room, peers);
   }
 
-  private projectMusicFor(
+  private async projectMusicFor(
     room: PersistedRoom,
     clientId: string
-  ): Record<string, VoiceMusicStateData> | undefined {
+  ): Promise<Record<string, VoiceMusicStateData> | undefined> {
+    const map = await this.loadMusicMap();
     const role = roleOf(room, clientId);
     const out: Record<string, VoiceMusicStateData> = {};
-    for (const [channelId, state] of this.musicByChannel.entries()) {
+    for (const [channelId, state] of map.entries()) {
       const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
       if (!ch || !canSeeChannel(role, ch.minRole)) continue;
       out[channelId] = state;
@@ -973,12 +996,16 @@ export class RoomHub extends DurableObject<Env> {
     }
   }
 
-  private pruneAllEmptyChannelMusic(room: PersistedRoom, activePeers: PeerState[]): void {
-    for (const channelId of Array.from(this.musicByChannel.keys())) {
+  private async pruneAllEmptyChannelMusic(room: PersistedRoom, activePeers: PeerState[]): Promise<void> {
+    const map = await this.loadMusicMap();
+    let changed = false;
+    for (const channelId of Array.from(map.keys())) {
       if (activePeers.some((p) => p.channelId === channelId)) continue;
-      this.musicByChannel.delete(channelId);
+      map.delete(channelId);
+      changed = true;
       this.broadcastMusic(room, channelId, null);
     }
+    if (changed) await this.saveMusicMap(map);
   }
 
   private broadcastChannels(room: PersistedRoom): void {
@@ -1271,7 +1298,7 @@ export class RoomHub extends DurableObject<Env> {
     const rejoinRequests = isModerator
       ? this.rejoinRequestsList(await this.loadRejoinRequests())
       : undefined;
-    const voiceMusic = this.projectMusicFor(room, clientId);
+    const voiceMusic = await this.projectMusicFor(room, clientId);
     const snapshot = {
       ...safeRoom,
       channels: projectChannelsFor(room, clientId),
@@ -1616,7 +1643,7 @@ export class RoomHub extends DurableObject<Env> {
         this.broadcast({ type: "peer-updated", peer });
         if (timersChanged) this.broadcastChannels(room);
         if (prevChannelId && prevChannelId !== channelId) {
-          this.pruneAllEmptyChannelMusic(room, timerPeers);
+          await this.pruneAllEmptyChannelMusic(room, timerPeers);
         }
         break;
       }
@@ -1626,8 +1653,9 @@ export class RoomHub extends DurableObject<Env> {
         if (!channelId || peer.channelId !== channelId) return;
         const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
         if (!ch || !canAccessChannel(room, peer.clientId, ch)) return;
+        const map = await this.loadMusicMap();
         const result = applyVoiceMusicAction(
-          this.musicByChannel.get(channelId),
+          map.get(channelId),
           channelId,
           msg as unknown as VoiceMusicActionInput,
           { clientId: peer.clientId, nickname: peer.nickname },
@@ -1638,8 +1666,9 @@ export class RoomHub extends DurableObject<Env> {
           return;
         }
         if (!result.changed) return;
-        if (result.state) this.musicByChannel.set(channelId, result.state);
-        else this.musicByChannel.delete(channelId);
+        if (result.state) map.set(channelId, result.state);
+        else map.delete(channelId);
+        await this.saveMusicMap(map);
         this.broadcastMusic(room, channelId, result.state);
         break;
       }
@@ -2303,7 +2332,7 @@ export class RoomHub extends DurableObject<Env> {
           await this.saveRoom(room);
           this.broadcastChannels(room);
         }
-        this.pruneAllEmptyChannelMusic(room, timerPeers);
+        await this.pruneAllEmptyChannelMusic(room, timerPeers);
         break;
       }
 
@@ -2326,7 +2355,7 @@ export class RoomHub extends DurableObject<Env> {
         this.broadcast({ type: "peer-updated", peer: target[1] });
         if (timersChanged) this.broadcastChannels(room);
         if (prevChannelId && prevChannelId !== targetCh.id) {
-          this.pruneAllEmptyChannelMusic(room, timerPeers);
+          await this.pruneAllEmptyChannelMusic(room, timerPeers);
         }
         break;
       }
@@ -2502,7 +2531,8 @@ export class RoomHub extends DurableObject<Env> {
           this.cachedMemberSecrets = null;
           this.cachedRoomTokenKey = null;
           this.cachedPendingLeaves = null;
-          this.musicByChannel.clear();
+          this.cachedMusicByChannel = new Map();
+          await this.ctx.storage.delete("voice-music");
           this.cachedVoiceRestoreBlocked = null;
           this.cachedPinLimits = null;
           this.cachedUploadLimits = null;
