@@ -68,6 +68,7 @@ export interface VoiceMusicActionInput {
     | "jump"
     | "play-next"
     | "reorder"
+    | "shuffle"
     | "remove"
     | "clear"
     | "clear-history"
@@ -110,6 +111,16 @@ export function parseYouTubePlaylistXml(
 ): Array<{ provider: "youtube"; videoId: string; title: string; author: string }>;
 export function parseYouTubePlaylistHtml(
   html: string,
+  maxItems?: number
+): Array<{ provider: "youtube"; videoId: string; title: string; author: string }>;
+export function parseYouTubeRadioHtml(
+  html: string,
+  seedVideoId?: string,
+  maxItems?: number
+): Array<{ provider: "youtube"; videoId: string; title: string; author: string }>;
+export function parseYouTubeRadioJson(
+  data: unknown,
+  seedVideoId?: string,
   maxItems?: number
 ): Array<{ provider: "youtube"; videoId: string; title: string; author: string }>;
 

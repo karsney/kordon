@@ -349,6 +349,7 @@ export type ClientToServerMessage =
         | "jump"
         | "play-next"
         | "reorder"
+        | "shuffle"
         | "remove"
         | "clear"
         | "clear-history"
@@ -383,7 +384,7 @@ export type ClientToServerMessage =
   | { type: "ping"; ts: number };
 
 export type ServerToClientMessage =
-  | { type: "room-snapshot"; snapshot: RoomSnapshot; you: PeerState; mediaToken?: string }
+  | { type: "room-snapshot"; snapshot: RoomSnapshot; you: PeerState; mediaToken?: string; serverNow?: number }
   | { type: "room-updated"; name: string; iconUrl?: string; hasPin?: boolean }
   | { type: "ownership-transferred"; ownerId: string; previousOwnerId: string }
   | { type: "peer-joined"; peer: PeerState }
@@ -401,7 +402,7 @@ export type ServerToClientMessage =
   | { type: "chat-updated"; message: ChatMessage }
   | { type: "chat-deleted"; messageId: string }
   | { type: "peer-typing"; channelId: string; clientId: string; nickname: string }
-  | { type: "music-updated"; channelId: string; state: VoiceMusicState | null }
+  | { type: "music-updated"; channelId: string; state: VoiceMusicState | null; serverNow?: number }
   | { type: "music-playlists-updated"; playlists: SavedMusicPlaylist[] }
   | { type: "stream-watch-request"; viewerId: string }
   | { type: "stream-unwatch-request"; viewerId: string }

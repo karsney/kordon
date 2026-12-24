@@ -191,5 +191,12 @@ export const voice: TranslationDict["voice"] = {
     toastPlaylistSaved: "Liste kaydedildi",
     toastPlaylistDeleted: "Liste silindi",
     toastLinkCopied: "Bağlantı kopyalandı",
+    shuffleAria: "Sırayı karıştır",
+    shufflePlay: "Karışık çal",
+    startRadioAria: "Radyo başlat",
+    toastShuffled: "Sıra karıştırıldı",
+    toastPlaylistShuffled: "{count} şarkı karışık başlatıldı",
+    toastRadioStarted: "Radyo {count} benzer şarkı ekledi",
+    toastRadioEmpty: "Benzer şarkı bulunamadı",
   },
 };

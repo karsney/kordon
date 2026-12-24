@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { computeMusicPosition } from "../../server-worker/shared/voiceMusic.js";
 import type { VoiceMusicState } from "../types/protocol";
+import { getServerNowMs } from "../lib/serverClock";
 import {
   buildSoundCloudEmbedUrl,
   buildYouTubeEmbedUrl,
@@ -17,7 +18,8 @@ interface VoiceMusicEngineProps {
   onEnded: (itemId: string) => void;
 }
 
-const DRIFT_THRESHOLD_SEC = 2.5;
+const DRIFT_THRESHOLD_SEC = 4.0;
+const SEEK_COOLDOWN_MS = 5000;
 const TRUSTED_YOUTUBE_ORIGINS = new Set([
   "https://www.youtube.com",
   "https://www.youtube-nocookie.com",
@@ -40,6 +42,8 @@ export function VoiceMusicEngine({
   const scIframeRef = useRef<HTMLIFrameElement | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const readyRef = useRef(false);
+  const ytPlayerStateRef = useRef<number>(-1);
+  const lastSeekAtRef = useRef<number>(0);
   const playerTimeRef = useRef(0);
   const durationRef = useRef(0);
   const endedForIdRef = useRef<string | null>(null);
@@ -72,27 +76,44 @@ export function VoiceMusicEngine({
   const syncPlayback = (forceSeek = false) => {
     const state = musicRef.current;
     if (!state?.current) return;
-    const expected = computeMusicPosition(state, Date.now());
+    const expected = computeMusicPosition(state, getServerNowMs());
+    const now = Date.now();
+    const canDriftSeek = now - lastSeekAtRef.current >= SEEK_COOLDOWN_MS;
 
     if (provider === "youtube" && ytIframeRef.current && readyRef.current) {
       const isLive = durationRef.current > 86400;
-      if (!isLive && (forceSeek || Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC)) {
+      const shouldInitialSeek = forceSeek && expected > 1.5;
+      const shouldDriftSeek =
+        !forceSeek &&
+        canDriftSeek &&
+        ytPlayerStateRef.current === 1 &&
+        Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC;
+      if (!isLive && (shouldInitialSeek || shouldDriftSeek)) {
         sendYouTubeCommand(ytIframeRef.current, "seekTo", [expected, true]);
         playerTimeRef.current = expected;
+        lastSeekAtRef.current = now;
       }
       sendYouTubeCommand(ytIframeRef.current, state.playing ? "playVideo" : "pauseVideo");
     } else if (provider === "soundcloud" && scIframeRef.current && readyRef.current) {
-      if (forceSeek || Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC) {
+      const shouldInitialSeek = forceSeek && expected > 1.5;
+      const shouldDriftSeek =
+        !forceSeek && canDriftSeek && Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC;
+      if (shouldInitialSeek || shouldDriftSeek) {
         sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(expected * 1000));
         playerTimeRef.current = expected;
+        lastSeekAtRef.current = now;
       }
       sendSoundCloudCommand(scIframeRef.current, state.playing ? "play" : "pause");
     } else if (provider === "audio" && audioRef.current) {
       const el = audioRef.current;
       const isLive = !Number.isFinite(el.duration) || el.duration <= 0 || el.duration > 86400;
-      if (!isLive && (forceSeek || Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC)) {
+      const shouldInitialSeek = forceSeek && expected > 1.5;
+      const shouldDriftSeek =
+        !forceSeek && canDriftSeek && Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC;
+      if (!isLive && (shouldInitialSeek || shouldDriftSeek)) {
         try {
           el.currentTime = expected;
+          lastSeekAtRef.current = now;
         } catch {
           // ignore before metadata loads
         }
@@ -104,6 +125,8 @@ export function VoiceMusicEngine({
 
   useEffect(() => {
     readyRef.current = false;
+    ytPlayerStateRef.current = -1;
+    lastSeekAtRef.current = 0;
     playerTimeRef.current = 0;
     durationRef.current = 0;
     endedForIdRef.current = null;
@@ -138,6 +161,7 @@ export function VoiceMusicEngine({
           if (typeof info.errorCode === "number" && (info.errorCode === 101 || info.errorCode === 150)) {
             onEmbedError(true);
           }
+          if (typeof info.playerState === "number") ytPlayerStateRef.current = info.playerState;
           if (typeof info.currentTime === "number") playerTimeRef.current = info.currentTime;
           if (typeof info.duration === "number" && info.duration > 0) durationRef.current = info.duration;
           if (typeof info.currentTime === "number" || typeof info.duration === "number") {
@@ -192,13 +216,16 @@ export function VoiceMusicEngine({
     const timer = window.setInterval(() => {
       const state = musicRef.current;
       if (!state?.current) return;
-      const expected = computeMusicPosition(state, Date.now());
+      const expected = computeMusicPosition(state, getServerNowMs());
+      const now = Date.now();
+      const canDriftSeek = now - lastSeekAtRef.current >= SEEK_COOLDOWN_MS;
       if (provider === "audio" && audioRef.current) {
         const el = audioRef.current;
         const isLive = !Number.isFinite(el.duration) || el.duration <= 0 || el.duration > 86400;
-        if (!isLive && state.playing && Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC) {
+        if (!isLive && state.playing && canDriftSeek && Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC) {
           try {
             el.currentTime = expected;
+            lastSeekAtRef.current = now;
           } catch {
             // ignore
           }
@@ -211,10 +238,12 @@ export function VoiceMusicEngine({
         return;
       }
       const isLive = durationRef.current > 86400;
-      if (!isLive && state.playing && Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC) {
+      const canSeekPlayer = provider !== "youtube" || ytPlayerStateRef.current === 1;
+      if (!isLive && state.playing && canSeekPlayer && canDriftSeek && Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC) {
         if (provider === "youtube") sendYouTubeCommand(ytIframeRef.current, "seekTo", [expected, true]);
         else if (provider === "soundcloud") sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(expected * 1000));
         playerTimeRef.current = expected;
+        lastSeekAtRef.current = now;
       }
       onProgress(playerTimeRef.current, durationRef.current);
     }, 1000);

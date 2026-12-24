@@ -189,5 +189,12 @@ export const voice = {
     toastPlaylistSaved: "Playlist saved",
     toastPlaylistDeleted: "Playlist deleted",
     toastLinkCopied: "Link copied",
+    shuffleAria: "Shuffle queue",
+    shufflePlay: "Shuffle play",
+    startRadioAria: "Start radio",
+    toastShuffled: "Queue shuffled",
+    toastPlaylistShuffled: "Shuffled {count} tracks",
+    toastRadioStarted: "Radio added {count} similar tracks",
+    toastRadioEmpty: "No similar tracks found",
   },
 } as const;

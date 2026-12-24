@@ -16,6 +16,7 @@ import {
   deriveAudioTitle,
   fetchSoundCloudMeta,
   fetchYouTubePlaylist,
+  fetchYouTubeRadio,
   fetchYouTubeTrackMeta,
   parseMusicSource,
   parseYouTubePlaylistId,
@@ -39,11 +40,7 @@ function loadMusicVolume(): number {
 }
 
 function saveMusicVolume(volume: number): void {
-  try {
-    localStorage.setItem(MUSIC_VOLUME_KEY, String(volume));
-  } catch {
-    // ignore storage errors
-  }
+  try { localStorage.setItem(MUSIC_VOLUME_KEY, String(volume)); } catch { /* ignore */ }
 }
 
 export interface MusicProgressSnapshot {
@@ -69,6 +66,7 @@ export interface VoiceMusicController {
   volume: number;
   localMuted: boolean;
   adding: boolean;
+  radioLoading: boolean;
   inputError: MusicInputError;
   embedError: boolean;
   maxQueue: number;
@@ -81,7 +79,9 @@ export interface VoiceMusicController {
   setPlayerProgress: (positionSec: number, durationSec: number) => void;
   clearInputError: () => void;
   enqueueUrl: (rawUrl: string) => Promise<boolean>;
-  playPlaylistUrl: (rawUrl: string, mode: "replace" | "append") => Promise<boolean>;
+  playPlaylistUrl: (rawUrl: string, mode: "replace" | "append" | "shuffle") => Promise<boolean>;
+  shuffleQueue: () => void;
+  startRadio: () => Promise<boolean>;
   enqueueTrackAppend: (track: PlaylistTrackMeta) => void;
   enqueueTrackNow: (track: PlaylistTrackMeta) => void;
   enqueueTrackNext: (track: PlaylistTrackMeta) => void;
@@ -113,6 +113,7 @@ export function useVoiceMusic({
   const [volume, setVolumeState] = useState<number>(() => loadMusicVolume());
   const [localMuted, setLocalMuted] = useState(false);
   const [adding, setAdding] = useState(false);
+  const [radioLoading, setRadioLoading] = useState(false);
   const [inputError, setInputError] = useState<MusicInputError>(null);
   const [embedError, setEmbedError] = useState(false);
 
@@ -279,7 +280,7 @@ export function useVoiceMusic({
   );
 
   const playPlaylistUrl = useCallback(
-    async (rawUrl: string, mode: "replace" | "append"): Promise<boolean> => {
+    async (rawUrl: string, mode: "replace" | "append" | "shuffle"): Promise<boolean> => {
       const requestChannelId = channelIdRef.current;
       if (!requestChannelId) return false;
       const parsed = parseSavedPlaylistSource(rawUrl.trim());
@@ -301,14 +302,23 @@ export function useVoiceMusic({
             setInputError("invalidUrl");
             return false;
           }
+          const ordered = [...items];
+          if (mode === "shuffle" && ordered.length > 1) {
+            for (let i = ordered.length - 1; i > 0; i -= 1) {
+              const j = Math.floor(Math.random() * (i + 1));
+              [ordered[i], ordered[j]] = [ordered[j], ordered[i]];
+            }
+          }
           sendAction(
-            { action: mode === "replace" ? "replace-batch" : "enqueue-batch", items },
+            { action: mode === "append" ? "enqueue-batch" : "replace-batch", items: ordered },
             requestChannelId
           );
           toast.success(
-            mode === "replace"
-              ? t("voice.music.toastPlaylistPlaying", { count: items.length })
-              : t("voice.music.toastPlaylistAdded", { count: items.length })
+            mode === "shuffle"
+              ? t("voice.music.toastPlaylistShuffled", { count: ordered.length })
+              : mode === "replace"
+                ? t("voice.music.toastPlaylistPlaying", { count: ordered.length })
+                : t("voice.music.toastPlaylistAdded", { count: ordered.length })
           );
           return true;
         }
@@ -323,9 +333,9 @@ export function useVoiceMusic({
             author: meta.author,
             thumbnailUrl: meta.thumbnailUrl,
           };
-          if (mode === "replace") sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
-          else sendAction({ action: "enqueue", ...item }, requestChannelId);
-          toast.success(mode === "replace" ? t("voice.music.toastTrackPlaying") : t("voice.music.toastTrackAdded"));
+          if (mode === "append") sendAction({ action: "enqueue", ...item }, requestChannelId);
+          else sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
+          toast.success(mode === "append" ? t("voice.music.toastTrackAdded") : t("voice.music.toastTrackPlaying"));
           return true;
         }
 
@@ -335,9 +345,9 @@ export function useVoiceMusic({
           title: deriveAudioTitle(parsed.url),
           author: new URL(parsed.url).hostname,
         };
-        if (mode === "replace") sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
-        else sendAction({ action: "enqueue", ...item }, requestChannelId);
-        toast.success(mode === "replace" ? t("voice.music.toastTrackPlaying") : t("voice.music.toastTrackAdded"));
+        if (mode === "append") sendAction({ action: "enqueue", ...item }, requestChannelId);
+        else sendAction({ action: "replace-batch", items: [item] }, requestChannelId);
+        toast.success(mode === "append" ? t("voice.music.toastTrackAdded") : t("voice.music.toastTrackPlaying"));
         return true;
       } finally {
         setAdding(false);
@@ -346,42 +356,51 @@ export function useVoiceMusic({
     [activeMusic, sendAction, serverUrl, t]
   );
 
-  const enqueueTrackAppend = useCallback(
-    (track: PlaylistTrackMeta) => {
-      sendAction({
-        action: "enqueue",
-        videoId: track.videoId,
-        title: track.title,
-        author: track.author,
-      });
-      toast.success(t("voice.music.toastTrackAdded"));
-    },
-    [sendAction, t]
-  );
+  const shuffleQueue = useCallback(() => {
+    if (!activeMusic || activeMusic.queue.length < 2) return;
+    sendAction({ action: "shuffle" });
+    toast.success(t("voice.music.toastShuffled"));
+  }, [activeMusic, sendAction, t]);
 
-  const enqueueTrackNow = useCallback(
-    (track: PlaylistTrackMeta) => {
-      sendAction({
-        action: "replace-batch",
-        items: [{ provider: "youtube", videoId: track.videoId, title: track.title, author: track.author }],
-      });
-      toast.success(t("voice.music.toastTrackPlaying"));
-    },
-    [sendAction, t]
-  );
+  const startRadio = useCallback(async (): Promise<boolean> => {
+    const requestChannelId = channelIdRef.current;
+    const seedVideoId = activeMusic?.current?.videoId || "";
+    if (!requestChannelId || !seedVideoId || radioLoading) return false;
+    setRadioLoading(true);
+    try {
+      const items = await fetchYouTubeRadio(serverUrl, seedVideoId);
+      if (channelIdRef.current !== requestChannelId) return false;
+      const existing = new Set<string>([
+        seedVideoId,
+        ...(activeMusic?.queue ?? []).map((q) => q.videoId).filter(Boolean),
+      ]);
+      const fresh = items.filter((item) => !existing.has(item.videoId));
+      if (fresh.length === 0) {
+        toast.error(t("voice.music.toastRadioEmpty"));
+        return false;
+      }
+      sendAction({ action: "enqueue-batch", items: fresh }, requestChannelId);
+      toast.success(t("voice.music.toastRadioStarted", { count: fresh.length }));
+      return true;
+    } finally {
+      setRadioLoading(false);
+    }
+  }, [activeMusic, radioLoading, sendAction, serverUrl, t]);
 
-  const enqueueTrackNext = useCallback(
-    (track: PlaylistTrackMeta) => {
-      sendAction({
-        action: "play-next",
-        videoId: track.videoId,
-        title: track.title,
-        author: track.author,
-      });
-      toast.success(t("voice.music.toastMovedNext"));
-    },
-    [sendAction, t]
-  );
+  const enqueueTrackAppend = useCallback((track: PlaylistTrackMeta) => {
+    sendAction({ action: "enqueue", videoId: track.videoId, title: track.title, author: track.author });
+    toast.success(t("voice.music.toastTrackAdded"));
+  }, [sendAction, t]);
+
+  const enqueueTrackNow = useCallback((track: PlaylistTrackMeta) => {
+    sendAction({ action: "replace-batch", items: [{ provider: "youtube", videoId: track.videoId, title: track.title, author: track.author }] });
+    toast.success(t("voice.music.toastTrackPlaying"));
+  }, [sendAction, t]);
+
+  const enqueueTrackNext = useCallback((track: PlaylistTrackMeta) => {
+    sendAction({ action: "play-next", videoId: track.videoId, title: track.title, author: track.author });
+    toast.success(t("voice.music.toastMovedNext"));
+  }, [sendAction, t]);
 
   const play = useCallback(() => sendAction({ action: "play" }), [sendAction]);
   const pause = useCallback(() => sendAction({ action: "pause" }), [sendAction]);
@@ -412,14 +431,8 @@ export function useVoiceMusic({
     [sendAction]
   );
   const removeItem = useCallback((itemId: string) => sendAction({ action: "remove", itemId }), [sendAction]);
-  const clear = useCallback(() => {
-    sendAction({ action: "clear" });
-    toast.success(t("voice.music.toastQueueCleared"));
-  }, [sendAction, t]);
-  const clearHistory = useCallback(() => {
-    sendAction({ action: "clear-history" });
-    toast.success(t("voice.music.toastHistoryCleared"));
-  }, [sendAction, t]);
+  const clear = useCallback(() => { sendAction({ action: "clear" }); toast.success(t("voice.music.toastQueueCleared")); }, [sendAction, t]);
+  const clearHistory = useCallback(() => { sendAction({ action: "clear-history" }); toast.success(t("voice.music.toastHistoryCleared")); }, [sendAction, t]);
   const reportEnded = useCallback((itemId: string) => sendAction({ action: "ended", itemId }), [sendAction]);
 
   const savePlaylist = useCallback(
@@ -471,6 +484,7 @@ export function useVoiceMusic({
     volume,
     localMuted,
     adding,
+    radioLoading,
     inputError,
     embedError,
     maxQueue: MAX_MUSIC_QUEUE,
@@ -484,6 +498,8 @@ export function useVoiceMusic({
     clearInputError,
     enqueueUrl,
     playPlaylistUrl,
+    shuffleQueue,
+    startRadio,
     enqueueTrackAppend,
     enqueueTrackNow,
     enqueueTrackNext,

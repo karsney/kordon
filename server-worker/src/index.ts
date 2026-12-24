@@ -46,6 +46,8 @@ import {
   applyVoiceMusicAction,
   parseYouTubePlaylistHtml,
   parseYouTubePlaylistXml,
+  parseYouTubeRadioHtml,
+  parseYouTubeRadioJson,
   type SavedMusicPlaylistData,
   type SavedPlaylistActionInput,
   type VoiceMusicActionInput,
@@ -960,7 +962,7 @@ export class RoomHub extends DurableObject<Env> {
   ): void {
     const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
     if (!ch) return;
-    const msg = JSON.stringify({ type: "music-updated", channelId, state });
+    const msg = JSON.stringify({ type: "music-updated", channelId, state, serverNow: Date.now() });
     for (const [sock, p] of this.getActiveSockets()) {
       if (!canSeeChannel(roleOf(room, p.clientId), ch.minRole)) continue;
       try {
@@ -1279,7 +1281,7 @@ export class RoomHub extends DurableObject<Env> {
       ...(voiceMusic ? { voiceMusic } : {}),
       ...(isModerator ? { rejoinRequests } : {}),
     };
-    ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken }));
+    ws.send(JSON.stringify({ type: "room-snapshot", snapshot, you: peer, mediaToken, serverNow: Date.now() }));
     if (pendingResume) {
       // Uyelik hic dusmedi: cikis/giris sesi ve roster sicramasi yok.
       this.broadcast({ type: "peer-updated", peer }, ws);
@@ -2629,6 +2631,61 @@ export default {
       return hub.fetch(`https://kordon.internal/attachment/${encodeURIComponent(attId)}`, {
         headers,
       });
+    }
+
+    if (request.method === "GET" && url.pathname === "/api/music/radio") {
+      const videoId = String(url.searchParams.get("v") || "").trim();
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+        return new Response(JSON.stringify({ error: "INVALID_VIDEO_ID", items: [] }), {
+          status: 400,
+          headers: { "Content-Type": "application/json", ...corsHeaders() },
+        });
+      }
+      try {
+        let items: Array<{ provider: "youtube"; videoId: string; title: string; author: string }> = [];
+        try {
+          const nextResp = await fetch("https://www.youtube.com/youtubei/v1/next", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              context: { client: { clientName: "WEB", clientVersion: "2.20241201.00.00", hl: "en", gl: "US" } },
+              videoId,
+              playlistId: `RD${videoId}`,
+            }),
+          });
+          if (nextResp.ok) {
+            const data = await nextResp.json();
+            items = parseYouTubeRadioJson(data, videoId, 25);
+          }
+        } catch {
+          items = [];
+        }
+        if (items.length === 0) {
+          const htmlResp = await fetch(
+            `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&list=RD${encodeURIComponent(videoId)}`,
+            {
+              headers: {
+                "Accept-Language": "en-US,en;q=0.9",
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              },
+            }
+          );
+          if (htmlResp.ok) {
+            const html = (await htmlResp.text()).slice(0, 2_000_000);
+            items = parseYouTubeRadioHtml(html, videoId, 25);
+          }
+        }
+        return new Response(JSON.stringify({ items }), {
+          status: 200,
+          headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300", ...corsHeaders() },
+        });
+      } catch {
+        return new Response(JSON.stringify({ error: "RADIO_FETCH_FAILED", items: [] }), {
+          status: 502,
+          headers: { "Content-Type": "application/json", ...corsHeaders() },
+        });
+      }
     }
 
     if (request.method === "GET" && url.pathname === "/api/music/playlist") {

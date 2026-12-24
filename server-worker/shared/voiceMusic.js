@@ -223,6 +223,115 @@ export function parseYouTubePlaylistHtml(html, maxItems = MAX_MUSIC_QUEUE) {
 }
 
 /**
+ * Parses YouTube watch-page radio mix `playlistPanelVideoRenderer` blocks into
+ * similar track metadata items using bounded string scanning.
+ * @param {string} html
+ * @param {string} [seedVideoId]
+ * @param {number} [maxItems]
+ * @returns {Array<{ provider: "youtube", videoId: string, title: string, author: string }>}
+ */
+export function parseYouTubeRadioHtml(html, seedVideoId = "", maxItems = 25) {
+  if (typeof html !== "string" || !html) return [];
+  const limit = Math.max(1, Math.min(MAX_MUSIC_QUEUE, Number(maxItems) || 25));
+  const items = [];
+  const seen = new Set();
+  if (VIDEO_ID_RE.test(seedVideoId)) seen.add(seedVideoId);
+  const marker = '"playlistPanelVideoRenderer":{';
+  let cursor = 0;
+
+  while (items.length < limit) {
+    const start = html.indexOf(marker, cursor);
+    if (start === -1) break;
+    const blockEnd = Math.min(html.length, start + 4096);
+    const nextMarker = html.indexOf(marker, start + marker.length);
+    const sliceEnd = nextMarker !== -1 && nextMarker < blockEnd ? nextMarker : blockEnd;
+    const block = html.slice(start, sliceEnd);
+    cursor = start + marker.length;
+
+    const vidMatch = block.match(/"videoId":"([A-Za-z0-9_-]{11})"/);
+    if (!vidMatch) continue;
+    const videoId = vidMatch[1];
+    if (seen.has(videoId)) continue;
+    seen.add(videoId);
+
+    const titleSimpleMatch = block.match(/"title":\{[\s\S]{0,400}?"simpleText":"((?:\\.|[^"\\])*)"/);
+    const titleRunsMatch = !titleSimpleMatch
+      ? block.match(/"title":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/)
+      : null;
+    const rawTitle = titleSimpleMatch
+      ? unescapeJsonString(titleSimpleMatch[1])
+      : titleRunsMatch
+        ? unescapeJsonString(titleRunsMatch[1])
+        : "";
+
+    const longBylineMatch = block.match(/"longBylineText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/);
+    const shortBylineMatch = !longBylineMatch
+      ? block.match(/"shortBylineText":\{"runs":\[\{"text":"((?:\\.|[^"\\])*)"/)
+      : null;
+    const rawAuthor = longBylineMatch
+      ? unescapeJsonString(longBylineMatch[1])
+      : shortBylineMatch
+        ? unescapeJsonString(shortBylineMatch[1])
+        : "";
+
+    items.push({
+      provider: "youtube",
+      videoId,
+      title: sanitizeText(rawTitle, 120, `YouTube (${videoId})`),
+      author: sanitizeText(rawAuthor, 80, ""),
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Parses YouTube InnerTube `/youtubei/v1/next` JSON response for an `RD` radio mix.
+ * @param {any} data
+ * @param {string} [seedVideoId]
+ * @param {number} [maxItems]
+ * @returns {Array<{ provider: "youtube", videoId: string, title: string, author: string }>}
+ */
+export function parseYouTubeRadioJson(data, seedVideoId = "", maxItems = 25) {
+  const contents = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents;
+  if (!Array.isArray(contents)) return [];
+  const limit = Math.max(1, Math.min(MAX_MUSIC_QUEUE, Number(maxItems) || 25));
+  const items = [];
+  const seen = new Set();
+  if (VIDEO_ID_RE.test(seedVideoId)) seen.add(seedVideoId);
+
+  for (const entry of contents) {
+    if (items.length >= limit) break;
+    const renderer = entry?.playlistPanelVideoRenderer;
+    const videoId = typeof renderer?.videoId === "string" ? renderer.videoId : "";
+    if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+    seen.add(videoId);
+
+    const rawTitle =
+      typeof renderer?.title?.simpleText === "string"
+        ? renderer.title.simpleText
+        : typeof renderer?.title?.runs?.[0]?.text === "string"
+          ? renderer.title.runs[0].text
+          : "";
+    const rawAuthor =
+      typeof renderer?.longBylineText?.runs?.[0]?.text === "string"
+        ? renderer.longBylineText.runs[0].text
+        : typeof renderer?.shortBylineText?.runs?.[0]?.text === "string"
+          ? renderer.shortBylineText.runs[0].text
+          : "";
+
+    items.push({
+      provider: "youtube",
+      videoId,
+      title: sanitizeText(rawTitle, 120, `YouTube (${videoId})`),
+      author: sanitizeText(rawAuthor, 80, ""),
+    });
+  }
+
+  return items;
+}
+
+/**
  * Computes the current playback position in seconds at `nowMs`.
  * @param {{ playing: boolean, positionSec: number, updatedAt: number } | null | undefined} state
  * @param {number} [nowMs]
@@ -569,6 +678,20 @@ export function applyVoiceMusicAction(currentState, _channelId, actionMsg, actor
         return { changed: false, state: base };
       }
       return { changed: true, state: { ...base, queue: nextQueue } };
+    }
+
+    case "shuffle": {
+      const existingQueue = Array.isArray(base?.queue) ? base.queue : [];
+      if (!base || existingQueue.length < 2) return { changed: false, state: base };
+      const shuffled = [...existingQueue];
+      for (let i = shuffled.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+      }
+      if (shuffled.every((item, i) => item.id === existingQueue[i].id)) {
+        [shuffled[0], shuffled[1]] = [shuffled[1], shuffled[0]];
+      }
+      return { changed: true, state: { ...base, queue: shuffled } };
     }
 
     case "remove": {

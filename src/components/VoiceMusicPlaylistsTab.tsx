@@ -10,6 +10,7 @@ import {
   Loader2,
   Play,
   Plus,
+  Shuffle,
   Trash2,
 } from "lucide-react";
 import { useI18n } from "../i18n";
@@ -99,6 +100,11 @@ export function VoiceMusicPlaylistsTab({
 
   const handleAppend = async (pl: SavedMusicPlaylist) => {
     const ok = await controller.playPlaylistUrl(pl.url, "append");
+    if (ok) onSwitchToQueue();
+  };
+
+  const handleShuffle = async (pl: SavedMusicPlaylist) => {
+    const ok = await controller.playPlaylistUrl(pl.url, "shuffle");
     if (ok) onSwitchToQueue();
   };
 
@@ -209,6 +215,18 @@ export function VoiceMusicPlaylistsTab({
                     <Play className="h-3 w-3" />
                     <span>{t("voice.music.playAll")}</span>
                   </button>
+                  {expandable && (
+                    <button
+                      type="button"
+                      disabled={controller.adding}
+                      onClick={() => void handleShuffle(pl)}
+                      aria-label={t("voice.music.shufflePlay")}
+                      title={t("voice.music.shufflePlay")}
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded bg-[#262833] text-[#c5c7d0] transition-colors hover:bg-[#343746] hover:text-white disabled:opacity-50"
+                    >
+                      <Shuffle className="h-3.5 w-3.5" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={controller.adding}

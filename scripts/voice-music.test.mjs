@@ -14,6 +14,8 @@ import {
   parseYouTubePlaylistHtml,
   parseYouTubePlaylistId,
   parseYouTubePlaylistXml,
+  parseYouTubeRadioHtml,
+  parseYouTubeRadioJson,
   parseYouTubeVideoId,
 } from "../server-worker/shared/voiceMusic.js";
 
@@ -119,6 +121,40 @@ async function run() {
   assert.equal(parsedHtml[0].title, "Track & One");
   assert.equal(parsedHtml[0].author, 'Ch "A"');
   assert.equal(parsedHtml[1].title, "Simple / Two");
+
+  // 1d. Radio mix HTML parser (nested accessibility object, seed exclusion, dedup)
+  const sampleRadioHtml = [
+    '{"playlistPanelVideoRenderer":{"title":{"accessibility":{"accessibilityData":{"label":"Seed"}},"simpleText":"Seed"},"longBylineText":{"runs":[{"text":"Artist S"}]},"videoId":"CEEy-kPqUFs"}}',
+    '{"playlistPanelVideoRenderer":{"title":{"accessibility":{"accessibilityData":{"label":"Italy Forma"}},"simpleText":"Italy Forma"},"longBylineText":{"runs":[{"text":"Ati242"}]},"videoId":"eN6hMB18P1w"}}',
+    '{"playlistPanelVideoRenderer":{"title":{"simpleText":"Duplicate"},"videoId":"eN6hMB18P1w"}}',
+    '{"playlistPanelVideoRenderer":{"title":{"runs":[{"text":"Alt \\u0026 Track"}]},"shortBylineText":{"runs":[{"text":"Singer"}]},"videoId":"n4t7qCdiXpk"}}',
+  ].join("");
+  const parsedRadio = parseYouTubeRadioHtml(sampleRadioHtml, "CEEy-kPqUFs", 10);
+  assert.equal(parsedRadio.length, 2);
+  assert.equal(parsedRadio[0].videoId, "eN6hMB18P1w");
+  assert.equal(parsedRadio[0].title, "Italy Forma");
+  assert.equal(parsedRadio[0].author, "Ati242");
+  assert.equal(parsedRadio[1].title, "Alt & Track");
+  assert.equal(parsedRadio[1].author, "Singer");
+
+  const parsedRadioJson = parseYouTubeRadioJson({
+    contents: {
+      twoColumnWatchNextResults: {
+        playlist: {
+          playlist: {
+            contents: [
+              { playlistPanelVideoRenderer: { videoId: "CEEy-kPqUFs", title: { simpleText: "Seed" }, longBylineText: { runs: [{ text: "A" }] } } },
+              { playlistPanelVideoRenderer: { videoId: "eN6hMB18P1w", title: { simpleText: "Italy Forma" }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+              { playlistPanelVideoRenderer: { videoId: "l8u2bq6x5_4", title: { runs: [{ text: "Yarasalar" }] }, shortBylineText: { runs: [{ text: "Ati242" }] } } },
+            ],
+          },
+        },
+      },
+    },
+  }, "CEEy-kPqUFs", 10);
+  assert.equal(parsedRadioJson.length, 2);
+  assert.equal(parsedRadioJson[0].title, "Italy Forma");
+  assert.equal(parsedRadioJson[1].title, "Yarasalar");
 
   // 2. Pure reducer checks
   const actor = { clientId: "u1", nickname: "Alice" };
@@ -258,6 +294,17 @@ async function run() {
   assert.equal(replaced.state.queue.length, 1);
   assert.equal(replaced.state.history.at(-1).title, "A");
 
+  // Shuffle no-op on < 2 queued items, swaps order on >= 2 items preserving current & history
+  const noShuffle = applyVoiceMusicAction(replaced.state, "vc-genel", { action: "shuffle" }, actor, 50030);
+  assert.equal(noShuffle.changed, false);
+  let shufBase = applyVoiceMusicAction(replaced.state, "vc-genel", { action: "enqueue", videoId: "hhh88888888", title: "New3" }, actor, 50030).state;
+  const beforeIds = shufBase.queue.map((q) => q.id).join(",");
+  const shuffled = applyVoiceMusicAction(shufBase, "vc-genel", { action: "shuffle" }, actor, 50030);
+  assert.equal(shuffled.changed, true);
+  assert.equal(shuffled.state.current.title, "New1");
+  assert.notEqual(shuffled.state.queue.map((q) => q.id).join(","), beforeIds);
+  assert.equal(shuffled.state.history.length, shufBase.history.length);
+
   // Skipping last item preserves history with current: null
   let lastSt = applyVoiceMusicAction(replaced.state, "vc-genel", { action: "skip" }, actor, 50031).state;
   lastSt = applyVoiceMusicAction(lastSt, "vc-genel", { action: "skip" }, actor, 50032).state;
@@ -327,9 +374,11 @@ async function run() {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   try {
-    // Playlist endpoint validation (rejects bad IDs with 400)
+    // Playlist & Radio endpoint validation (rejects bad IDs with 400)
     const badPlaylistRes = await fetch(`${httpBase}/api/music/playlist?list=bad`);
     assert.equal(badPlaylistRes.status, 400);
+    const badRadioRes = await fetch(`${httpBase}/api/music/radio?v=bad`);
+    assert.equal(badRadioRes.status, 400);
     const c1 = await connectClient(wsUrl);
     c1.send({ type: "hello", clientId: "m-owner", clientSecret: "s1", nickname: "Owner", action: "create", roomName: "MusicRoom", locale: "tr" });
     const s1 = await c1.nextOfType("room-snapshot");

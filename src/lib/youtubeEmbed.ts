@@ -25,6 +25,11 @@ export interface PlaylistTrackMeta {
   author: string;
 }
 
+export interface PlaylistFetchResult {
+  items: PlaylistTrackMeta[];
+  source: "html" | "rss";
+}
+
 export function buildYouTubeEmbedUrl(videoId: string): string {
   const params = new URLSearchParams({
     enablejsapi: "1",
@@ -111,11 +116,6 @@ export async function fetchSoundCloudMeta(sourceUrl: string): Promise<TrackMeta>
   }
 }
 
-export interface PlaylistFetchResult {
-  items: PlaylistTrackMeta[];
-  source: "html" | "rss";
-}
-
 export async function fetchYouTubePlaylist(
   serverUrl: string,
   playlistId: string
@@ -140,6 +140,34 @@ export async function fetchYouTubePlaylist(
     return { items, source: data.source === "html" ? "html" : "rss" };
   } catch {
     return { items: [], source: "rss" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+export async function fetchYouTubeRadio(
+  serverUrl: string,
+  videoId: string
+): Promise<PlaylistTrackMeta[]> {
+  const base = serverHttpBase(String(serverUrl || "").trim()).replace(/\/+$/, "");
+  if (!base.startsWith("http") || !/^[A-Za-z0-9_-]{11}$/.test(videoId)) return [];
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(`${base}/api/music/radio?v=${encodeURIComponent(videoId)}`, {
+      signal: controller.signal,
+    });
+    if (!res.ok) return [];
+    const data = (await res.json()) as { items?: unknown };
+    if (!Array.isArray(data.items)) return [];
+    return data.items.filter(
+      (item): item is PlaylistTrackMeta =>
+        Boolean(item) &&
+        typeof (item as PlaylistTrackMeta).videoId === "string" &&
+        typeof (item as PlaylistTrackMeta).title === "string"
+    );
+  } catch {
+    return [];
   } finally {
     clearTimeout(timer);
   }

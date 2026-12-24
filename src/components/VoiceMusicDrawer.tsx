@@ -1,18 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
-  AlertTriangle,
-  ArrowUpToLine,
-  ChevronRight,
-  GripVertical,
-  Music,
-  Pause,
-  Play,
-  Plus,
-  SkipForward,
-  Trash2,
-  Volume2,
-  VolumeX,
-  X,
+  AlertTriangle, ArrowUpToLine, ChevronRight, GripVertical, Music, Pause, Play,
+  Plus, Radio, Shuffle, SkipForward, Trash2, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { MusicQueueItem } from "../types/protocol";
@@ -384,6 +373,18 @@ export function VoiceMusicDrawer({
                   >
                     <SkipForward className="h-4 w-4" />
                   </button>
+                  {current.videoId && (
+                    <button
+                      type="button"
+                      disabled={controller.radioLoading}
+                      onClick={() => void controller.startRadio()}
+                      aria-label={t("voice.music.startRadioAria")}
+                      title={t("voice.music.startRadioAria")}
+                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-kordon-green hover:text-[#111214] disabled:opacity-50"
+                    >
+                      <Radio className="h-4 w-4" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={controller.clear}
@@ -409,7 +410,12 @@ export function VoiceMusicDrawer({
               <div className="mt-4">
                 <div className="mb-2 flex items-center justify-between text-[11px] font-medium text-[#8f95a6]">
                   <span>{t("voice.music.upNext")}</span>
-                  <span className="tabular-nums">{queue.length}</span>
+                  <div className="flex items-center gap-1.5">
+                    {queue.length >= 2 && (
+                      <button type="button" onClick={controller.shuffleQueue} aria-label={t("voice.music.shuffleAria")} title={t("voice.music.shuffleAria")} className="flex h-5 w-5 items-center justify-center rounded text-[#8f95a6] hover:bg-[#262833] hover:text-white"><Shuffle className="h-3 w-3" /></button>
+                    )}
+                    <span className="tabular-nums">{queue.length}</span>
+                  </div>
                 </div>
                 <div className="space-y-1.5">
                   {queue.map((item, idx) => {

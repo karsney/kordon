@@ -21,6 +21,7 @@ import type {
 } from "../types/protocol";
 import { emitChannelDeleteError } from "./channelDeleteEvents";
 import { buildHelloForServer, resumableWatcherIds } from "./sessionHelpers";
+import { syncServerClock } from "./serverClock";
 import type { SignalingClient, SignalingStatus } from "./signalingClient";
 import * as store from "./storage";
 import { resyncVoiceSession } from "./voiceResync";
@@ -86,6 +87,7 @@ export async function handleRoomSnapshotMessage(
   msg: RoomSnapshotMsg
 ): Promise<void> {
   const attempt = ctx.lastHelloRef.current;
+  syncServerClock(msg.serverNow);
   ctx.restorePreviousRoomRef.current = false;
   ctx.resetReachability();
   ctx.setPinPrompt(null);
@@ -257,6 +259,7 @@ export function applyVoiceMusicMessage(
   prev: RoomSnapshot | null,
   msg: Extract<ServerToClientMessage, { type: "music-updated" }>
 ): RoomSnapshot | null {
+  syncServerClock(msg.serverNow);
   if (!prev) return prev;
   const nextMusic = { ...(prev.voiceMusic ?? {}) };
   if (msg.state) nextMusic[msg.channelId] = msg.state;

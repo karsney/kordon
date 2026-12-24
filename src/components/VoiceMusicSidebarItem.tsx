@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Music, Pause, Play, SkipForward, Trash2, Volume2, VolumeX } from "lucide-react";
+import { Music, Pause, Play, Radio, SkipForward, Trash2, Volume2, VolumeX } from "lucide-react";
 import { useI18n } from "../i18n";
 import type { VoiceMusicState } from "../types/protocol";
 import type { VoiceMusicController } from "../hooks/useVoiceMusic";
@@ -124,6 +124,18 @@ export function VoiceMusicSidebarItem({
               >
                 <SkipForward className="h-3.5 w-3.5" />
               </button>
+              {current.videoId && (
+                <button
+                  type="button"
+                  disabled={controller.radioLoading}
+                  onClick={() => void controller.startRadio()}
+                  aria-label={t("voice.music.startRadioAria")}
+                  title={t("voice.music.startRadioAria")}
+                  className="flex h-8 w-8 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-kordon-green hover:text-[#111214] disabled:opacity-50"
+                >
+                  <Radio className="h-3.5 w-3.5" />
+                </button>
+              )}
               <button
                 type="button"
                 onClick={controller.clear}

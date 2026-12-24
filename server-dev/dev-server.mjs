@@ -48,6 +48,8 @@ import {
   applyVoiceMusicAction,
   parseYouTubePlaylistHtml,
   parseYouTubePlaylistXml,
+  parseYouTubeRadioHtml,
+  parseYouTubeRadioJson,
 } from "../server-worker/shared/voiceMusic.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -515,7 +517,7 @@ export function createKordonDevServer(options = {}) {
     if (!ch) return;
     for (const [sock, p] of map.entries()) {
       if (!canSeeChannel(roleOf(rm, p.clientId), ch.minRole)) continue;
-      sendJson(sock, { type: "music-updated", channelId, state: musicState });
+      sendJson(sock, { type: "music-updated", channelId, state: musicState, serverNow: Date.now() });
     }
   };
 
@@ -635,7 +637,7 @@ export function createKordonDevServer(options = {}) {
       ...(voiceMusic ? { voiceMusic } : {}),
       ...(isModerator ? { rejoinRequests: rejoinRequestsListFor(room.roomId) } : {}),
     };
-    sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken });
+    sendJson(socket, { type: "room-snapshot", snapshot, you: peer, mediaToken, serverNow: Date.now() });
     if (pendingResume) {
       broadcastRoom(room.roomId, { type: "peer-updated", peer }, socket);
       if (restoredChannelId && pendingResume.channelId === restoredChannelId) {
@@ -794,6 +796,57 @@ export function createKordonDevServer(options = {}) {
         ...corsHeaders(),
       });
       res.end(Buffer.from(stored.bytes));
+      return;
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/music/radio") {
+      const videoId = String(url.searchParams.get("v") || "").trim();
+      if (!/^[A-Za-z0-9_-]{11}$/.test(videoId)) {
+        res.writeHead(400, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ error: "INVALID_VIDEO_ID", items: [] }));
+        return;
+      }
+      try {
+        let items = [];
+        try {
+          const nextResp = await fetch("https://www.youtube.com/youtubei/v1/next", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              context: { client: { clientName: "WEB", clientVersion: "2.20241201.00.00", hl: "en", gl: "US" } },
+              videoId,
+              playlistId: `RD${videoId}`,
+            }),
+          });
+          if (nextResp.ok) {
+            const data = await nextResp.json();
+            items = parseYouTubeRadioJson(data, videoId, 25);
+          }
+        } catch {
+          items = [];
+        }
+        if (items.length === 0) {
+          const htmlResp = await fetch(
+            `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}&list=RD${encodeURIComponent(videoId)}`,
+            {
+              headers: {
+                "Accept-Language": "en-US,en;q=0.9",
+                "User-Agent":
+                  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+              },
+            }
+          );
+          if (htmlResp.ok) {
+            const html = (await htmlResp.text()).slice(0, 2_000_000);
+            items = parseYouTubeRadioHtml(html, videoId, 25);
+          }
+        }
+        res.writeHead(200, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ items }));
+      } catch {
+        res.writeHead(502, { "Content-Type": "application/json", ...corsHeaders() });
+        res.end(JSON.stringify({ error: "RADIO_FETCH_FAILED", items: [] }));
+      }
       return;
     }
 
