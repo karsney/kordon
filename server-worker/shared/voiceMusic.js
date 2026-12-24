@@ -286,22 +286,30 @@ export function parseYouTubeRadioHtml(html, seedVideoId = "", maxItems = 25) {
 }
 
 /**
- * Parses YouTube InnerTube `/youtubei/v1/next` JSON response for an `RD` radio mix.
+ * Parses YouTube Music (`WEB_REMIX`) or YouTube (`WEB`) InnerTube
+ * `/youtubei/v1/next` JSON responses for radio mixes.
  * @param {any} data
  * @param {string} [seedVideoId]
  * @param {number} [maxItems]
  * @returns {Array<{ provider: "youtube", videoId: string, title: string, author: string }>}
  */
 export function parseYouTubeRadioJson(data, seedVideoId = "", maxItems = 25) {
-  const contents = data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents;
+  const ytmContents =
+    data?.contents?.singleColumnMusicWatchNextResultsRenderer?.tabbedRenderer
+      ?.watchNextTabbedResultsRenderer?.tabs?.[0]?.tabRenderer?.content
+      ?.musicQueueRenderer?.content?.playlistPanelRenderer?.contents;
+  const webContents =
+    data?.contents?.twoColumnWatchNextResults?.playlist?.playlist?.contents;
+  const contents =
+    Array.isArray(ytmContents) && ytmContents.length > 0 ? ytmContents : webContents;
   if (!Array.isArray(contents)) return [];
+
   const limit = Math.max(1, Math.min(MAX_MUSIC_QUEUE, Number(maxItems) || 25));
-  const items = [];
   const seen = new Set();
   if (VIDEO_ID_RE.test(seedVideoId)) seen.add(seedVideoId);
 
+  const candidates = [];
   for (const entry of contents) {
-    if (items.length >= limit) break;
     const renderer = entry?.playlistPanelVideoRenderer;
     const videoId = typeof renderer?.videoId === "string" ? renderer.videoId : "";
     if (!VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
@@ -320,7 +328,7 @@ export function parseYouTubeRadioJson(data, seedVideoId = "", maxItems = 25) {
           ? renderer.shortBylineText.runs[0].text
           : "";
 
-    items.push({
+    candidates.push({
       provider: "youtube",
       videoId,
       title: sanitizeText(rawTitle, 120, `YouTube (${videoId})`),
@@ -328,7 +336,25 @@ export function parseYouTubeRadioJson(data, seedVideoId = "", maxItems = 25) {
     });
   }
 
-  return items;
+  // Prefer artist diversity first (up to 4 tracks per artist), then backfill if needed.
+  const picked = [];
+  const overflow = [];
+  const artistCounts = new Map();
+  for (const item of candidates) {
+    const key = item.author.toLowerCase();
+    const count = key ? artistCounts.get(key) || 0 : 0;
+    if (!key || count < 4) {
+      if (key) artistCounts.set(key, count + 1);
+      picked.push(item);
+      if (picked.length >= limit) break;
+    } else {
+      overflow.push(item);
+    }
+  }
+  while (picked.length < limit && overflow.length > 0) {
+    picked.push(overflow.shift());
+  }
+  return picked;
 }
 
 /**

@@ -808,22 +808,29 @@ export function createKordonDevServer(options = {}) {
       }
       try {
         let items = [];
-        try {
-          const nextResp = await fetch("https://www.youtube.com/youtubei/v1/next", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              context: { client: { clientName: "WEB", clientVersion: "2.20241201.00.00", hl: "en", gl: "US" } },
-              videoId,
-              playlistId: `RD${videoId}`,
-            }),
-          });
-          if (nextResp.ok) {
-            const data = await nextResp.json();
-            items = parseYouTubeRadioJson(data, videoId, 25);
+        const radioAttempts = [
+          { clientName: "WEB_REMIX", clientVersion: "1.20241201.01.00", playlistId: `RDAMVM${videoId}` },
+          { clientName: "WEB", clientVersion: "2.20241201.00.00", playlistId: `RD${videoId}` },
+        ];
+        for (const attempt of radioAttempts) {
+          if (items.length > 0) break;
+          try {
+            const nextResp = await fetch("https://www.youtube.com/youtubei/v1/next", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                context: { client: { clientName: attempt.clientName, clientVersion: attempt.clientVersion, hl: "en", gl: "US" } },
+                videoId,
+                playlistId: attempt.playlistId,
+              }),
+            });
+            if (nextResp.ok) {
+              const data = await nextResp.json();
+              items = parseYouTubeRadioJson(data, videoId, 25);
+            }
+          } catch {
+            items = [];
           }
-        } catch {
-          items = [];
         }
         if (items.length === 0) {
           const htmlResp = await fetch(

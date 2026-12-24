@@ -156,6 +156,46 @@ async function run() {
   assert.equal(parsedRadioJson[0].title, "Italy Forma");
   assert.equal(parsedRadioJson[1].title, "Yarasalar");
 
+  // YouTube Music WEB_REMIX response shape + diversity preference
+  const ytmMock = {
+    contents: {
+      singleColumnMusicWatchNextResultsRenderer: {
+        tabbedRenderer: {
+          watchNextTabbedResultsRenderer: {
+            tabs: [
+              {
+                tabRenderer: {
+                  content: {
+                    musicQueueRenderer: {
+                      content: {
+                        playlistPanelRenderer: {
+                          contents: [
+                            { playlistPanelVideoRenderer: { videoId: "CEEy-kPqUFs", title: { runs: [{ text: "Maybach" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "aaa11111111", title: { runs: [{ text: "A1" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "bbb22222222", title: { runs: [{ text: "A2" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "ccc33333333", title: { runs: [{ text: "A3" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "ddd44444444", title: { runs: [{ text: "A4" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "eee55555555", title: { runs: [{ text: "A5" }] }, longBylineText: { runs: [{ text: "Ati242" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "fff66666666", title: { runs: [{ text: "U1" }] }, longBylineText: { runs: [{ text: "UZI" }] } } },
+                            { playlistPanelVideoRenderer: { videoId: "ggg77777777", title: { runs: [{ text: "M1" }] }, longBylineText: { runs: [{ text: "Motive" }] } } },
+                          ],
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            ],
+          },
+        },
+      },
+    },
+  };
+  const parsedYtm = parseYouTubeRadioJson(ytmMock, "CEEy-kPqUFs", 6);
+  assert.equal(parsedYtm.length, 6);
+  assert.equal(parsedYtm.some((x) => x.author === "UZI"), true);
+  assert.equal(parsedYtm.some((x) => x.author === "Motive"), true);
+
   // 2. Pure reducer checks
   const actor = { clientId: "u1", nickname: "Alice" };
   let r = applyVoiceMusicAction(null, "vc-genel", { action: "enqueue", url: "https://youtu.be/dQw4w9WgXcQ", title: "Track One", author: "Artist A" }, actor, 1000);
