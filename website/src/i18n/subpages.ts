@@ -127,6 +127,16 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.6',
+        date: '2026-12-24',
+        summary: 'Clock-synced music playback fix, queue and playlist shuffle, and Start Radio similar tracks.',
+        highlights: [
+          'Fixed music looping back to the start after 1 second by syncing playback timers to the server clock, skipping drift seeks while buffering or starting up, raising the drift threshold to 4 seconds, and adding a 5-second seek cooldown.',
+          'Added queue shuffling inside Up Next and a Shuffle Play button on saved playlists.',
+          'Added Start Radio on the Now Playing bar and sidebar Music card to discover and queue up to 25 similar tracks.',
+        ],
+      },
+      {
         version: '1.6.5',
         date: '2026-12-24',
         summary: 'Sidebar Music profile card, optically centered note icon, global right-click paste menu, and 1% scroll-wheel sliders.',
@@ -354,6 +364,16 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.6',
+        date: '2026-12-24',
+        summary: 'Sunucu saatine senkron müzik düzeltmesi, karışık çalma ve Radyo Başlat özelliği.',
+        highlights: [
+          'Müzik çalarken 1 saniyede başa sarma sorunu sunucu saatine senkronlama, yükleme sırasında sarmayı atlama, 4 saniye sapma eşiği ve 5 saniye bekleme süresiyle düzeltildi.',
+          'Sıradakiler başlığına Karıştır düğmesi ve kayıtlı listelere Karışık Çal butonu eklendi.',
+          'Şimdi Çalıyor çubuğuna ve soldaki Müzik kartına çalan şarkıya benzer 25 parçaya kadar otomatik bulan Radyo Başlat düğmesi eklendi.',
+        ],
+      },
       {
         version: '1.6.5',
         date: '2026-12-24',
