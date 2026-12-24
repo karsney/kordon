@@ -46,9 +46,20 @@ export function VoiceMusicEngine({
   const lastSeekAtRef = useRef<number>(0);
   const playerTimeRef = useRef(0);
   const durationRef = useRef(0);
-  const endedForIdRef = useRef<string | null>(null);
+  const endedAttemptRef = useRef<{ id: string; sentAt: number } | null>(null);
   const musicRef = useRef(music);
   const volumeRef = useRef({ volume, muted });
+
+  const triggerEnded = (itemId: string) => {
+    const prev = endedAttemptRef.current;
+    const now = Date.now();
+    if (prev && prev.id === itemId && now - prev.sentAt < 4000) return;
+    endedAttemptRef.current = { id: itemId, sentAt: now };
+    onEnded(itemId);
+  };
+
+  const clampSeekTarget = (expected: number, duration: number) =>
+    duration > 2 ? Math.min(expected, duration - 1) : expected;
 
   musicRef.current = music;
   volumeRef.current = { volume, muted };
@@ -89,8 +100,9 @@ export function VoiceMusicEngine({
         ytPlayerStateRef.current === 1 &&
         Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC;
       if (!isLive && (shouldInitialSeek || shouldDriftSeek)) {
-        sendYouTubeCommand(ytIframeRef.current, "seekTo", [expected, true]);
-        playerTimeRef.current = expected;
+        const target = clampSeekTarget(expected, durationRef.current);
+        sendYouTubeCommand(ytIframeRef.current, "seekTo", [target, true]);
+        playerTimeRef.current = target;
         lastSeekAtRef.current = now;
       }
       sendYouTubeCommand(ytIframeRef.current, state.playing ? "playVideo" : "pauseVideo");
@@ -99,8 +111,9 @@ export function VoiceMusicEngine({
       const shouldDriftSeek =
         !forceSeek && canDriftSeek && Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC;
       if (shouldInitialSeek || shouldDriftSeek) {
-        sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(expected * 1000));
-        playerTimeRef.current = expected;
+        const target = clampSeekTarget(expected, durationRef.current);
+        sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(target * 1000));
+        playerTimeRef.current = target;
         lastSeekAtRef.current = now;
       }
       sendSoundCloudCommand(scIframeRef.current, state.playing ? "play" : "pause");
@@ -112,7 +125,7 @@ export function VoiceMusicEngine({
         !forceSeek && canDriftSeek && Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC;
       if (!isLive && (shouldInitialSeek || shouldDriftSeek)) {
         try {
-          el.currentTime = expected;
+          el.currentTime = clampSeekTarget(expected, el.duration);
           lastSeekAtRef.current = now;
         } catch {
           // ignore before metadata loads
@@ -129,7 +142,7 @@ export function VoiceMusicEngine({
     lastSeekAtRef.current = 0;
     playerTimeRef.current = 0;
     durationRef.current = 0;
-    endedForIdRef.current = null;
+    endedAttemptRef.current = null;
   }, [currentId, provider, videoId, sourceUrl]);
 
   useEffect(() => {
@@ -167,9 +180,8 @@ export function VoiceMusicEngine({
           if (typeof info.currentTime === "number" || typeof info.duration === "number") {
             onProgress(playerTimeRef.current, durationRef.current);
           }
-          if (info.playerState === 0 && musicRef.current?.current && endedForIdRef.current !== musicRef.current.current.id) {
-            endedForIdRef.current = musicRef.current.current.id;
-            onEnded(musicRef.current.current.id);
+          if (info.playerState === 0 && musicRef.current?.current) {
+            triggerEnded(musicRef.current.current.id);
           }
         }
       }
@@ -192,9 +204,8 @@ export function VoiceMusicEngine({
           onProgress(playerTimeRef.current, durationRef.current);
         } else if (payload.method === "error") {
           onEmbedError(true);
-        } else if (payload.method === "finish" && musicRef.current?.current && endedForIdRef.current !== musicRef.current.current.id) {
-          endedForIdRef.current = musicRef.current.current.id;
-          onEnded(musicRef.current.current.id);
+        } else if (payload.method === "finish" && musicRef.current?.current) {
+          triggerEnded(musicRef.current.current.id);
         }
       }
     };
@@ -221,16 +232,21 @@ export function VoiceMusicEngine({
       const canDriftSeek = now - lastSeekAtRef.current >= SEEK_COOLDOWN_MS;
       if (provider === "audio" && audioRef.current) {
         const el = audioRef.current;
-        const isLive = !Number.isFinite(el.duration) || el.duration <= 0 || el.duration > 86400;
+        const dur = Number.isFinite(el.duration) ? el.duration : 0;
+        const isLive = dur <= 0 || dur > 86400;
+        if (!isLive && dur > 5 && state.playing && (el.ended || expected >= dur + 1.5)) {
+          triggerEnded(state.current.id);
+          return;
+        }
         if (!isLive && state.playing && canDriftSeek && Math.abs(el.currentTime - expected) > DRIFT_THRESHOLD_SEC) {
           try {
-            el.currentTime = expected;
+            el.currentTime = clampSeekTarget(expected, dur);
             lastSeekAtRef.current = now;
           } catch {
             // ignore
           }
         }
-        onProgress(el.currentTime || expected, Number.isFinite(el.duration) ? el.duration : 0);
+        onProgress(el.currentTime || expected, dur);
         return;
       }
       if (!readyRef.current) {
@@ -238,11 +254,23 @@ export function VoiceMusicEngine({
         return;
       }
       const isLive = durationRef.current > 86400;
+      if (
+        state.playing &&
+        !isLive &&
+        durationRef.current > 5 &&
+        ((provider === "youtube" && ytPlayerStateRef.current === 0) ||
+          expected >= durationRef.current + 1.5 ||
+          (playerTimeRef.current >= durationRef.current - 0.8 && expected >= durationRef.current))
+      ) {
+        triggerEnded(state.current.id);
+        return;
+      }
       const canSeekPlayer = provider !== "youtube" || ytPlayerStateRef.current === 1;
       if (!isLive && state.playing && canSeekPlayer && canDriftSeek && Math.abs(playerTimeRef.current - expected) > DRIFT_THRESHOLD_SEC) {
-        if (provider === "youtube") sendYouTubeCommand(ytIframeRef.current, "seekTo", [expected, true]);
-        else if (provider === "soundcloud") sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(expected * 1000));
-        playerTimeRef.current = expected;
+        const target = clampSeekTarget(expected, durationRef.current);
+        if (provider === "youtube") sendYouTubeCommand(ytIframeRef.current, "seekTo", [target, true]);
+        else if (provider === "soundcloud") sendSoundCloudCommand(scIframeRef.current, "seekTo", Math.round(target * 1000));
+        playerTimeRef.current = target;
         lastSeekAtRef.current = now;
       }
       onProgress(playerTimeRef.current, durationRef.current);
@@ -268,11 +296,7 @@ export function VoiceMusicEngine({
           syncPlayback(true);
         }}
         onError={() => onEmbedError(true)}
-        onEnded={() => {
-          if (endedForIdRef.current === currentId) return;
-          endedForIdRef.current = currentId;
-          onEnded(currentId);
-        }}
+        onEnded={() => triggerEnded(currentId)}
         className="hidden"
         aria-hidden="true"
       />
