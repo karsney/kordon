@@ -70,6 +70,7 @@ export interface VoiceMusicController {
   setPlaybackTarget: (target: MusicPlaybackTarget) => void;
   isSoloMode: boolean;
   hasRoom: boolean;
+  roomMusic: VoiceMusicState | null;
   activeMusic: VoiceMusicState | null;
   savedPlaylists: SavedMusicPlaylist[];
   personal: PersonalMusicController;
@@ -176,20 +177,32 @@ export function useVoiceMusic({
   }, [currentClientId, currentNickname, updateSolo]);
 
   const setPlaybackTarget = useCallback((next: MusicPlaybackTarget) => {
-    if (!channelIdRef.current) { setPlaybackTargetState("solo"); return; }
-    if (next === "room") pauseSoloIfPlaying();
-    setPlaybackTargetState(next);
+    const resolved: MusicPlaybackTarget = !channelIdRef.current ? "solo" : next;
+    if (resolved === "room") pauseSoloIfPlaying();
+    targetRef.current = resolved;
+    setPlaybackTargetState(resolved);
   }, [pauseSoloIfPlaying]);
 
   useEffect(() => {
     const prevChannel = prevChannelIdRef.current;
     prevChannelIdRef.current = channelId;
     if (!prevChannel && channelId) {
-      if (roomHasMusic) { pauseSoloIfPlaying(); setPlaybackTargetState("room"); }
-      else setPlaybackTargetState("solo");
+      if (roomHasMusic) {
+        pauseSoloIfPlaying();
+        targetRef.current = "room";
+        setPlaybackTargetState("room");
+      } else if (!soloMusicRef.current?.playing) {
+        targetRef.current = "room";
+        setPlaybackTargetState("room");
+      } else {
+        targetRef.current = "solo";
+        setPlaybackTargetState("solo");
+      }
     } else if (prevChannel && !channelId) {
+      targetRef.current = "solo";
       setPlaybackTargetState("solo");
     } else if (channelId && roomHasMusic && playbackTargetState === "solo" && !soloMusicRef.current?.playing && roomMusic?.playing) {
+      targetRef.current = "room";
       setPlaybackTargetState("room");
     }
   }, [channelId, pauseSoloIfPlaying, playbackTargetState, roomHasMusic, roomMusic?.playing]);
@@ -434,7 +447,7 @@ export function useVoiceMusic({
   const fetchPlaylistTracks = useCallback(async (listId: string): Promise<PlaylistTrackMeta[]> => (await fetchYouTubePlaylist(serverUrl, listId)).items, [serverUrl]);
 
   return {
-    inVoiceChannel, playbackTarget, setPlaybackTarget, isSoloMode, hasRoom: Boolean(room), activeMusic, savedPlaylists, personal,
+    inVoiceChannel, playbackTarget, setPlaybackTarget, isSoloMode, hasRoom: Boolean(room), roomMusic, activeMusic, savedPlaylists, personal,
     serverUrl, volume, localMuted, adding, radioLoading, inputError, embedError, maxQueue: MAX_MUSIC_QUEUE, maxSavedPlaylists: MAX_SAVED_PLAYLISTS,
     getProgress, subscribeProgress, setVolume, toggleMuted, setEmbedError, setPlayerProgress, clearInputError,
     enqueueUrl, playPlaylistUrl, playTracksBatch, enqueuePersonalTrack, shuffleQueue, startRadio,

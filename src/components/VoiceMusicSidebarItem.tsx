@@ -109,7 +109,11 @@ export function VoiceMusicSidebarItem({
             <div className="mt-3 flex items-center justify-center gap-2 border-t border-[#262833] pt-3">
               <button
                 type="button"
-                onClick={music.playing ? controller.pause : controller.play}
+                onClick={() => {
+                  controller.setPlaybackTarget("room");
+                  if (music.playing) controller.pause();
+                  else controller.play();
+                }}
                 aria-label={music.playing ? t("voice.music.pauseAria") : t("voice.music.playAria")}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-[#111214] transition-colors hover:bg-[#e5e7eb]"
               >
@@ -117,7 +121,10 @@ export function VoiceMusicSidebarItem({
               </button>
               <button
                 type="button"
-                onClick={controller.skip}
+                onClick={() => {
+                  controller.setPlaybackTarget("room");
+                  controller.skip();
+                }}
                 aria-label={t("voice.music.skipAria")}
                 title={t("voice.music.skipAria")}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-[#343746]"
@@ -128,7 +135,10 @@ export function VoiceMusicSidebarItem({
                 <button
                   type="button"
                   disabled={controller.radioLoading}
-                  onClick={() => void controller.startRadio()}
+                  onClick={() => {
+                    controller.setPlaybackTarget("room");
+                    void controller.startRadio();
+                  }}
                   aria-label={t("voice.music.startRadioAria")}
                   title={t("voice.music.startRadioAria")}
                   className="flex h-8 w-8 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-kordon-green hover:text-[#111214] disabled:opacity-50"
@@ -138,7 +148,10 @@ export function VoiceMusicSidebarItem({
               )}
               <button
                 type="button"
-                onClick={controller.clear}
+                onClick={() => {
+                  controller.setPlaybackTarget("room");
+                  controller.clear();
+                }}
                 aria-label={t("voice.music.clearAria")}
                 title={t("voice.music.clearAria")}
                 className="flex h-8 w-8 items-center justify-center rounded-full bg-[#262833] text-[#a5a9b8] transition-colors hover:bg-kordon-red hover:text-white"

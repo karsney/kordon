@@ -256,7 +256,7 @@ export default function App() {
                   onKickPeer={requestKickPeer}
                   onDisconnectVoice={(targetPeerId) => session.sendSignalMessage({ type: "voice-disconnect", targetPeerId })}
                   onChangePeerVolume={session.updatePeerVolume} onToggleChannelMute={toggleChannelMute}
-                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel} musicController={voiceMusic} onOpenMusicPanel={(cid) => { exitDmMode(); if (session.you?.channelId !== cid) void session.selectVoiceChannel(cid); else session.setActiveView({ kind: "voice", channelId: cid }); setShowVoiceChat(false); setShowMusicPanel(true); }}
+                  dmModeActive={dmMode} openDmIds={openDmIds} onOpenDm={openDmWithPeer} onSelectDm={openDmChannel} musicController={voiceMusic} onOpenMusicPanel={(cid) => { exitDmMode(); if (session.you?.channelId !== cid) void session.selectVoiceChannel(cid); else session.setActiveView({ kind: "voice", channelId: cid }); voiceMusic.setPlaybackTarget("room"); setShowVoiceChat(false); setShowMusicPanel(true); }}
                 />
                 <ResizeHandle
                   onDelta={(dx) => clampWidth("channelWidth", dx, 200, 340)}
@@ -284,7 +284,7 @@ export default function App() {
                       watchedPeerIds={session.watchedPeerIds}
                       showSideChat={showVoiceChat}
                       showMusicPanel={showMusicPanel}
-                      musicPlaying={Boolean(voiceMusic.activeMusic?.current && voiceMusic.activeMusic.playing)}
+                      musicPlaying={Boolean(voiceMusic.roomMusic?.current && voiceMusic.roomMusic.playing)}
                       reconnecting={
                         session.status !== "connected" && Boolean(session.you?.channelId)
                       }
@@ -309,7 +309,7 @@ export default function App() {
                       }
                       onOpenSettings={() => setSettingsOpen(true)}
                       onToggleSideChat={() => setShowVoiceChat((v) => { if (!v) setShowMusicPanel(false); return !v; })}
-                      onToggleMusicPanel={() => setShowMusicPanel((v) => { if (!v) setShowVoiceChat(false); return !v; })}
+                      onToggleMusicPanel={() => setShowMusicPanel((v) => { if (!v) { voiceMusic.setPlaybackTarget("room"); setShowVoiceChat(false); } return !v; })}
                     />
                     {showMusicPanel && !musicHomeMode && (
                       <VoiceMusicDrawer controller={voiceMusic} deafened={Boolean(session.you?.channelId && session.you?.deafened)} onClose={() => setShowMusicPanel(false)} />
