@@ -2,6 +2,16 @@ import type { ChangelogRelease } from './subpages';
 
 export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
       {
+        version: '1.7.1',
+        date: '2026-12-24',
+        summary: 'Fixed shared voice-channel music playing locally when joining an empty voice room.',
+        highlights: [
+          'Fixed shared voice-channel music playing locally instead of broadcasting to everyone in the channel when joining an empty voice room.',
+          'Ensured opening the voice channel music panel or using the sidebar Music controls always targets shared room playback.',
+          'Updated the voice stage Music button indicator to reflect shared room playback state accurately.',
+        ],
+      },
+      {
         version: '1.7.0',
         date: '2026-12-24',
         summary: 'Full-screen Music view, solo playback alongside voice, Liked Songs, and personal playlists.',
@@ -180,6 +190,16 @@ export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
     ];
 
 export const TR_CHANGELOG_RELEASES: ChangelogRelease[] = [
+      {
+        version: '1.7.1',
+        date: '2026-12-24',
+        summary: 'Boş ses kanalına girince ortak müziğin yalnızca yerelde çalması sorunu düzeltildi.',
+        highlights: [
+          'Boş ses kanalına katılınca açılan müziğin odadaki herkese gitmek yerine yerelde çalması sorunu giderildi.',
+          'Ses kanalındaki müzik paneli ve sol liste müzik kontrolleri artık her zaman ortak oda müziğini hedefliyor.',
+          'Ses ekranındaki müzik düğmesi durumu artık ortak oda oynatma durumunu doğru yansıtıyor.',
+        ],
+      },
       {
         version: '1.7.0',
         date: '2026-12-24',
