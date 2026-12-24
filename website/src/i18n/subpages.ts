@@ -127,6 +127,16 @@ const EN_SUBPAGES: SubpageTranslations = {
     setupGuideCta: 'Setup Guide',
     releases: [
       {
+        version: '1.6.7',
+        date: '2026-12-24',
+        summary: 'End-of-track stall fix across YouTube, SoundCloud, and direct audio players.',
+        highlights: [
+          'Fixed tracks stalling near the end without advancing to the next song by adding a duration-based end watchdog.',
+          'Replaced the one-shot end lock with a 4-second retry cooldown so missed or delayed end events automatically retry.',
+          'Clamped drift-correction seeks below the final second of each track so sync adjustments never push players past the end.',
+        ],
+      },
+      {
         version: '1.6.6',
         date: '2026-12-24',
         summary: 'Clock-synced music playback fix, queue and playlist shuffle, and Start Radio similar tracks.',
@@ -364,6 +374,16 @@ const TR_SUBPAGES: SubpageTranslations = {
     githubReleasesCta: 'Tüm GitHub Sürümleri',
     setupGuideCta: 'Kurulum Rehberi',
     releases: [
+      {
+        version: '1.6.7',
+        date: '2026-12-24',
+        summary: 'Şarkı sonunda takılma ve diğer şarkıya geçmeme sorunu düzeltildi.',
+        highlights: [
+          'YouTube, SoundCloud ve doğrudan ses oynatıcılarda süreye dayalı bitiş kontrolü eklenerek şarkı sonuna yakın takılma sorunu düzeltildi.',
+          'Tek seferlik bitiş kilidi yerine 4 saniyelik yeniden deneme beklemesi eklendi; kaçırılan veya geciken bitiş sinyallerinde sonraki şarkıya otomatik geçilir.',
+          'Senkronizasyon sarmaları şarkı bitimine en az 1 saniye kalacak şekilde sınırlandırıldı.',
+        ],
+      },
       {
         version: '1.6.6',
         date: '2026-12-24',
