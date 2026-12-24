@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import {
-  AlertTriangle, ArrowUpToLine, ChevronRight, GripVertical, Music, Pause, Play,
-  Plus, Radio, Shuffle, SkipForward, Trash2, Volume2, VolumeX, X,
+  ArrowUpToLine, ChevronRight, GripVertical, Heart, Music,
+  Plus, Shuffle, Volume2, VolumeX, X,
 } from "lucide-react";
 import { useI18n } from "../i18n";
-import type { MusicQueueItem } from "../types/protocol";
-import type { MusicProgressSnapshot, VoiceMusicController } from "../hooks/useVoiceMusic";
-import { formatMusicTime, getYouTubeThumbnailUrl } from "../lib/youtubeEmbed";
+import type { VoiceMusicController } from "../hooks/useVoiceMusic";
+import { MusicAddToPlaylistPopover } from "./MusicAddToPlaylistPopover";
+import { MusicNowPlayingCard, MusicTrackThumbnail } from "./MusicNowPlayingCard";
 import { VoiceMusicPlaylistsTab } from "./VoiceMusicPlaylistsTab";
 import { Slider } from "./ui/slider";
 
@@ -16,69 +16,7 @@ interface VoiceMusicDrawerProps {
   onClose: () => void;
 }
 
-function TrackThumbnail({ item, sizeClass }: { item: MusicQueueItem; sizeClass: string }) {
-  const thumbUrl = item.thumbnailUrl || (item.videoId ? getYouTubeThumbnailUrl(item.videoId) : "");
-  if (thumbUrl) {
-    return (
-      <img
-        src={thumbUrl}
-        alt={item.title}
-        loading="lazy"
-        decoding="async"
-        className={`${sizeClass} shrink-0 rounded-md object-cover`}
-      />
-    );
-  }
-  return (
-    <div
-      className={`${sizeClass} flex shrink-0 items-center justify-center rounded-md border border-[#2c2e39] bg-[#22242f] text-[#9aa0ae]`}
-    >
-      <Music className="h-4 w-4" />
-    </div>
-  );
-}
-
-/** Isolated progress subscriber so ticking time only re-renders this tiny bar. */
-function MusicProgressSection({ controller }: { controller: VoiceMusicController }) {
-  const { t } = useI18n();
-  const [progress, setProgress] = useState<MusicProgressSnapshot>(() => controller.getProgress());
-
-  useEffect(() => controller.subscribeProgress(setProgress), [controller]);
-
-  const isLive = progress.durationSec > 86400;
-  if (isLive) {
-    return (
-      <div className="mt-2.5 flex justify-end">
-        <span className="rounded border border-kordon-green/40 bg-kordon-green/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-kordon-green">
-          {t("voice.music.liveBadge")}
-        </span>
-      </div>
-    );
-  }
-
-  const seekMax = Math.max(progress.durationSec, Math.ceil(progress.positionSec), 1);
-  return (
-    <div className="mt-3 space-y-1">
-      <Slider
-        value={[Math.min(progress.positionSec, seekMax)]}
-        min={0}
-        max={seekMax}
-        step={1}
-        aria-label={t("voice.music.seekAria")}
-        onValueChange={(vals) => {
-          const next = vals[0];
-          if (typeof next === "number") controller.seek(next);
-        }}
-      />
-      <div className="flex items-center justify-between text-[11px] tabular-nums text-[#8f95a6]">
-        <span>{formatMusicTime(progress.positionSec)}</span>
-        <span>{progress.durationSec > 0 ? formatMusicTime(progress.durationSec) : "--:--"}</span>
-      </div>
-    </div>
-  );
-}
-
-/** Right-side synchronized voice-room music player, queue, history, and playlists drawer. */
+/** Right-side music player, queue, history, and personal/server playlists drawer. */
 export function VoiceMusicDrawer({
   controller,
   deafened = false,
@@ -122,13 +60,18 @@ export function VoiceMusicDrawer({
     return () => stopDragScroll();
   }, [dragId]);
 
-  const { activeMusic, savedPlaylists, volume, localMuted, adding, inputError, embedError } = controller;
+  const { activeMusic, savedPlaylists, personal, isSoloMode, hasRoom, volume, localMuted, adding, inputError } = controller;
 
   const current = activeMusic?.current ?? null;
   const queue = activeMusic?.queue ?? [];
   const history = activeMusic?.history ?? [];
   const totalCount = (current ? 1 : 0) + queue.length;
+  const playlistBadgeCount =
+    personal.playlists.length +
+    (personal.liked.length > 0 ? 1 : 0) +
+    (hasRoom ? savedPlaylists.length : 0);
   const effectiveVolume = deafened || localMuted ? 0 : volume;
+  const drawerTitle = isSoloMode ? t("voice.music.botLabel") : t("voice.music.title");
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -184,13 +127,13 @@ export function VoiceMusicDrawer({
 
   return (
     <aside
-      aria-label={t("voice.music.title")}
+      aria-label={drawerTitle}
       className="flex h-full w-80 shrink-0 flex-col border-l border-[#262833] bg-[#141519] text-[#f2f3f5]"
     >
       <div className="flex h-12 shrink-0 items-center justify-between border-b border-[#262833] px-3.5">
         <div className="flex min-w-0 items-center gap-2">
-          <Music className="h-4 w-4 shrink-0 text-kordon-green" />
-          <span className="truncate text-sm font-semibold">{t("voice.music.title")}</span>
+          <Music className="h-4 w-4 shrink-0 text-[#d6d9e2]" />
+          <span className="truncate text-sm font-semibold">{drawerTitle}</span>
           {totalCount > 0 && (
             <span className="rounded bg-[#23242e] px-1.5 py-0.5 text-[11px] font-semibold tabular-nums text-[#b5b8c5]">
               {totalCount}
@@ -225,8 +168,8 @@ export function VoiceMusicDrawer({
           }`}
         >
           <span>{t("voice.music.tabPlaylists")}</span>
-          {savedPlaylists.length > 0 && (
-            <span className="tabular-nums text-[10px] text-[#9aa0ae]">{savedPlaylists.length}</span>
+          {playlistBadgeCount > 0 && (
+            <span className="tabular-nums text-[10px] text-[#9aa0ae]">{playlistBadgeCount}</span>
           )}
         </button>
       </div>
@@ -305,7 +248,7 @@ export function VoiceMusicDrawer({
                         onClick={() => controller.jumpToItem(item.id)}
                         className="flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left opacity-55 transition-opacity hover:bg-[#232530] hover:opacity-100"
                       >
-                        <TrackThumbnail item={item} sizeClass="h-7 w-10" />
+                        <MusicTrackThumbnail item={item} sizeClass="h-7 w-10" />
                         <span className="min-w-0 flex-1 truncate text-[11px] text-[#c5c7d0]" title={item.title}>
                           {item.title}
                         </span>
@@ -317,85 +260,7 @@ export function VoiceMusicDrawer({
             )}
 
             {current ? (
-              <div className="rounded-xl border border-[#2a2c38] bg-[#1a1b22] p-3">
-                <div className="text-[11px] font-medium text-[#8f95a6]">
-                  {t("voice.music.nowPlaying")}
-                </div>
-
-                <div className="mt-2.5 flex items-center gap-3">
-                  <TrackThumbnail item={current} sizeClass="h-14 w-20" />
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-white" title={current.title}>
-                      {current.title}
-                    </div>
-                    {current.author && (
-                      <div className="truncate text-xs text-[#a5a9b8]">{current.author}</div>
-                    )}
-                    <div className="mt-0.5 truncate text-[11px] text-[#7f8494]">
-                      {t("voice.music.addedBy", { name: current.addedByName })}
-                    </div>
-                  </div>
-                </div>
-
-                {embedError && (
-                  <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-[#5c3d2e] bg-[#2a1d17] px-2.5 py-2 text-[11px] text-[#f5b995]">
-                    <span className="flex min-w-0 items-center gap-1.5">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{t("voice.music.embedBlocked")}</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={controller.skip}
-                      className="shrink-0 font-semibold text-white hover:underline"
-                    >
-                      {t("voice.music.skipAria")}
-                    </button>
-                  </div>
-                )}
-
-                <MusicProgressSection controller={controller} />
-
-                <div className="mt-3 flex items-center justify-center gap-2">
-                  <button
-                    type="button"
-                    onClick={activeMusic?.playing ? controller.pause : controller.play}
-                    aria-label={activeMusic?.playing ? t("voice.music.pauseAria") : t("voice.music.playAria")}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-white text-[#111214] transition-colors hover:bg-[#e5e7eb]"
-                  >
-                    {activeMusic?.playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 pl-0.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={controller.skip}
-                    aria-label={t("voice.music.skipAria")}
-                    title={t("voice.music.skipAria")}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-[#343746]"
-                  >
-                    <SkipForward className="h-4 w-4" />
-                  </button>
-                  {current.videoId && (
-                    <button
-                      type="button"
-                      disabled={controller.radioLoading}
-                      onClick={() => void controller.startRadio()}
-                      aria-label={t("voice.music.startRadioAria")}
-                      title={t("voice.music.startRadioAria")}
-                      className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#f2f3f5] transition-colors hover:bg-kordon-green hover:text-[#111214] disabled:opacity-50"
-                    >
-                      <Radio className="h-4 w-4" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={controller.clear}
-                    aria-label={t("voice.music.clearAria")}
-                    title={t("voice.music.clearAria")}
-                    className="flex h-9 w-9 items-center justify-center rounded-full bg-[#262833] text-[#a5a9b8] transition-colors hover:bg-kordon-red hover:text-white"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                </div>
-              </div>
+              <MusicNowPlayingCard controller={controller} current={current} />
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center px-4 py-10 text-center">
                 <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1e2029] text-[#8f95a6]">
@@ -422,6 +287,7 @@ export function VoiceMusicDrawer({
                     const isDragging = dragId === item.id;
                     const dropBefore = dropTarget?.id === item.id && dropTarget.position === "before";
                     const dropAfter = dropTarget?.id === item.id && dropTarget.position === "after";
+                    const liked = personal.isLiked(item);
                     return (
                       <div key={item.id} className="relative">
                         {dropBefore && (
@@ -444,7 +310,7 @@ export function VoiceMusicDrawer({
                             setDragId(null);
                             setDropTarget(null);
                           }}
-                          className={`flex items-center gap-1.5 rounded-lg border p-1.5 transition-colors ${
+                          className={`flex items-center gap-1 rounded-lg border p-1.5 transition-colors ${
                             isDragging
                               ? "border-[#3c3f4f] bg-[#191a21] opacity-45"
                               : dropBefore || dropAfter
@@ -454,7 +320,7 @@ export function VoiceMusicDrawer({
                         >
                           <span
                             aria-label={t("voice.music.dragAria")}
-                            className="flex h-7 w-4 shrink-0 cursor-grab items-center justify-center text-[#6d7282] active:cursor-grabbing"
+                            className="flex h-7 w-3.5 shrink-0 cursor-grab items-center justify-center text-[#6d7282] active:cursor-grabbing"
                           >
                             <GripVertical className="h-3.5 w-3.5" />
                           </span>
@@ -463,16 +329,28 @@ export function VoiceMusicDrawer({
                             onClick={() => controller.jumpToItem(item.id)}
                             className="flex min-w-0 flex-1 items-center gap-2 text-left"
                           >
-                            <TrackThumbnail item={item} sizeClass="h-9 w-12" />
+                            <MusicTrackThumbnail item={item} sizeClass="h-8 w-11" />
                             <div className="min-w-0 flex-1">
                               <div className="truncate text-xs font-medium text-[#f2f3f5]" title={item.title}>
                                 {item.title}
                               </div>
-                              <div className="truncate text-[11px] text-[#8f95a6]">
-                                {t("voice.music.addedBy", { name: item.addedByName })}
+                              <div className="truncate text-[10px] text-[#8f95a6]">
+                                {isSoloMode ? item.author : t("voice.music.addedBy", { name: item.addedByName })}
                               </div>
                             </div>
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => personal.toggleLike(item)}
+                            aria-label={liked ? t("voice.music.unlikeAria") : t("voice.music.likeAria")}
+                            title={liked ? t("voice.music.unlikeAria") : t("voice.music.likeAria")}
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded transition-colors hover:bg-[#262833] ${
+                              liked ? "text-kordon-red" : "text-[#8f95a6] hover:text-white"
+                            }`}
+                          >
+                            <Heart className={`h-3 w-3 ${liked ? "fill-kordon-red" : ""}`} />
+                          </button>
+                          <MusicAddToPlaylistPopover personal={personal} track={item} compact />
                           {idx > 0 && (
                             <button
                               type="button"

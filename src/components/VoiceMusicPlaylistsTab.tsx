@@ -5,6 +5,7 @@ import {
   Check,
   ChevronRight,
   Copy,
+  Heart,
   ListMusic,
   ListPlus,
   Loader2,
@@ -17,6 +18,8 @@ import { useI18n } from "../i18n";
 import type { SavedMusicPlaylist } from "../types/protocol";
 import type { PlaylistFormError, VoiceMusicController } from "../hooks/useVoiceMusic";
 import { getYouTubeThumbnailUrl, type PlaylistTrackMeta } from "../lib/youtubeEmbed";
+import { MusicAddToPlaylistPopover } from "./MusicAddToPlaylistPopover";
+import { PersonalPlaylistsSection } from "./PersonalPlaylistsSection";
 
 interface VoiceMusicPlaylistsTabProps {
   controller: VoiceMusicController;
@@ -110,7 +113,14 @@ export function VoiceMusicPlaylistsTab({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-3.5 py-3">
-      <form onSubmit={handleSave} className="space-y-2 rounded-lg border border-[#262833] bg-[#1a1b22] p-2.5">
+      <PersonalPlaylistsSection controller={controller} onSwitchToQueue={onSwitchToQueue} />
+
+      {controller.hasRoom && (
+        <div className="mt-4 space-y-2.5 border-t border-[#262833] pt-3.5">
+          <div className="px-0.5 text-[11px] font-semibold text-[#c5c7d0]">
+            {t("voice.music.serverPlaylistsTitle")}
+          </div>
+          <form onSubmit={handleSave} className="space-y-2 rounded-lg border border-[#262833] bg-[#1a1b22] p-2.5">
         <div className="flex items-center justify-between text-[11px] font-medium text-[#a5a9b8]">
           <span>{t("voice.music.savePlaylistTitle")}</span>
           <span className="tabular-nums text-[#7f8494]">
@@ -295,6 +305,18 @@ export function VoiceMusicPlaylistsTab({
                           <div className="flex shrink-0 items-center gap-0.5">
                             <button
                               type="button"
+                              onClick={() => controller.personal.toggleLike(track)}
+                              aria-label={controller.personal.isLiked(track) ? t("voice.music.unlikeAria") : t("voice.music.likeAria")}
+                              title={controller.personal.isLiked(track) ? t("voice.music.unlikeAria") : t("voice.music.likeAria")}
+                              className={`flex h-6 w-6 items-center justify-center rounded hover:bg-[#2f3240] ${
+                                controller.personal.isLiked(track) ? "text-kordon-red" : "text-[#8f95a6] hover:text-white"
+                              }`}
+                            >
+                              <Heart className={`h-3 w-3 ${controller.personal.isLiked(track) ? "fill-kordon-red" : ""}`} />
+                            </button>
+                            <MusicAddToPlaylistPopover personal={controller.personal} track={track} compact />
+                            <button
+                              type="button"
                               onClick={() => controller.enqueueTrackAppend(track)}
                               aria-label={t("voice.music.addToQueueAria")}
                               title={t("voice.music.addToQueueAria")}
@@ -332,6 +354,8 @@ export function VoiceMusicPlaylistsTab({
               </div>
             );
           })}
+        </div>
+      )}
         </div>
       )}
     </div>

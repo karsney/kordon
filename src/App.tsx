@@ -12,18 +12,13 @@ import { useChannelMutes } from "./hooks/useChannelMutes";
 import { useDirectMessages } from "./hooks/useDirectMessages";
 import { useVoiceMusic } from "./hooks/useVoiceMusic";
 import { VoiceMusicEngine } from "./components/VoiceMusicEngine";
-import { VoiceMusicDrawer } from "./components/VoiceMusicDrawer"; import { GlobalInputContextMenu } from "./components/GlobalInputContextMenu";
-import { Titlebar } from "./components/Titlebar";
-import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen";
-import { ServerRail } from "./components/ServerRail";
-import { ChannelSidebar } from "./components/ChannelSidebar";
-import { TextChannelView } from "./components/TextChannelView";
-import { VoiceStageView } from "./components/VoiceStageView";
-import { VoiceSideChat } from "./components/VoiceSideChat";
-import { UpdateBanner } from "./components/UpdateBanner";
-import { AppConfirmDialogs, type KickConfirmTarget } from "./components/AppConfirmDialogs";
-import { type LeaveServerTarget } from "./components/LeaveServerDialog";
-import { ResizeHandle } from "./components/ResizeHandle";
+import { VoiceMusicDrawer } from "./components/VoiceMusicDrawer"; import { MusicHomeView } from "./components/MusicHomeView";
+import { GlobalInputContextMenu } from "./components/GlobalInputContextMenu"; import { Titlebar } from "./components/Titlebar";
+import { PendingRejoinCard, WelcomeScreen } from "./components/WelcomeScreen"; import { ServerRail } from "./components/ServerRail";
+import { ChannelSidebar } from "./components/ChannelSidebar"; import { TextChannelView } from "./components/TextChannelView";
+import { VoiceStageView } from "./components/VoiceStageView"; import { VoiceSideChat } from "./components/VoiceSideChat";
+import { UpdateBanner } from "./components/UpdateBanner"; import { AppConfirmDialogs, type KickConfirmTarget } from "./components/AppConfirmDialogs";
+import { type LeaveServerTarget } from "./components/LeaveServerDialog"; import { ResizeHandle } from "./components/ResizeHandle";
 import { ScreenShareModal } from "./components/ScreenShareModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { ServerSetupGuideModal } from "./components/ServerSetupGuideModal";
@@ -48,8 +43,9 @@ export default function App() {
   const [showMembers, setShowMembers] = useState(true);
   const [showVoiceChat, setShowVoiceChat] = useState(false);
   const [showMusicPanel, setShowMusicPanel] = useState(false);
+  const [musicHomeMode, setMusicHomeMode] = useState(false);
   const activeRoomServerUrl = session.savedRooms.find((r) => r.roomId === session.room?.roomId)?.serverUrl || session.settings.serverUrl;
-  const voiceMusic = useVoiceMusic({ room: session.room, channelId: session.you?.channelId ?? null, currentClientId: session.you?.clientId ?? null, serverUrl: activeRoomServerUrl, sendSignalMessage: session.sendSignalMessage });
+  const voiceMusic = useVoiceMusic({ room: session.room, channelId: session.you?.channelId ?? null, currentClientId: session.you?.clientId ?? null, currentNickname: session.profile?.nickname ?? null, serverUrl: activeRoomServerUrl, sendSignalMessage: session.sendSignalMessage });
   const [layoutWidths, setLayoutWidths] = useState<LayoutWidths>(() => loadLayoutWidths());
   const layoutRef = useRef(layoutWidths);
   layoutRef.current = layoutWidths;
@@ -182,10 +178,13 @@ export default function App() {
               showBadges={session.settings.showUnreadBadges !== false}
               dmModeActive={dmMode}
               dmUnreadCount={dmUnreadCount}
-              onSelectDmHome={session.room ? openDmHome : undefined}
+              onSelectDmHome={session.room ? () => { setMusicHomeMode(false); openDmHome(); } : undefined}
+              musicHomeActive={musicHomeMode}
+              musicPlaying={Boolean(voiceMusic.activeMusic?.current && voiceMusic.activeMusic.playing)}
+              onSelectMusicHome={() => { setMusicHomeMode((v) => !v); setShowMusicPanel(false); }}
               serverNotifications={session.settings.serverNotifications}
               hasServerUrl={Boolean(session.settings.serverUrl)}
-              onSelectRoom={(saved) => { exitDmMode(firstTextId); session.selectSavedRoom(saved); }}
+              onSelectRoom={(saved) => { setMusicHomeMode(false); exitDmMode(firstTextId); session.selectSavedRoom(saved); }}
               onMoveRoom={session.moveSavedRoom}
               onSetServerNotifications={(roomId, preference) => session.updateAppSettings({
                 ...session.settings,
@@ -198,7 +197,9 @@ export default function App() {
               onLeaveServer={openLeaveConfirm}
             />
 
-            {session.serverUnreachable ? (
+            {musicHomeMode ? (
+              <MusicHomeView controller={voiceMusic} deafened={Boolean(session.you?.channelId && session.you?.deafened)} />
+            ) : session.serverUnreachable ? (
               <ServerUnreachableState
                 serverName={session.unreachableServerName}
                 onRetry={session.retryConnection}
@@ -310,8 +311,8 @@ export default function App() {
                       onToggleSideChat={() => setShowVoiceChat((v) => { if (!v) setShowMusicPanel(false); return !v; })}
                       onToggleMusicPanel={() => setShowMusicPanel((v) => { if (!v) setShowVoiceChat(false); return !v; })}
                     />
-                    {showMusicPanel && (
-                      <VoiceMusicDrawer controller={voiceMusic} deafened={Boolean(session.you?.deafened)} onClose={() => setShowMusicPanel(false)} />
+                    {showMusicPanel && !musicHomeMode && (
+                      <VoiceMusicDrawer controller={voiceMusic} deafened={Boolean(session.you?.channelId && session.you?.deafened)} onClose={() => setShowMusicPanel(false)} />
                     )}
                     {showVoiceChat && activeTextChannel && (
                       <>
@@ -430,6 +431,7 @@ export default function App() {
 
         <ErrorToastBanner
           message={session.errorBanner}
+          bottomOffset={musicHomeMode ? 90 : showMusicPanel ? 68 : 20}
           onRetryMicrophone={() => void session.retryMicrophone()}
           onDismiss={() => session.setErrorBanner(null)}
         />
@@ -535,8 +537,8 @@ export default function App() {
         onOpenServerGuide={() => setServerGuideOpen(true)}
       />
 
-      <KordonToaster /><GlobalInputContextMenu />
-      <VoiceMusicEngine music={voiceMusic.activeMusic} volume={voiceMusic.volume} muted={Boolean(session.you?.deafened || voiceMusic.localMuted)} onProgress={voiceMusic.setPlayerProgress} onEmbedError={voiceMusic.setEmbedError} onEnded={voiceMusic.reportEnded} />
+      <KordonToaster bottomOffset={musicHomeMode ? 88 : showMusicPanel ? 64 : 16} /><GlobalInputContextMenu />
+      <VoiceMusicEngine music={voiceMusic.activeMusic} volume={voiceMusic.volume} muted={Boolean((session.you?.channelId && session.you?.deafened) || voiceMusic.localMuted)} onProgress={voiceMusic.setPlayerProgress} onEmbedError={voiceMusic.setEmbedError} onEnded={voiceMusic.reportEnded} />
       </div>
     </I18nProvider>
   );

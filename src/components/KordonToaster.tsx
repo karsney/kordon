@@ -1,11 +1,16 @@
 import { Toaster } from "sonner";
 
+interface KordonToasterProps {
+  bottomOffset?: number;
+}
+
 /** Global matte-dark notification toaster matching Kordon's surface palette. */
-export function KordonToaster() {
+export function KordonToaster({ bottomOffset = 16 }: KordonToasterProps) {
   return (
     <Toaster
       position="bottom-right"
       theme="dark"
+      offset={{ bottom: bottomOffset, right: 16 }}
       toastOptions={{
         style: {
           backgroundColor: "#141416",
@@ -21,7 +26,7 @@ export function KordonToaster() {
           description: "!text-xs !text-[#a1a4af]",
           success: "!border-white/[0.08] !bg-[#141416] !text-[#f4f4f6]",
           error: "!border-kordon-red/40 !bg-[#141416] !text-[#f4f4f6]",
-          icon: "!text-kordon-green",
+          icon: "!text-[#d6d9e2]",
         },
       }}
     />
