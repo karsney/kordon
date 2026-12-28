@@ -17,6 +17,8 @@ import {
 } from "./rtcTracks";
 
 export interface PeerSession extends NegotiableSession {
+  sessionToken: number;
+  closed: boolean;
   pendingNegotiation: boolean;
   voiceSender: RTCRtpSender | null;
   cameraVideoSender: RTCRtpSender | null;
@@ -69,6 +71,8 @@ const OFFER_ANSWER_TIMEOUT_MS = 7_000;
 /** "disconnected" durumunun kendiliğinden düzelmesi için tanınan süre. */
 const DISCONNECTED_GRACE_MS = 3_000;
 
+let nextSessionToken = 1;
+
 function clearTimer(timer: number | null): null {
   if (timer !== null) window.clearTimeout(timer);
   return null;
@@ -106,7 +110,7 @@ export function createPeerSession(
   });
 
   const session: PeerSession = {
-    peerId, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
+    peerId, sessionToken: nextSessionToken++, closed: false, pc, makingOffer: false, ignoreOffer: false, pendingNegotiation: false, pendingIce: [],
     expectedScreenStreamId: null, expectedCameraStreamId: null, voiceStreamId: null,
     voiceSender: null, cameraVideoSender: null, cameraAudioSender: null, screenVideoSender: null, screenAudioSender: null, screenAudioTrack: null,
     audioNodes: null, remoteVideoStream: null, remoteCameraStream: null, h264,
@@ -114,6 +118,7 @@ export function createPeerSession(
   };
 
   pc.ondatachannel = (event) => {
+    if (session.closed) return;
     if (event.channel.label === H264_DATA_CHANNEL_LABEL) {
       session.h264.attachChannel(event.channel);
     }
@@ -125,18 +130,27 @@ export function createPeerSession(
     session.voiceSender = pc.addTrack(micTrack, micStream);
     preferResilientAudioCodecs(pc);
     void applyVoiceSenderParams(session.voiceSender);
+  } else if (typeof pc.addTransceiver === "function") {
+    try {
+      const tx = pc.addTransceiver("audio", { direction: "sendrecv" });
+      session.voiceSender = tx.sender;
+      preferResilientAudioCodecs(pc);
+      void applyVoiceSenderParams(session.voiceSender);
+    } catch {
+      // Fallback: track will be added once mic is ready.
+    }
   }
 
   const scheduleOfferWatchdog = () => {
     session.offerTimer = clearTimer(session.offerTimer);
     session.offerTimer = window.setTimeout(() => {
       session.offerTimer = null;
-      if (pc.signalingState === "have-local-offer") deps.onRecover(peerId, "offer");
+      if (!session.closed && pc.signalingState === "have-local-offer") deps.onRecover(peerId, "offer");
     }, OFFER_ANSWER_TIMEOUT_MS);
   };
 
   const executeNegotiation = async () => {
-    if (pc.signalingState === "closed") return;
+    if (session.closed || pc.signalingState === "closed") return;
     if (session.makingOffer || session.handlingSignal || pc.signalingState !== "stable") {
       session.pendingNegotiation = true;
       return;
@@ -146,15 +160,16 @@ export function createPeerSession(
     try {
       session.makingOffer = true;
       const offer = await pc.createOffer();
+      if (session.closed || (pc.signalingState as RTCSignalingState) === "closed") return;
       if (offer.sdp) {
         offer.sdp = preferMediaQualitySdp(offer.sdp, deps.screenConfig()?.bitrateMbps ?? null);
       }
-      if (pc.signalingState !== "stable" || session.handlingSignal) {
+      if (session.closed || pc.signalingState !== "stable" || session.handlingSignal) {
         session.pendingNegotiation = true;
         return;
       }
       await pc.setLocalDescription(offer);
-      if (pc.localDescription) {
+      if (!session.closed && pc.localDescription) {
         session.localOfferAt = Date.now();
         deps.sendSignal(peerId, {
           kind: "offer",
@@ -168,9 +183,9 @@ export function createPeerSession(
       // Geçici pazarlık hatası; sonraki gerçek değişiklikte yeniden denenir.
     } finally {
       session.makingOffer = false;
-      if (session.pendingNegotiation && pc.signalingState === "stable" && !session.handlingSignal) {
+      if (!session.closed && session.pendingNegotiation && pc.signalingState === "stable" && !session.handlingSignal) {
         session.pendingNegotiation = false;
-        queueMicrotask(() => { runNegotiation(); });
+        queueMicrotask(() => { if (!session.closed) runNegotiation(); });
       }
     }
   };
@@ -181,13 +196,14 @@ export function createPeerSession(
   session.runNegotiation = runNegotiation;
 
   pc.onnegotiationneeded = () => {
+    if (session.closed) return;
     // Eşzamanlı ilk katılımda teklif çakışmasını önlemek için büyük clientId
     // tarafı ilk teklifi kısa süre bekletir; karşı taraf göndermezse devreye girer.
     if (!pc.localDescription && !pc.remoteDescription && deps.localClientId() > peerId) {
       if (session.initialOfferTimer === null) {
         session.initialOfferTimer = window.setTimeout(() => {
           session.initialOfferTimer = null;
-          if (!pc.localDescription && !pc.remoteDescription && pc.signalingState === "stable") {
+          if (!session.closed && !pc.localDescription && !pc.remoteDescription && pc.signalingState === "stable") {
             runNegotiation();
           }
         }, 1600);
@@ -198,6 +214,7 @@ export function createPeerSession(
   };
 
   pc.onsignalingstatechange = () => {
+    if (session.closed) return;
     if (pc.remoteDescription && session.initialOfferTimer !== null) {
       session.initialOfferTimer = clearTimer(session.initialOfferTimer);
     }
@@ -208,6 +225,7 @@ export function createPeerSession(
   };
 
   pc.onicecandidate = (event) => {
+    if (session.closed) return;
     if (event.candidate) {
       deps.sendSignal(peerId, { kind: "ice", candidate: event.candidate.toJSON() });
     }
@@ -268,6 +286,7 @@ export function createPeerSession(
   };
 
   pc.ontrack = (event) => {
+    if (session.closed) return;
     const track = event.track;
     const stream = event.streams[0] || new MediaStream([track]);
 
@@ -479,6 +498,7 @@ export function reattachInboundVideo(session: PeerSession): boolean {
 }
 
 export function closePeerSession(session: PeerSession): void {
+  session.closed = true;
   session.recoveryTimer = clearTimer(session.recoveryTimer);
   session.iceRecoveryTimer = clearTimer(session.iceRecoveryTimer);
   session.offerTimer = clearTimer(session.offerTimer);

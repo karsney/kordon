@@ -37,20 +37,16 @@ export function canRestoreVoiceChannel(room, clientId, channelId) {
 /**
  * İki eş arasında ses sinyali taşınabilir mi?
  *
- * - Aynı ses kanalındaki eşler her zaman geçerlidir.
- * - Katılma anında yeni eş henüz kanala yazılmamış olabilir; iki taraftan
- *   birinin kanalı varsa ve gönderen o kanala yetkiliyse geçerlidir.
- * - Farklı ses kanalları arasında veya yetkisi olunmayan kanala sinyal taşınmaz.
+ * Her iki taraf da aynı aktif ses kanalında bulunmalı ve kanala erişim yetkisi
+ * olmalıdır. Ayrılmış veya henüz katılmamış eşe eski sinyaller iletilmez.
  */
 export function canPeerSignal(room, from, to) {
   if (!from || !to || from.clientId === to.clientId) return false;
-  const channelId = to.channelId || from.channelId;
-  if (!channelId) return false;
-  if (from.channelId && to.channelId && from.channelId !== to.channelId) return false;
-  const ch = room.channels.find((c) => c.id === channelId && c.kind === "voice");
+  if (!from.channelId || !to.channelId || from.channelId !== to.channelId) return false;
+  const ch = room.channels.find((c) => c.id === from.channelId && c.kind === "voice");
   if (!ch) return false;
   if (!canAccessChannel(room, from.clientId, ch)) return false;
-  if (to.channelId && !canAccessChannel(room, to.clientId, ch)) return false;
+  if (!canAccessChannel(room, to.clientId, ch)) return false;
   return true;
 }
 

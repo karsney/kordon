@@ -126,6 +126,13 @@ export function handlePeerUpdated(ctx: PeerMessageContext, peer: PeerState): voi
         });
       }
     } else if (myChannel) {
+      if (previous && peer.clientId !== me?.clientId) {
+        const enteredMyChannel = previous.channelId !== myChannel && peer.channelId === myChannel;
+        const leftMyChannel = previous.channelId === myChannel && peer.channelId !== myChannel;
+        if (enteredMyChannel || leftMyChannel) {
+          ctx.rtc()?.resetPeer(peer.clientId);
+        }
+      }
       void ctx.rtc()?.syncPeers(nextPeers.filter((p) => p.channelId === myChannel));
     }
     return { ...prev, peers: nextPeers, members: upsertMember(prev.members, peer) };

@@ -116,18 +116,18 @@ assert.equal(canRestoreVoiceChannel(policyRoom, "owner", "vc-admin"), true);
 assert.equal(canRestoreVoiceChannel(policyRoom, "member", "txt-genel"), false);
 assert.equal(canRestoreVoiceChannel(policyRoom, "member", null), false);
 
-// Same-channel media signaling works, including mid-join handshakes.
+// Only peers in the exact same active voice channel may exchange media signals.
 assert.equal(
   canPeerSignal(policyRoom, { clientId: "member", channelId: "vc-open" }, { clientId: "admin", channelId: "vc-open" }),
   true
 );
 assert.equal(
   canPeerSignal(policyRoom, { clientId: "member", channelId: null }, { clientId: "admin", channelId: "vc-open" }),
-  true
+  false
 );
 assert.equal(
   canPeerSignal(policyRoom, { clientId: "admin", channelId: "vc-open" }, { clientId: "member", channelId: null }),
-  true
+  false
 );
 assert.equal(
   canPeerSignal(policyRoom, { clientId: "member", channelId: "vc-open" }, { clientId: "admin", channelId: "vc-admin" }),

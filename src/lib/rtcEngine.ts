@@ -17,6 +17,7 @@ import { BoundedRecovery, ResetBudget } from "./rtcRecovery";
 import { recoverPeer as runPeerRecovery } from "./rtcPeerRecovery";
 import { RtcIceConfig } from "./rtcIceConfig";
 import { StreamStatsTracker, type StreamStatsSnapshot } from "./rtcStats";
+import { VoiceHealthWatchdog } from "./voiceHealthWatchdog";
 
 export type { RemoteStreamEntry, StreamStatsSnapshot };
 
@@ -31,7 +32,6 @@ interface EngineCallbacks {
   onLocalStreamStopped: () => void;
   onLocalCameraStopped?: () => void;
   onError: (msg: string) => void;
-  /** Bağlantı sınırlı denemelere rağmen kurulamadığında sade UI durumu. */
   onPeerConnectionIssue?: (peerId: string, failed: boolean) => void;
 }
 
@@ -40,7 +40,6 @@ export class RtcEngine implements MediaTransport {
   private localClientId = "";
   private ice = new RtcIceConfig();
   private settings: AppSettings;
-
   private mic: LocalMicPipeline;
   private camera = new LocalCameraPipeline();
   private capture = new NativeCaptureBridge();
@@ -50,10 +49,8 @@ export class RtcEngine implements MediaTransport {
   private activeViewers = new Set<string>();
   private watchedPeers = new Set<string>();
   private localPreviewActive = false;
-
   private peers = new Map<string, PeerSession>();
   private recoveries = new Map<string, BoundedRecovery>();
-  /** Eş başına oturum tazeleme geçmişi (bağlantı "connected" olsa da sayar). */
   private resets = new ResetBudget();
   private failedPeers = new Set<string>();
   private peerVolumes: Record<string, number> = {};
@@ -68,19 +65,25 @@ export class RtcEngine implements MediaTransport {
   private micAcquirePromise: Promise<MediaStreamTrack | null> | null = null;
   private signalQueues = new Map<string, Promise<void>>();
   private deviceRecovery = new AudioDeviceRecovery();
+  private watchdog: VoiceHealthWatchdog;
   private h264Pub: H264PublishCoordinator;
 
   constructor(callbacks: EngineCallbacks, initialSettings: AppSettings) {
     this.callbacks = callbacks;
     this.settings = initialSettings;
     this.mic = new LocalMicPipeline(initialSettings);
+    this.watchdog = new VoiceHealthWatchdog({
+      isVoiceJoined: () => this.voiceJoined,
+      peers: () => this.peers.entries(),
+      micTrack: () => this.mic.getTrack(),
+      peerVolume: (id) => this.peerVolumes[id] ?? APP_CONFIG.audio.defaultPeerVolumePct,
+      isDeafened: () => this.deafened,
+      outputDeviceId: () => this.settings.outputDeviceId,
+    });
     this.h264Pub = new H264PublishCoordinator({
-      getSession: (id) => this.peers.get(id),
-      isActiveViewer: (id) => this.activeViewers.has(id),
-      activeViewerIds: () => this.activeViewers,
-      getCaptureCodec: () => this.capture.getCodec(),
-      getCaptureStream: () => this.capture.getStream(),
-      ensureLocalVideoTrack: () => this.capture.ensureLocalVideoTrack(),
+      getSession: (id) => this.peers.get(id), isActiveViewer: (id) => this.activeViewers.has(id),
+      activeViewerIds: () => this.activeViewers, getCaptureCodec: () => this.capture.getCodec(),
+      getCaptureStream: () => this.capture.getStream(), ensureLocalVideoTrack: () => this.capture.ensureLocalVideoTrack(),
       releaseLocalFallbackVideo: () => { if (!this.shouldDecodeLocalPreview()) this.capture.releaseLocalFallbackVideo(); },
       requestCaptureKeyframe: () => this.capture.requestCaptureKeyframe(),
       attachLegacySenders: (s, stream) => attachScreenSenders(s as PeerSession, stream, this.screenConfig!),
@@ -126,21 +129,38 @@ export class RtcEngine implements MediaTransport {
   private syncCapturePause(): void {
     if (this.shouldDecodeLocalPreview()) this.capture.ensureLocalVideoTrack();
     else if (this.capture.getCodec() === "h264" && !this.h264Pub.hasLegacyViewers()) this.capture.releaseLocalFallbackVideo();
-    const needs = this.activeViewers.size > 0 || (this.localPreviewActive && !this.windowHidden);
-    this.capture.setPaused(!needs);
+    this.capture.setPaused(!(this.activeViewers.size > 0 || (this.localPreviewActive && !this.windowHidden)));
   }
 
   getLocalStream(): MediaStream | null { return this.capture.getStream(); }
   setLocalPreviewActive(active: boolean): void { this.localPreviewActive = active; this.syncCapturePause(); }
 
+  private async attachMicTrackToPeers(track: MediaStreamTrack, stream: MediaStream): Promise<void> {
+    const jobs: Promise<void>[] = [];
+    for (const s of this.peers.values()) {
+      if (s.closed) continue;
+      jobs.push((async () => {
+        try {
+          if (s.voiceSender) {
+            await s.voiceSender.replaceTrack(track);
+            void applyVoiceSenderPriority(s.voiceSender);
+          } else {
+            s.voiceSender = s.pc.addTrack(track, stream);
+            void applyVoiceSenderPriority(s.voiceSender);
+          }
+        } catch {
+          // Isolate per-peer failure so other peers still receive the microphone track.
+        }
+      })());
+    }
+    await Promise.allSettled(jobs);
+  }
+
   async retryMicrophone(): Promise<boolean> {
     const track = await this.mic.acquire(this.callbacks.onError);
     const stream = this.mic.getStream();
     if (!track || !stream) return false;
-    for (const s of this.peers.values()) {
-      if (s.voiceSender) await s.voiceSender.replaceTrack(track);
-      else s.voiceSender = s.pc.addTrack(track, stream);
-    }
+    await this.attachMicTrackToPeers(track, stream);
     this.startUiMeterTimerIfNeeded();
     return true;
   }
@@ -150,16 +170,11 @@ export class RtcEngine implements MediaTransport {
     this.settings = next;
     const updatedTrack = await this.mic.updateSettings(next);
     const micStream = this.mic.getStream();
-    if (updatedTrack && micStream) {
-      for (const s of this.peers.values()) {
-        if (s.voiceSender) await s.voiceSender.replaceTrack(updatedTrack);
-        else s.voiceSender = s.pc.addTrack(updatedTrack, micStream);
-      }
-    }
+    if (updatedTrack && micStream) await this.attachMicTrackToPeers(updatedTrack, micStream);
     if (outputChanged) {
-      for (const s of this.peers.values()) {
-        if (s.audioNodes) await applyPeerOutputDevice(s.audioNodes, next.outputDeviceId);
-      }
+      await Promise.allSettled(
+        Array.from(this.peers.values()).map((s) => s.audioNodes ? applyPeerOutputDevice(s.audioNodes, next.outputDeviceId) : Promise.resolve())
+      );
     }
   }
 
@@ -171,36 +186,38 @@ export class RtcEngine implements MediaTransport {
     }
   }
 
-  setPttPressed(pressed: boolean): void {
-    this.mic.setPttPressed(pressed);
-  }
+  setPttPressed(pressed: boolean): void { this.mic.setPttPressed(pressed); }
 
   async joinVoiceChannel(channelPeers: PeerState[], preserveExisting = false): Promise<void> {
     primePeerAudioPlayback();
     this.mic.setOnTrackEnded(() => this.deviceRecovery.trigger());
     this.deviceRecovery.start(() => this.recoverAudioDevices());
-    const wasJoined = this.voiceJoined;
-    const gen = wasJoined ? this.voiceGeneration : ++this.voiceGeneration;
+    const gen = this.voiceJoined ? this.voiceGeneration : ++this.voiceGeneration;
     this.voiceJoined = true;
-    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    this.watchdog.start();
+    if (this.ice.pending && (!(await this.ice.pending) || !this.voiceJoined || gen !== this.voiceGeneration)) return;
     if (!this.mic.getStream()) {
-      if (!this.micAcquirePromise) this.micAcquirePromise = this.mic.acquire(this.callbacks.onError).finally(() => { this.micAcquirePromise = null; });
-      const track = await this.micAcquirePromise;
-      if (gen !== this.voiceGeneration) { this.mic.release(); return; }
-      const stream = this.mic.getStream();
-      if (track && stream) {
-        for (const session of this.peers.values()) {
-          if (!session.voiceSender) { session.voiceSender = session.pc.addTrack(track, stream); void applyVoiceSenderPriority(session.voiceSender); }
-        }
+      if (!this.micAcquirePromise) {
+        const pending = this.mic.acquire(this.callbacks.onError).finally(() => {
+          if (this.micAcquirePromise === pending) this.micAcquirePromise = null;
+        });
+        this.micAcquirePromise = pending;
       }
+      const track = await this.micAcquirePromise;
+      if (!this.voiceJoined || gen !== this.voiceGeneration) {
+        if (!this.voiceJoined && this.micAcquirePromise === null) this.mic.release();
+        return;
+      }
+      const stream = this.mic.getStream();
+      if (track && stream) await this.attachMicTrackToPeers(track, stream);
     }
     this.startUiMeterTimerIfNeeded();
-    await this.syncPeers(channelPeers, preserveExisting || wasJoined);
+    await this.syncPeers(channelPeers, preserveExisting);
   }
 
   async leaveVoiceChannel(): Promise<void> {
     this.voiceJoined = false; this.voiceGeneration += 1; this.micAcquirePromise = null; this.signalQueues.clear();
-    this.deviceRecovery.stop(); this.mic.setOnTrackEnded(null);
+    this.watchdog.stop(); this.deviceRecovery.stop(); this.mic.setOnTrackEnded(null);
     this.stopUiMeterTimer(); this.stopCamera(); await this.stopScreenShare();
     this.watchedPeers.clear();
     for (const peerId of Array.from(this.peers.keys())) this.destroyPeer(peerId);
@@ -212,31 +229,26 @@ export class RtcEngine implements MediaTransport {
 
   async syncPeers(channelPeers: PeerState[], preserveExisting = false): Promise<void> {
     const gen = this.voiceGeneration;
-    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+    if (!this.voiceJoined) return;
+    if (this.ice.pending && (!(await this.ice.pending) || !this.voiceJoined || gen !== this.voiceGeneration)) return;
+    if (!this.voiceJoined || gen !== this.voiceGeneration) return;
     const targetIds = new Set(channelPeers.map((p) => p.clientId).filter((id) => id !== this.localClientId));
     if (!preserveExisting) {
       for (const existingId of Array.from(this.peers.keys())) {
         if (!targetIds.has(existingId)) {
-          this.activeViewers.delete(existingId);
-          this.watchedPeers.delete(existingId);
-          this.destroyPeer(existingId);
+          this.activeViewers.delete(existingId); this.watchedPeers.delete(existingId); this.destroyPeer(existingId);
         }
       }
     }
     for (const targetId of targetIds) {
+      if (!this.voiceJoined || gen !== this.voiceGeneration) return;
       if (!this.peers.has(targetId)) await this.createPeer(targetId);
     }
     const micTrack = this.mic.getTrack();
     const micStream = this.mic.getStream();
-    if (micTrack && micStream) {
-      for (const s of this.peers.values()) {
-        if (!s.voiceSender) { s.voiceSender = s.pc.addTrack(micTrack, micStream); void applyVoiceSenderPriority(s.voiceSender); }
-      }
-    }
+    if (micTrack && micStream) await this.attachMicTrackToPeers(micTrack, micStream);
     if (this.peers.size === 0) this.callbacks.onVoicePingChange?.(null);
-    this.syncCapturePause();
-    this.emitRemoteStreams();
-    this.emitRemoteCameraStreams();
+    this.syncCapturePause(); this.emitRemoteStreams(); this.emitRemoteCameraStreams();
   }
 
   private async recoverAudioDevices(): Promise<boolean> {
@@ -299,10 +311,7 @@ export class RtcEngine implements MediaTransport {
   private markConnectionIssue(peerId: string, failed: boolean): void {
     if (!failed) {
       const session = this.peers.get(peerId);
-      if (session && session.iceRecoveryTimer !== null) {
-        window.clearTimeout(session.iceRecoveryTimer);
-        session.iceRecoveryTimer = null;
-      }
+      if (session && session.iceRecoveryTimer !== null) { window.clearTimeout(session.iceRecoveryTimer); session.iceRecoveryTimer = null; }
     }
     const had = this.failedPeers.has(peerId);
     if (failed) this.failedPeers.add(peerId);
@@ -318,13 +327,19 @@ export class RtcEngine implements MediaTransport {
       localCameraStreamId: () => this.camera.getStream()?.id ?? null, settings: () => this.settings,
       peerVolume: (id) => this.peerVolumes[id] ?? APP_CONFIG.audio.defaultPeerVolumePct,
       isDeafened: () => this.deafened, micTrack: () => this.mic.getTrack(), micStream: () => this.mic.getStream(),
-      sendSignal: this.callbacks.sendSignal, emitRemoteStreams: () => this.emitRemoteStreams(),
-      emitRemoteCameraStreams: () => this.emitRemoteCameraStreams(),
-      onRecover: (id, kind) => this.recoverPeer(id, kind), onConnectionIssue: (id, failed) => this.markConnectionIssue(id, failed),
+      sendSignal: (targetId, payload) => {
+        if (this.peers.get(targetId) === session && !session.closed) this.callbacks.sendSignal(targetId, payload);
+      },
+      emitRemoteStreams: () => this.emitRemoteStreams(), emitRemoteCameraStreams: () => this.emitRemoteCameraStreams(),
+      onRecover: (id, kind) => { if (this.peers.get(id) === session && !session.closed) this.recoverPeer(id, kind); },
+      onConnectionIssue: (id, failed) => { if (this.peers.get(id) === session && !session.closed) this.markConnectionIssue(id, failed); },
       onH264Ready: (id) => this.h264Pub.onViewerReady(id), onH264NeedKeyframe: (id) => this.h264Pub.onViewerKeyframeRequest(id),
       onH264Unsupported: (id) => this.h264Pub.onViewerUnsupported(id),
       onH264Congestion: (id, c) => this.adaptive.setDataChannelCongestion(id, c, this.screenConfig, (bps) => void this.capture.setCaptureBitrate(bps)),
-      enqueueTask: (id, fn) => { const prev = this.signalQueues.get(id) ?? Promise.resolve(); this.signalQueues.set(id, prev.catch(() => {}).then(fn)); },
+      enqueueTask: (id, fn) => {
+        const prev = this.signalQueues.get(id) ?? Promise.resolve();
+        this.signalQueues.set(id, prev.catch(() => {}).then(() => (this.peers.get(id) === session && !session.closed ? fn() : undefined)));
+      },
     }, this.recoveryFor(peerId));
     this.peers.set(peerId, session);
     const camStream = this.camera.getStream();
@@ -333,117 +348,84 @@ export class RtcEngine implements MediaTransport {
     return session;
   }
 
-  /** ICE yeniden başlatma; tükenirse oturumu tazeler. */
   private recoverPeer(peerId: string, kind: PeerRecoveryKind): void {
     runPeerRecovery({
-      session: (id) => this.peers.get(id),
-      canReset: (id) => this.resets.canReset(id),
-      noteReset: (id) => this.resets.noteReset(id),
-      resetSession: (id) => { void this.resetPeerSession(id); },
-      markIssue: (id, failed) => this.markConnectionIssue(id, failed),
+      session: (id) => this.peers.get(id), canReset: (id) => this.resets.canReset(id), noteReset: (id) => this.resets.noteReset(id),
+      resetSession: (id) => { void this.resetPeerSession(id); }, markIssue: (id, failed) => this.markConnectionIssue(id, failed),
     }, peerId, kind);
   }
 
-  /** PeerConnection oturumunu izleyici/yayın durumunu koruyarak tazeler. */
   private async resetPeerSession(peerId: string, restoreViewers = true): Promise<PeerSession> {
     const wasViewer = this.activeViewers.has(peerId);
     this.destroyPeer(peerId);
     const session = await this.createPeer(peerId);
-    if (restoreViewers && wasViewer && this.screenConfig) {
-      await this.handleViewerWatchRequest(peerId);
-    }
-    if (session.pc.connectionState === "connected") {
-      this.markConnectionIssue(peerId, false);
-    }
+    if (restoreViewers && wasViewer && this.screenConfig) await this.handleViewerWatchRequest(peerId);
+    if (session.pc.connectionState === "connected") this.markConnectionIssue(peerId, false);
     this.emitRemoteStreams();
     return session;
   }
 
-  /** Sinyal yeniden bağlandıktan sonra yalnızca sağlıksız eşleri tazeler. */
   async reconcileAfterReconnect(): Promise<void> {
-    for (const peerId of Array.from(this.peers.keys())) {
-      await this.reconcilePeer(peerId);
-    }
+    for (const peerId of Array.from(this.peers.keys())) await this.reconcilePeer(peerId);
     this.emitRemoteStreams();
   }
 
-  /** Yalnız gerçekten kopmuş veya kilitlenmiş oturumu tazeler. */
   async reconcilePeer(peerId: string): Promise<void> {
     const session = this.peers.get(peerId);
     if (!session) return;
-    const needsReset =
-      session.pc.connectionState === "failed" ||
-      session.pc.connectionState === "disconnected" ||
-      session.pc.signalingState !== "stable";
-    if (!needsReset) return;
-    if (!session.recovery.canAttempt("reset") || !this.resets.canReset(peerId)) return;
-    session.recovery.noteAttempt("reset");
-    this.resets.noteReset(peerId);
-    await this.resetPeerSession(peerId);
-    this.emitRemoteStreams();
+    const needsReset = session.pc.connectionState === "failed" || session.pc.connectionState === "disconnected" || session.pc.signalingState !== "stable";
+    if (!needsReset || !session.recovery.canAttempt("reset") || !this.resets.canReset(peerId)) return;
+    session.recovery.noteAttempt("reset"); this.resets.noteReset(peerId);
+    await this.resetPeerSession(peerId); this.emitRemoteStreams();
   }
 
-  /** Kullanıcı isteğiyle tek eşin oturumunu ve bütçelerini sıfırlar. */
   async retryPeer(peerId: string): Promise<boolean> {
     const session = this.peers.get(peerId);
     if (!session) return false;
-    this.resets.clear(peerId);
-    session.recovery.markHealthy();
+    this.resets.clear(peerId); session.recovery.markHealthy();
     await this.resetPeerSession(peerId);
     return true;
   }
 
   async handleSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
+    const gen = this.voiceGeneration;
     const prev = this.signalQueues.get(fromPeerId) ?? Promise.resolve();
-    const next = prev.catch(() => {}).then(() => this.processSignal(fromPeerId, payload));
+    const next = prev.catch(() => {}).then(() => this.processSignal(fromPeerId, payload, gen));
     this.signalQueues.set(fromPeerId, next);
     await next;
   }
 
-  private async processSignal(fromPeerId: string, payload: RtcSignalPayload): Promise<void> {
-    const gen = this.voiceGeneration;
-    if (this.ice.pending && (!(await this.ice.pending) || gen !== this.voiceGeneration)) return;
+  private async processSignal(fromPeerId: string, payload: RtcSignalPayload, gen: number): Promise<void> {
+    if (!this.voiceJoined || gen !== this.voiceGeneration) return;
+    if (this.ice.pending && (!(await this.ice.pending) || !this.voiceJoined || gen !== this.voiceGeneration)) return;
     if (this.micAcquirePromise) await Promise.race([this.micAcquirePromise.catch(() => null), new Promise((r) => window.setTimeout(r, 2500))]);
-    if (gen !== this.voiceGeneration) return;
-    const existing = this.peers.get(fromPeerId);
-    const session = existing ?? (await this.createPeer(fromPeerId));
+    if (!this.voiceJoined || gen !== this.voiceGeneration) return;
+    const session = this.peers.get(fromPeerId) ?? (await this.createPeer(fromPeerId));
+    if (this.peers.get(fromPeerId) !== session || session.closed) return;
     const result = await this.deliverSignal(session, payload);
-
+    if (this.peers.get(fromPeerId) !== session || session.closed) return;
     if (result === "sdp-failed") {
-      // SDP m-line sırası uyuşmadı: karşı taraf yeni bir PeerConnection kurmuş
-      // olabilir. Taze bir oturumda aynı teklifi bir kez yeniden uygula.
-      if (!session.recovery.canAttempt("sdp") || !this.resets.canReset(fromPeerId)) {
-        this.markConnectionIssue(fromPeerId, true);
-        return;
-      }
-      session.recovery.noteAttempt("sdp");
-      this.resets.noteReset(fromPeerId);
-      // İzleyici geri yüklemesini teklif uygulanana kadar ertele: aksi halde
-      // yerel teklif ile gelen teklif çakışabilir (glare) ve cevap üretilmez.
+      if (!session.recovery.canAttempt("sdp") || !this.resets.canReset(fromPeerId)) { this.markConnectionIssue(fromPeerId, true); return; }
+      session.recovery.noteAttempt("sdp"); this.resets.noteReset(fromPeerId);
       const fresh = await this.resetPeerSession(fromPeerId, false);
-      const retried = await this.deliverSignal(fresh, payload);
-      if (retried === "sdp-failed") {
-        this.markConnectionIssue(fromPeerId, true);
-        return;
-      }
+      if (!this.voiceJoined || gen !== this.voiceGeneration || this.peers.get(fromPeerId) !== fresh || fresh.closed) return;
+      if ((await this.deliverSignal(fresh, payload)) === "sdp-failed") { this.markConnectionIssue(fromPeerId, true); return; }
     }
-
     if (payload.kind === "offer") await this.restoreActiveViewers();
   }
 
   private deliverSignal(session: PeerSession, payload: RtcSignalPayload): Promise<SignalResult> {
     return handleSessionSignal(
-      this.localClientId, session, payload,
-      () => this.capture.getStream()?.id ?? null,
+      this.localClientId, session, payload, () => this.capture.getStream()?.id ?? null,
       () => this.screenConfig?.bitrateMbps ?? APP_CONFIG.stream.defaultReceiveMaxBitrateMbps,
       () => {},
-      this.callbacks.sendSignal,
-      () => this.camera.getStream()?.id ?? null,
-      () => this.emitRemoteCameraStreams()
+      (targetId, sig) => {
+        if (this.peers.get(targetId) === session && !session.closed) this.callbacks.sendSignal(targetId, sig);
+      },
+      () => this.camera.getStream()?.id ?? null, () => this.emitRemoteCameraStreams()
     );
   }
 
-  /** Karşı taraf yeni PeerConnection kurduğunda aktif izleyicilere yayını yeniden bağlar. */
   private async restoreActiveViewers(): Promise<void> {
     if (this.activeViewers.size === 0 || !this.screenConfig) return;
     for (const viewerId of Array.from(this.activeViewers)) await this.handleViewerWatchRequest(viewerId);
@@ -464,17 +446,10 @@ export class RtcEngine implements MediaTransport {
     await this.stopScreenShare();
     this.screenConfig = config;
     const stream = await this.capture.start(
-      config,
-      () => { void this.stopScreenShare(); this.callbacks.onLocalStreamStopped(); },
-      this.callbacks.onError,
-      (buf) => this.h264Pub.broadcastEncodedFrame(buf),
-      () => this.handleCodecFallbackToNv12()
+      config, () => { void this.stopScreenShare(); this.callbacks.onLocalStreamStopped(); },
+      this.callbacks.onError, (buf) => this.h264Pub.broadcastEncodedFrame(buf), () => this.handleCodecFallbackToNv12()
     );
-    if (!stream) {
-      this.screenConfig = null;
-      this.localPreviewActive = false;
-      return false;
-    }
+    if (!stream) { this.screenConfig = null; this.localPreviewActive = false; return false; }
     this.localPreviewActive = true;
     for (const viewerId of prevViewers) await this.handleViewerWatchRequest(viewerId);
     this.syncCapturePause();

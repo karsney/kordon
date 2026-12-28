@@ -64,6 +64,10 @@ export function primePeerAudioPlayback(): void {
     gestureHooked = true;
     window.addEventListener("pointerdown", resumeActivePlayback, { passive: true });
     window.addEventListener("keydown", resumeActivePlayback, { passive: true });
+    window.addEventListener("focus", resumeActivePlayback, { passive: true });
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("visibilitychange", resumeActivePlayback, { passive: true });
+    }
   }
 }
 
@@ -141,11 +145,13 @@ export async function applyPeerOutputDevice(
   const sinkCapable = nodes.audioEl as HTMLAudioElement & {
     setSinkId?: (id: string) => Promise<void>;
   };
-  if (typeof sinkCapable.setSinkId === "function") {
-    try {
-      await sinkCapable.setSinkId(outputDeviceId || "default");
-    } catch {
-      // Ignore unsupported sinkId
+  if (typeof sinkCapable.setSinkId !== "function") return;
+  const target = outputDeviceId || "default";
+  try {
+    await sinkCapable.setSinkId(target);
+  } catch {
+    if (target !== "default") {
+      try { await sinkCapable.setSinkId("default"); } catch { /* ignore fallback failure */ }
     }
   }
 }

@@ -39,8 +39,16 @@ class FakeAudioContext {
     return { connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
   createGain() {
-    return { gain: { value: 1 }, connect() {}, disconnect() { audioStats.disconnected += 1; } };
+    return { gain: { value: 1, setValueAtTime() {}, exponentialRampToValueAtTime() {}, linearRampToValueAtTime() {} }, connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
+  createOscillator() {
+    return { type: "sine", frequency: { value: 440, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {}, start() {}, stop() {} };
+  }
+  createBiquadFilter() {
+    return { type: "lowpass", frequency: { value: 1000, setValueAtTime() {}, exponentialRampToValueAtTime() {} }, Q: { value: 1 }, connect() {} };
+  }
+  get currentTime() { return 0; }
+  get destination() { return {}; }
   createAnalyser() {
     return { fftSize: 128, frequencyBinCount: 64, getByteTimeDomainData() {}, connect() {}, disconnect() { audioStats.disconnected += 1; } };
   }
@@ -166,7 +174,8 @@ const { outputFiles } = await build({
       'export { isScreenAudioTrack } from "./src/lib/rtcTracks.ts";',
       'export { createPeerSession, closePeerSession, attachScreenSenders } from "./src/lib/rtcPeerSession.ts";',
       'export { handleSessionSignal, preferMediaQualitySdp } from "./src/lib/rtcNegotiation.ts";',
-      'export { handlePeerJoined, handlePeerResumed } from "./src/lib/sessionPeerHandlers.ts";',
+      'export { handlePeerJoined, handlePeerResumed, handlePeerUpdated } from "./src/lib/sessionPeerHandlers.ts";',
+      'export { VoiceHealthWatchdog } from "./src/lib/voiceHealthWatchdog.ts";',
       'export { DEFAULT_SETTINGS } from "./src/lib/storage.ts";',
     ].join("\n"),
     resolveDir: rootDir,
@@ -189,6 +198,8 @@ const {
   preferMediaQualitySdp,
   handlePeerJoined,
   handlePeerResumed,
+  handlePeerUpdated,
+  VoiceHealthWatchdog,
   DEFAULT_SETTINGS,
 } = await import(
   "data:text/javascript;base64," + Buffer.from(outputFiles[0].contents).toString("base64")
@@ -597,4 +608,112 @@ test("voice channel switch sends join-channel before WebRTC offers and deduplica
 
   const rtcSrc = fs.readFileSync(path.join(rootDir, "src/lib/rtcEngine.ts"), "utf8");
   assert.ok(rtcSrc.includes("micAcquirePromise"), "RtcEngine must deduplicate concurrent mic.acquire calls");
+});
+
+test("handlePeerUpdated resets peer session on voice channel enter and leave", () => {
+  const resets = [];
+  let room = {
+    roomId: "r1",
+    name: "Room",
+    inviteCode: "INV",
+    ownerId: "me",
+    channels: [{ id: "vc-1", name: "Genel", kind: "voice", order: 0 }],
+    peers: [
+      { clientId: "me", nickname: "Me", channelId: "vc-1", muted: false, deafened: false, streaming: false, isOwner: true },
+      { clientId: "peer-c", nickname: "C", channelId: "vc-1", muted: false, deafened: false, streaming: false, isOwner: false },
+    ],
+    messages: [],
+  };
+  const ctx = {
+    rtc: () => ({
+      resetPeer: (id) => resets.push(id),
+      syncPeers: async () => {},
+      joinVoiceChannel: async () => {},
+      leaveVoiceChannel: async () => {},
+      markWatchingPeer: () => {},
+    }),
+    you: () => room.peers.find((p) => p.clientId === "me") ?? null,
+    peer: (id) => room.peers.find((p) => p.clientId === id) ?? null,
+    watched: () => [],
+    setRoom: (updater) => { room = updater(room); },
+    setActiveView: () => {},
+    setFailedPeerIds: () => {},
+    requestWatch: () => {},
+    dropWatch: () => {},
+    resetLocalVoiceUi: () => {},
+    clearPeerTyping: () => {},
+  };
+
+  handlePeerUpdated(ctx, { ...room.peers[1], channelId: null });
+  assert.deepEqual(resets, ["peer-c"], "leaving voice channel must destroy peer session");
+
+  handlePeerUpdated(ctx, { ...room.peers[1], channelId: "vc-1" });
+  assert.deepEqual(resets, ["peer-c", "peer-c"], "rejoining voice channel must destroy any stale session");
+});
+
+test("rtc hardening: bidirectional audio transceiver, closed-session guards, per-peer replaceTrack isolation, and strict canPeerSignal", async () => {
+  const { canPeerSignal } = await import("../server-worker/shared/roomPolicy.js");
+  const room = {
+    ownerId: "a",
+    adminIds: [],
+    channels: [{ id: "vc-1", kind: "voice", minRole: "everyone" }],
+  };
+  assert.equal(canPeerSignal(room, { clientId: "a", channelId: "vc-1" }, { clientId: "b", channelId: "vc-1" }), true);
+  assert.equal(canPeerSignal(room, { clientId: "a", channelId: null }, { clientId: "b", channelId: "vc-1" }), false);
+  assert.equal(canPeerSignal(room, { clientId: "a", channelId: "vc-1" }, { clientId: "b", channelId: null }), false);
+
+  const peerSessionSrc = fs.readFileSync(path.join(rootDir, "src/lib/rtcPeerSession.ts"), "utf8");
+  assert.ok(peerSessionSrc.includes('addTransceiver("audio", { direction: "sendrecv" })'), "must create sendrecv audio transceiver when mic is pending");
+  assert.ok(peerSessionSrc.includes("session.closed = true"), "closePeerSession must mark session closed");
+
+  const rtcSrc = fs.readFileSync(path.join(rootDir, "src/lib/rtcEngine.ts"), "utf8");
+  assert.ok(rtcSrc.includes("attachMicTrackToPeers"), "must isolate per-peer replaceTrack failures");
+  assert.ok(rtcSrc.includes("Promise.allSettled"), "must use Promise.allSettled for per-peer updates");
+  assert.ok(rtcSrc.includes("this.watchdog.start()"), "must start VoiceHealthWatchdog in joinVoiceChannel");
+  assert.ok(!rtcSrc.includes("preserveExisting || wasJoined"), "must not preserve stale peers across channel switches");
+});
+
+test("VoiceHealthWatchdog resumes paused audio and attaches missing audioNodes without resetting healthy peer", async () => {
+  const liveTrack = makeTrack("audio", "rx-live-1");
+  liveTrack.readyState = "live";
+  liveTrack.muted = false;
+
+  const session = {
+    closed: false,
+    voiceSender: null,
+    screenAudioTrack: null,
+    remoteCameraStream: null,
+    audioNodes: null,
+    voiceStreamId: null,
+    pc: {
+      connectionState: "connected",
+      iceConnectionState: "connected",
+      getReceivers: () => [{ track: liveTrack }],
+    },
+  };
+
+  const watchdog = new VoiceHealthWatchdog({
+    isVoiceJoined: () => true,
+    peers: () => [["peer-b", session]],
+    micTrack: () => null,
+    peerVolume: () => 100,
+    isDeafened: () => false,
+    outputDeviceId: () => "default",
+  });
+
+  await watchdog.tick();
+  await watchdog.tick();
+  assert.equal(session.audioNodes, null, "should wait 3 consecutive ticks before rebuilding");
+  await watchdog.tick();
+  assert.ok(session.audioNodes, "watchdog must attach missing audioNodes after 3 ticks");
+
+  let resumed = 0;
+  session.audioNodes.audioCtx.state = "suspended";
+  session.audioNodes.audioCtx.resume = async () => { resumed += 1; session.audioNodes.audioCtx.state = "running"; };
+  session.audioNodes.audioEl.paused = true;
+  session.audioNodes.audioEl.readyState = 4;
+  session.audioNodes.audioEl.error = null;
+  await watchdog.tick();
+  assert.equal(resumed, 1, "watchdog must resume suspended AudioContext");
+  watchdog.stop();
 });
