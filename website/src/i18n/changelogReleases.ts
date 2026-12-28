@@ -2,6 +2,17 @@ import type { ChangelogRelease } from './subpages';
 
 export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
       {
+        version: '1.7.2',
+        date: '2026-12-28',
+        summary: 'Deep voice reliability overhaul for late-joining and fast leave-rejoin silence issues.',
+        highlights: [
+          'Fixed silent and one-way voice when joining an active channel late or quickly leaving and rejoining.',
+          'Added a persistent bidirectional audio channel up front so slow microphone or noise suppression startup never leaves negotiations receive-only.',
+          'Hardened per-peer session checks, isolated microphone updates, and enforced strict same-channel signaling on the server so old connections can never break new ones.',
+          'Added a background voice health watchdog that automatically resumes paused playback and recovers missing audio output nodes even while playing fullscreen games.',
+        ],
+      },
+      {
         version: '1.7.1',
         date: '2026-12-24',
         summary: 'Fixed shared voice-channel music playing locally when joining an empty voice room.',
@@ -190,6 +201,17 @@ export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
     ];
 
 export const TR_CHANGELOG_RELEASES: ChangelogRelease[] = [
+      {
+        version: '1.7.2',
+        date: '2026-12-28',
+        summary: 'Sonradan katılımda ve gir çık sırasında oluşan sessiz veya tek yönlü ses sorunu kökten düzeltildi.',
+        highlights: [
+          'Aktif ses kanalına sonradan katılınca veya hızlı gir çık yapınca bazı kişilerin hiç duyulmaması sorunu giderildi.',
+          'Mikrofon ve gürültü azaltma geç hazırlansa bile ilk bağlantının çift yönlü ses olarak kurulması sağlandı.',
+          'Eski bağlantıdan kalan sinyallerin yeni ses oturumunu bozmaması için sunucu ve istemci tarafına sıkı oturum ve kanal doğrulaması eklendi.',
+          'Tam ekran oyun oynarken bile duraksayan ses çıkışlarını ve eksik oynatıcı bağlantılarını kendiliğinden onaran arka plan ses denetçisi eklendi.',
+        ],
+      },
       {
         version: '1.7.1',
         date: '2026-12-24',
