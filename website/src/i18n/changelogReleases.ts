@@ -2,6 +2,14 @@ import type { ChangelogRelease } from './subpages';
 
 export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
       {
+        version: '1.7.3',
+        date: '2026-12-29',
+        summary: 'Added drag-and-drop queue reordering to the full-screen Music view.',
+        highlights: [
+          'Added drag-and-drop queue reordering to the full-screen Music view with a grab handle, green drop indicator bar, and smooth edge auto-scrolling.',
+        ],
+      },
+      {
         version: '1.7.2',
         date: '2026-12-28',
         summary: 'Deep voice reliability overhaul for late-joining and fast leave-rejoin silence issues.',
@@ -201,6 +209,14 @@ export const EN_CHANGELOG_RELEASES: ChangelogRelease[] = [
     ];
 
 export const TR_CHANGELOG_RELEASES: ChangelogRelease[] = [
+      {
+        version: '1.7.3',
+        date: '2026-12-29',
+        summary: 'Tam ekran Müzik görünümüne sürükle bırak sıra düzenleme eklendi.',
+        highlights: [
+          'Tam ekran Müzik ekranındaki sıraya tutma simgesi, yeşil hedef çizgisi ve yumuşak kenar kaydırmasıyla sürükle bırak sıralama eklendi.',
+        ],
+      },
       {
         version: '1.7.2',
         date: '2026-12-28',
